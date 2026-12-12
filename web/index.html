@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Philosopher:wght@700&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=2" />
+  <link rel="stylesheet" href="/static/style.css?v=3" />
 </head>
 <body>
   <div id="fx-layer" class="fx-layer"></div>
@@ -56,6 +56,10 @@
         <button id="btn-create-pvp" class="btn btn-crimson">
           <span class="btn-ico" data-icon="swords"></span>
           <span>Создать дуэль 1 на 1</span>
+        </button>
+        <button id="btn-gallery" class="btn btn-gold-outline">
+          <span class="btn-ico" data-icon="cards"></span>
+          <span>Галерея обновлённых карт (8 артов)</span>
         </button>
       </div>
 
@@ -191,7 +195,7 @@
         </div>
       </div>
 
-      <!-- МОЙ СТОЛ (ЛОКАЦИИ И СЫГРАННЫЕ КАРТЫ) -->
+      <!-- МОЙ СТОЛ -->
       <div id="my-board-zone" class="my-board-panel empty-board">
         <div id="my-locations" class="locations-strip"></div>
         <div id="my-inplay" class="played-strip"></div>
@@ -228,7 +232,6 @@
           </div>
         </div>
 
-        <!-- Панель быстрого действия для выбранной карты в руке -->
         <div id="hand-action-bar" class="hand-action-bar hidden">
           <span id="selected-card-label" class="selected-label"></span>
           <div class="selected-btns">
@@ -240,6 +243,19 @@
         <div id="my-hand" class="cards-rail hand-rail"></div>
       </div>
     </section>
+
+    <!-- МОДАЛКА: ГАЛЕРЕЯ ОБНОВЛЁННЫХ КАРТ -->
+    <div id="gallery-modal" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-sheet gallery-sheet">
+        <div class="modal-header">
+          <h3>Обновлённые карты</h3>
+          <button id="btn-close-gallery" class="icon-btn icon-btn-sm">✕</button>
+        </div>
+        <p class="gallery-hint">Нажми на любую карту, чтобы открыть её в крупном формате и рассмотреть анимацию.</p>
+        <div id="gallery-grid" class="gallery-grid"></div>
+      </div>
+    </div>
 
     <!-- МОДАЛКА: КРУПНЫЙ ПРОСМОТР КАРТЫ -->
     <div id="card-modal" class="modal hidden">
@@ -287,11 +303,11 @@
             <div class="rule-title">Ресурсы хода</div>
             <p><strong>Влияние</strong> — покупка сильных карт с Рынка (они попадают в ваш сброс).</p>
             <p><strong>Урон (Безумие)</strong> — атака по локациям или напрямую по рассудку соперника.</p>
-            <p><strong>Очистка</strong> — удаление слабых стартовых карт из руки или сброса навсегда, чтобы быстрее крутить сильные карты.</p>
+            <p><strong>Очистка</strong> — удаление слабых стартовых карт из руки или сброса навсегда.</p>
           </div>
           <div class="rule-block">
             <div class="rule-title">Комбо фракций</div>
-            <p>Если за один ход на вашем столе лежат <strong>2 и более карты одной фракции</strong> (Культисты, Сыщики или Древние), у них автоматически срабатывает золотой бонус <strong>КОМБО</strong>.</p>
+            <p>Если за один ход на вашем столе лежат <strong>2 и более карты одной фракции</strong>, у них автоматически срабатывает золотой бонус <strong>КОМБО</strong>.</p>
           </div>
           <div class="rule-block">
             <div class="rule-title">Локации и Стражи</div>
@@ -302,6 +318,7 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=2"></script>
+  <script src="/static/card_art.js?v=3"></script>
+  <script src="/static/app.js?v=3"></script>
 </body>
 </html>
