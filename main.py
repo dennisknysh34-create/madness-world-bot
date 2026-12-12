@@ -7,7 +7,6 @@ import json
 import logging
 import os
 import random
-import string
 import time
 from pathlib import Path
 from typing import Any
@@ -16,9 +15,14 @@ from urllib.parse import parse_qsl, quote
 import aiohttp
 from aiohttp import web
 
+try:
+    from PIL import Image, ImageOps
+except ImportError:
+    Image = None  # type: ignore[assignment]
+    ImageOps = None  # type: ignore[assignment]
+
 from database import Database
 from game_engine import (
-    BOT_USER_ID,
     GameError,
     attack_location,
     attack_player,
@@ -41,6 +45,8 @@ logger = logging.getLogger("cthulhu-deck")
 
 BASE_DIR = Path(__file__).resolve().parent
 WEB_DIR = BASE_DIR / "web"
+ART_SRC_DIR = WEB_DIR / "art"
+ART_OPT_DIR = WEB_DIR / "art_opt"
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 RAW_WEBAPP_URL = os.environ.get("WEBAPP_URL", "").strip().rstrip("/")
@@ -50,6 +56,61 @@ db = Database()
 room_locks: dict[str, asyncio.Lock] = {}
 last_notify_ts: dict[str, float] = {}
 bot_info: dict[str, Any] = {"username": "", "first_name": "Миры Безумия"}
+art_manifest: dict[str, str] = {}
+
+
+def optimize_card_arts() -> dict[str, str]:
+    """Конвертирует загруженные арты из web/art/ в лёгкий 2:3 WebP (420x630)."""
+    manifest: dict[str, str] = {}
+    if not ART_SRC_DIR.exists():
+        return manifest
+
+    valid_exts = {".jpg", ".jpeg", ".png", ".webp"}
+    files = sorted(
+        (p for p in ART_SRC_DIR.iterdir() if p.is_file() and p.suffix.lower() in valid_exts),
+        key=lambda p: p.name.lower(),
+    )
+    if not files:
+        return manifest
+
+    if Image is not None and ImageOps is not None:
+        ART_OPT_DIR.mkdir(parents=True, exist_ok=True)
+
+    for src in files:
+        card_id = src.stem.lower()
+        src_mtime = int(src.stat().st_mtime)
+
+        if Image is not None and ImageOps is not None:
+            dst = ART_OPT_DIR / f"{card_id}.webp"
+            try:
+                need_build = (not dst.exists()) or (dst.stat().st_mtime < src.stat().st_mtime)
+                if need_build:
+                    with Image.open(src) as img:
+                        img = ImageOps.exif_transpose(img)
+                        if img.mode not in ("RGB", "RGBA"):
+                            img = img.convert("RGB")
+                        elif img.mode == "RGBA":
+                            bg = Image.new("RGB", img.size, (8, 12, 16))
+                            bg.paste(img, mask=img.split()[3])
+                            img = bg
+                        fitted = ImageOps.fit(img, (420, 630), method=Image.Resampling.LANCZOS)
+                        fitted.save(dst, format="WEBP", quality=82, method=4)
+                        logger.info(
+                            "Сжат арт %s -> %s (%d КБ)",
+                            src.name,
+                            dst.name,
+                            dst.stat().st_size // 1024,
+                        )
+                ver = int(dst.stat().st_mtime)
+                manifest[card_id] = f"/static/art_opt/{card_id}.webp?v={ver}"
+                continue
+            except Exception as exc:
+                logger.warning("Не удалось сжать арт %s: %s (отдаю оригинал)", src.name, exc)
+
+        manifest[card_id] = f"/static/art/{quote(src.name)}?v={src_mtime}"
+
+    logger.info("Загружено растровых артов карт: %d", len(manifest))
+    return manifest
 
 
 def get_room_lock(code: str) -> asyncio.Lock:
@@ -234,7 +295,7 @@ async def notify_player_turn(
         "text": text,
         "reply_markup": {
             "inline_keyboard": [
-                [{"text": f"🎲 Открыть стол ({room_code})", "web_app": {"url": open_url}}]
+                [{"text": f"Открыть стол ({room_code})", "web_app": {"url": open_url}}]
             ]
         },
     }
@@ -259,7 +320,17 @@ def finalize_if_finished(state: dict[str, Any]) -> None:
 
 
 async def handle_health(request: web.Request) -> web.Response:
-    return json_ok({"status": "running", "bot": bot_info.get("username", "")})
+    return json_ok(
+        {
+            "status": "running",
+            "bot": bot_info.get("username", ""),
+            "arts_loaded": len(art_manifest),
+        }
+    )
+
+
+async def handle_art_manifest(request: web.Request) -> web.Response:
+    return json_ok({"arts": art_manifest})
 
 
 async def handle_index(request: web.Request) -> web.StreamResponse:
@@ -283,6 +354,7 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
             "stats": stats,
             "active_rooms": active_rooms,
             "bot_username": bot_info.get("username", ""),
+            "arts": art_manifest,
         }
     )
 
@@ -338,18 +410,21 @@ async def handle_join_room(request: web.Request) -> web.Response:
         db.update_room(code, state)
         public_state = get_public_state(state, user["user_id"])
 
-        # Уведомляем создателя комнаты, когда второй игрок вошёл
         if prev_status == "waiting" and state["status"] == "active":
             host_id = int(state["players"][0]["user_id"])
             if host_id != user["user_id"]:
                 active_p = state["players"][state["active_idx"]]
-                turn_hint = "Твой первый ход!" if active_p["user_id"] == host_id else f"Первым ходит {active_p['name']}."
+                turn_hint = (
+                    "Твой первый ход!"
+                    if active_p["user_id"] == host_id
+                    else f"Первым ходит {active_p['name']}."
+                )
                 asyncio.create_task(
                     notify_player_turn(
                         request.app,
                         host_id,
                         code,
-                        f"🐙 {user['name']} вошёл(ла) в комнату {code}! {turn_hint}",
+                        f"{user['name']} вошёл(ла) в комнату {code}! {turn_hint}",
                         force=True,
                     )
                 )
@@ -430,7 +505,6 @@ async def handle_room_action(request: web.Request) -> web.Response:
         db.update_room(code, state)
         public_state = get_public_state(state, user["user_id"])
 
-        # В PvP отправляем пуш сопернику при передаче хода или победе
         if state["mode"] == "pvp" and len(state["players"]) == 2:
             opp = next((p for p in state["players"] if p["user_id"] != user["user_id"]), None)
             if opp and opp["user_id"] > 0:
@@ -440,7 +514,7 @@ async def handle_room_action(request: web.Request) -> web.Response:
                             request.app,
                             opp["user_id"],
                             code,
-                            f"🏁 Партия {code} завершена! Победитель: {user['name']}.",
+                            f"Партия {code} завершена! Победитель: {user['name']}.",
                             force=True,
                         )
                     )
@@ -452,7 +526,7 @@ async def handle_room_action(request: web.Request) -> web.Response:
                                 request.app,
                                 opp["user_id"],
                                 code,
-                                f"⚔️ Твой ход в партии {code}! ({user['name']} завершил ход)",
+                                f"Твой ход в партии {code}! ({user['name']} завершил ход)",
                                 force=False,
                             )
                         )
@@ -487,7 +561,7 @@ async def handle_surrender(request: web.Request) -> web.Response:
             opp = next((p for p in state["players"] if p["user_id"] != user["user_id"]), None)
             state["status"] = "finished"
             state["winner_id"] = opp["user_id"] if opp else None
-            state["log"].append(f"🏳️ {me['name']} сдаётся!")
+            state["log"].append(f"{me['name']} сдаётся!")
             finalize_if_finished(state)
             if state["mode"] == "pvp" and opp and opp["user_id"] > 0:
                 asyncio.create_task(
@@ -495,7 +569,7 @@ async def handle_surrender(request: web.Request) -> web.Response:
                         request.app,
                         opp["user_id"],
                         code,
-                        f"🏆 Соперник ({me['name']}) сдался в партии {code}. Победа за тобой!",
+                        f"Соперник ({me['name']}) сдался в партии {code}. Победа за тобой!",
                         force=True,
                     )
                 )
@@ -531,7 +605,7 @@ async def process_tg_update(session: aiohttp.ClientSession, update: dict[str, An
             "sendMessage",
             {
                 "chat_id": chat_id,
-                "text": "⚠️ На сервере ещё не настроена переменная WEBAPP_URL с HTTPS-доменом бота.",
+                "text": "На сервере ещё не настроена переменная WEBAPP_URL с HTTPS-доменом бота.",
             },
         )
         return
@@ -554,10 +628,10 @@ async def process_tg_update(session: aiohttp.ClientSession, update: dict[str, An
                 "sendMessage",
                 {
                     "chat_id": chat_id,
-                    "text": f"❌ Комната {join_code} не найдена или уже закрыта.",
+                    "text": f"Комната {join_code} не найдена или уже закрыта.",
                     "reply_markup": {
                         "inline_keyboard": [
-                            [{"text": "🐙 Открыть игровой стол", "web_app": {"url": base_url}}]
+                            [{"text": "Открыть игровой стол", "web_app": {"url": base_url}}]
                         ]
                     },
                 },
@@ -571,12 +645,12 @@ async def process_tg_update(session: aiohttp.ClientSession, update: dict[str, An
             {
                 "chat_id": chat_id,
                 "text": (
-                    f"🐙 Приглашение в дуэль (комната {join_code})\n\n"
+                    f"Приглашение в дуэль (комната {join_code})\n\n"
                     "Нажми кнопку ниже, чтобы сесть за карточный стол:"
                 ),
                 "reply_markup": {
                     "inline_keyboard": [
-                        [{"text": f"⚔️ Войти в комнату {join_code}", "web_app": {"url": open_url}}]
+                        [{"text": f"Войти в комнату {join_code}", "web_app": {"url": open_url}}]
                     ]
                 },
             },
@@ -589,7 +663,7 @@ async def process_tg_update(session: aiohttp.ClientSession, update: dict[str, An
         {
             "chat_id": chat_id,
             "text": (
-                "🐙 Миры Безумия — быстрый карточный колодострой\n\n"
+                "Миры Безумия — тёмный карточный колодострой\n\n"
                 "• Собирай колоду из 3 фракций (Культисты, Сыщики, Древние)\n"
                 "• Комбинируй карты одной фракции в ход для бонусов\n"
                 "• Защищайся локациями-Стражами и обнули 50 рассудка соперника\n\n"
@@ -597,7 +671,7 @@ async def process_tg_update(session: aiohttp.ClientSession, update: dict[str, An
             ),
             "reply_markup": {
                 "inline_keyboard": [
-                    [{"text": "🃏 Играть", "web_app": {"url": base_url}}]
+                    [{"text": "Играть", "web_app": {"url": base_url}}]
                 ]
             },
         },
@@ -677,11 +751,15 @@ async def on_cleanup(app: web.Application) -> None:
 
 
 def create_app() -> web.Application:
+    global art_manifest
+    art_manifest = optimize_card_arts()
+
     app = web.Application()
     app.on_startup.append(on_startup)
     app.on_cleanup.append(on_cleanup)
 
     app.router.add_get("/health", handle_health)
+    app.router.add_get("/api/art-manifest", handle_art_manifest)
     app.router.add_get("/", handle_index)
     app.router.add_get("/api/bootstrap", handle_bootstrap)
     app.router.add_post("/api/rooms/create", handle_create_room)
@@ -705,7 +783,6 @@ async def main() -> None:
     if env_port.isdigit():
         ports = [int(env_port)]
     else:
-        # Слушаем стандартные порты Traefik на случай отсутствия переменной PORT
         ports = [8080, 8000]
 
     started_ports: list[int] = []
