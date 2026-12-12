@@ -4,243 +4,304 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Миры Безумия</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Philosopher:wght@700&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/static/style.css?v=2" />
 </head>
 <body>
-  <div id="app">
-    <!-- Уведомления / ошибки -->
-    <div id="toast" class="toast hidden"></div>
+  <div id="fx-layer" class="fx-layer"></div>
+  <div id="toast" class="toast hidden"></div>
 
+  <div id="app">
     <!-- ЭКРАН 1: ЛОББИ -->
     <section id="lobby-view" class="view">
-      <header class="lobby-header">
-        <div class="logo-row">
-          <span class="logo-icon">🐙</span>
-          <div>
-            <h1>Миры Безумия</h1>
-            <p class="subtitle">Карточный колодострой</p>
-          </div>
-        </div>
-        <button id="btn-rules" class="btn-icon" title="Правила">📖</button>
+      <header class="lobby-hero">
+        <button id="btn-rules" class="icon-btn hero-rules-btn" title="Правила" aria-label="Правила"></button>
+        <div class="hero-sigil" id="hero-sigil"></div>
+        <h1 class="hero-title">Миры Безумия</h1>
+        <p class="hero-sub">Тёмный карточный колодострой</p>
       </header>
 
-      <div class="card-panel stats-panel">
-        <div class="player-greeting">
-          <span id="player-name">Игрок</span>
-          <span class="badge-tag">50 🧠 старт</span>
+      <div class="glass-panel stats-card">
+        <div class="stats-header">
+          <div class="player-id">
+            <span class="player-dot"></span>
+            <span id="player-name" class="player-name-text">Игрок</span>
+          </div>
+          <span class="sanity-tag">Старт: 50 рассудка</span>
         </div>
         <div class="stats-grid">
-          <div class="stat-box">
-            <span class="stat-val" id="stat-wins">0</span>
-            <span class="stat-lbl">Побед PvP</span>
+          <div class="stat-cell">
+            <span class="stat-num" id="stat-wins">0</span>
+            <span class="stat-label">Побед PvP</span>
           </div>
-          <div class="stat-box">
-            <span class="stat-val" id="stat-solo">0</span>
-            <span class="stat-lbl">Побед ИИ</span>
+          <div class="stat-cell">
+            <span class="stat-num stat-emerald" id="stat-solo">0</span>
+            <span class="stat-label">Побед ИИ</span>
           </div>
-          <div class="stat-box">
-            <span class="stat-val" id="stat-losses">0</span>
-            <span class="stat-lbl">Поражений</span>
+          <div class="stat-cell">
+            <span class="stat-num stat-muted" id="stat-losses">0</span>
+            <span class="stat-label">Поражений</span>
           </div>
         </div>
       </div>
 
-      <div class="actions-stack">
-        <button id="btn-create-solo" class="btn btn-primary">
-          <span>🤖 Тренировка против ИИ</span>
+      <div class="lobby-cta">
+        <button id="btn-create-solo" class="btn btn-eldritch">
+          <span class="btn-ico" data-icon="bot"></span>
+          <span>Партия против ИИ</span>
         </button>
-        <button id="btn-create-pvp" class="btn btn-accent">
-          <span>⚔️ Создать дуэль 1 на 1</span>
+        <button id="btn-create-pvp" class="btn btn-crimson">
+          <span class="btn-ico" data-icon="swords"></span>
+          <span>Создать дуэль 1 на 1</span>
         </button>
       </div>
 
-      <div class="card-panel join-panel">
-        <label for="input-room-code" class="panel-title">Войти по коду комнаты</label>
+      <div class="glass-panel join-card">
+        <label for="input-room-code" class="section-label">Войти по коду комнаты</label>
         <div class="join-row">
           <input
             id="input-room-code"
             type="text"
             maxlength="8"
-            placeholder="Например: A7K9P"
+            placeholder="КОД КОМНАТЫ"
             autocomplete="off"
           />
-          <button id="btn-join-room" class="btn btn-secondary">Войти</button>
+          <button id="btn-join-room" class="btn btn-ghost">Войти</button>
         </div>
       </div>
 
-      <div id="active-rooms-block" class="card-panel hidden">
-        <div class="panel-title">Активные партии</div>
+      <div id="active-rooms-block" class="glass-panel hidden">
+        <div class="section-label">Активные партии</div>
         <div id="active-rooms-list" class="rooms-list"></div>
       </div>
     </section>
 
     <!-- ЭКРАН 2: ИГРОВОЙ СТОЛ -->
     <section id="game-view" class="view hidden">
-      <!-- Верхняя панель: Соперник -->
-      <div class="opp-zone">
-        <div class="player-bar">
-          <div class="player-meta">
-            <button id="btn-back-lobby" class="btn-mini" title="В лобби">←</button>
-            <div>
-              <div class="player-title-row">
-                <span id="opp-name" class="p-name">Соперник</span>
-                <span id="room-badge" class="room-code-pill">-----</span>
+      <!-- ВЕРХНИЙ HUD: СОПЕРНИК -->
+      <div class="hud-panel opp-panel" id="opp-panel">
+        <div class="hud-top-row">
+          <div class="hud-left">
+            <button id="btn-back-lobby" class="icon-btn icon-btn-sm" title="В лобби" aria-label="В лобби"></button>
+            <div class="hud-identity">
+              <div class="hud-name-line">
+                <span id="opp-name" class="hud-name">Соперник</span>
+                <span id="room-badge" class="code-chip">-----</span>
               </div>
-              <div class="p-counts" id="opp-counts">Колода: 0 · Рука: 0 · Сброс: 0</div>
+              <div id="opp-counts" class="hud-sub">Колода 0 · Рука 0 · Сброс 0</div>
             </div>
           </div>
 
-          <div class="sanity-group">
-            <div class="sanity-pill opp-sanity">
-              <span id="opp-sanity">50</span> 🧠
+          <div class="hud-right">
+            <button id="btn-attack-player" class="btn-strike hidden"></button>
+            <div class="sanity-meter opp-meter" id="opp-sanity-box">
+              <div class="sanity-values">
+                <span class="mini-ico" data-icon="sanity"></span>
+                <strong id="opp-sanity">50</strong>
+              </div>
+              <div class="sanity-track">
+                <div id="opp-sanity-bar" class="sanity-fill opp-fill" style="width: 83%"></div>
+              </div>
             </div>
-            <button id="btn-attack-player" class="btn-attack hidden">
-              💀 Атаковать
-            </button>
           </div>
         </div>
 
-        <!-- Локации соперника -->
-        <div id="opp-locations" class="locations-row"></div>
-        <!-- Сыгранные карты соперника в его последний ход -->
-        <div id="opp-inplay" class="mini-cards-strip"></div>
+        <div id="opp-locations" class="locations-strip"></div>
+        <div id="opp-inplay" class="played-strip"></div>
       </div>
 
-      <!-- Ожидание второго игрока (PvP) -->
-      <div id="waiting-box" class="waiting-box hidden">
-        <div class="waiting-title">Ожидание соперника...</div>
-        <div class="waiting-code">Код комнаты: <strong id="wait-code">-----</strong></div>
-        <div class="waiting-actions">
-          <button id="btn-share-invite" class="btn btn-accent">📤 Пригласить в чат</button>
-          <button id="btn-copy-link" class="btn btn-secondary">📋 Ссылка</button>
-          <button id="btn-cancel-wait" class="btn btn-danger">Отмена</button>
+      <!-- ОЖИДАНИЕ СОПЕРНИКА (PvP) -->
+      <div id="waiting-box" class="waiting-banner hidden">
+        <div class="waiting-head">
+          <span class="pulse-ring"></span>
+          <span>Ожидание соперника</span>
+        </div>
+        <div class="waiting-code-line">Код комнаты: <strong id="wait-code">-----</strong></div>
+        <div class="waiting-btns">
+          <button id="btn-share-invite" class="btn btn-eldritch btn-sm">Пригласить в чат</button>
+          <button id="btn-copy-link" class="btn btn-ghost btn-sm">Копировать</button>
+          <button id="btn-cancel-wait" class="btn btn-danger-outline btn-sm">Отмена</button>
         </div>
       </div>
 
-      <!-- Лог событий (сворачиваемый) -->
-      <div id="log-bar" class="log-bar">
-        <div id="log-latest" class="log-latest">Загрузка партии...</div>
+      <!-- ЖУРНАЛ ХОДА -->
+      <div id="log-bar" class="log-ticker">
+        <div class="log-head">
+          <span class="log-dot"></span>
+          <div id="log-latest" class="log-latest">Загрузка партии...</div>
+          <span class="log-chevron">▾</span>
+        </div>
         <div id="log-history" class="log-history hidden"></div>
       </div>
 
-      <!-- Общий Рынок -->
-      <div class="market-zone">
-        <div class="zone-header">
-          <span>🏛 Рынок <small id="market-deck-count">(47)</small></span>
-          <button id="btn-buy-staple" class="btn-staple">
-            📿 Послушник (2⚡ → +2⚡ +1🧠)
+      <!-- РЫНОК КАРТ -->
+      <div class="table-section market-section">
+        <div class="section-bar">
+          <div class="section-title-group">
+            <span class="section-title">Рынок</span>
+            <span id="market-deck-count" class="deck-pill">47</span>
+          </div>
+          <button id="btn-buy-staple" class="staple-pill">
+            <span class="staple-cost">2</span>
+            <span class="staple-name">Послушник</span>
+            <span class="staple-eff">+2 Влияние · +1 Рассудок</span>
           </button>
         </div>
-        <div id="market-cards" class="cards-scroll"></div>
+        <div id="market-cards" class="cards-rail"></div>
       </div>
 
-      <!-- Пул ресурсов текущего хода и управление -->
-      <div class="pool-bar">
-        <div class="pool-resources">
-          <span class="res-pill res-inf" title="Влияние">⚡ <strong id="pool-inf">0</strong></span>
-          <span class="res-pill res-mad" title="Безумие">💀 <strong id="pool-mad">0</strong></span>
-          <span id="pool-trash-wrap" class="res-pill res-trash hidden" title="Очистка">
-            🗑 <strong id="pool-trash">0</strong>
-          </span>
-          <div id="faction-synergies" class="synergy-badges"></div>
+      <!-- ПАНЕЛЬ РЕСУРСОВ И УПРАВЛЕНИЯ ХОДОМ -->
+      <div class="command-bar" id="command-bar">
+        <div class="resources-row">
+          <div class="res-orb res-influence" title="Влияние (покупка карт)">
+            <span class="res-ico" data-icon="influence"></span>
+            <div class="res-text">
+              <strong id="pool-inf">0</strong>
+              <span>Влияние</span>
+            </div>
+          </div>
+
+          <div class="res-orb res-madness" title="Безумие (атака)">
+            <span class="res-ico" data-icon="madness"></span>
+            <div class="res-text">
+              <strong id="pool-mad">0</strong>
+              <span>Урон</span>
+            </div>
+          </div>
+
+          <div id="pool-trash-wrap" class="res-orb res-trash hidden" title="Очистка колоды">
+            <span class="res-ico" data-icon="trash"></span>
+            <div class="res-text">
+              <strong id="pool-trash">0</strong>
+              <span>Очистка</span>
+            </div>
+          </div>
+
+          <div id="faction-synergies" class="synergy-strip"></div>
         </div>
 
-        <div class="turn-actions">
-          <button id="btn-trash-mode" class="btn-mini btn-trash-toggle hidden">🗑 Из руки</button>
-          <button id="btn-trash-discard" class="btn-mini btn-trash-toggle hidden">🗑 Из сброса</button>
-          <button id="btn-play-all" class="btn-mini btn-play-all hidden">⚡ Всё</button>
-          <button id="btn-end-turn" class="btn btn-turn">Ход...</button>
+        <div class="controls-row">
+          <button id="btn-trash-mode" class="ctrl-btn ctrl-trash hidden">Изгнать из руки</button>
+          <button id="btn-trash-discard" class="ctrl-btn ctrl-trash hidden">Изгнать из сброса</button>
+          <button id="btn-play-all" class="ctrl-btn ctrl-play-all hidden">Сыграть всё</button>
+          <button id="btn-end-turn" class="btn-end-turn">Ожидание...</button>
         </div>
       </div>
 
-      <!-- Мои локации и разыгранные карты -->
-      <div class="my-board-zone">
-        <div id="my-locations" class="locations-row"></div>
-        <div id="my-inplay" class="mini-cards-strip"></div>
+      <!-- МОЙ СТОЛ (ЛОКАЦИИ И СЫГРАННЫЕ КАРТЫ) -->
+      <div id="my-board-zone" class="my-board-panel empty-board">
+        <div id="my-locations" class="locations-strip"></div>
+        <div id="my-inplay" class="played-strip"></div>
       </div>
 
-      <!-- Моя рука и статус -->
-      <div class="my-hand-zone">
-        <div class="player-bar my-bar">
-          <div class="player-meta">
-            <div>
-              <div class="player-title-row">
-                <span id="my-name" class="p-name">Вы</span>
-                <span id="turn-indicator" class="turn-badge">Ваш ход</span>
+      <!-- НИЖНИЙ HUD: МОЯ РУКА -->
+      <div class="hud-panel my-panel" id="my-panel">
+        <div class="hud-top-row my-hud-row">
+          <div class="hud-left">
+            <div class="hud-identity">
+              <div class="hud-name-line">
+                <span id="my-name" class="hud-name">Вы</span>
+                <span id="turn-indicator" class="turn-pill">Ваш ход</span>
               </div>
-              <div class="p-counts">
-                Колода: <strong id="my-deck-cnt">0</strong> ·
-                <button id="btn-open-discard" class="link-btn">Сброс: <strong id="my-discard-cnt">0</strong></button> ·
-                Изгнано: <strong id="my-exiled-cnt">0</strong>
+              <div class="hud-sub">
+                Колода <strong id="my-deck-cnt">0</strong> ·
+                <button id="btn-open-discard" class="inline-link">Сброс <strong id="my-discard-cnt">0</strong></button> ·
+                Изгнано <strong id="my-exiled-cnt">0</strong>
               </div>
             </div>
           </div>
 
-          <div class="sanity-group">
-            <div class="sanity-pill my-sanity">
-              <span id="my-sanity">50</span> 🧠
+          <div class="hud-right">
+            <div class="sanity-meter my-meter" id="my-sanity-box">
+              <div class="sanity-values">
+                <span class="mini-ico" data-icon="sanity"></span>
+                <strong id="my-sanity">50</strong>
+              </div>
+              <div class="sanity-track">
+                <div id="my-sanity-bar" class="sanity-fill my-fill" style="width: 83%"></div>
+              </div>
             </div>
-            <button id="btn-surrender" class="btn-mini btn-danger-ghost" title="Сдаться">🏳️</button>
+            <button id="btn-surrender" class="icon-btn icon-btn-sm icon-btn-danger" title="Сдаться" aria-label="Сдаться"></button>
           </div>
         </div>
 
-        <div id="my-hand" class="cards-scroll hand-scroll"></div>
+        <!-- Панель быстрого действия для выбранной карты в руке -->
+        <div id="hand-action-bar" class="hand-action-bar hidden">
+          <span id="selected-card-label" class="selected-label"></span>
+          <div class="selected-btns">
+            <button id="btn-selected-info" class="ctrl-btn">Подробнее</button>
+            <button id="btn-selected-action" class="ctrl-btn ctrl-primary">Разыграть</button>
+          </div>
+        </div>
+
+        <div id="my-hand" class="cards-rail hand-rail"></div>
       </div>
     </section>
 
-    <!-- МОДАЛКА: ДЕТАЛИ КАРТЫ -->
+    <!-- МОДАЛКА: КРУПНЫЙ ПРОСМОТР КАРТЫ -->
     <div id="card-modal" class="modal hidden">
       <div class="modal-backdrop"></div>
-      <div class="modal-card" id="card-modal-body"></div>
+      <div class="modal-sheet card-preview-sheet" id="card-modal-body"></div>
     </div>
 
-    <!-- МОДАЛКА: СБРОС / ОЧИСТКА -->
+    <!-- МОДАЛКА: СБРОС / ИЗГНАНИЕ -->
     <div id="discard-modal" class="modal hidden">
       <div class="modal-backdrop"></div>
-      <div class="modal-box">
+      <div class="modal-sheet">
         <div class="modal-header">
-          <h3 id="discard-modal-title">Ваш сброс</h3>
-          <button id="btn-close-discard" class="btn-mini">✕</button>
+          <h3 id="discard-modal-title">Сброс</h3>
+          <button id="btn-close-discard" class="icon-btn icon-btn-sm">✕</button>
         </div>
-        <div id="discard-cards-list" class="discard-grid"></div>
+        <div id="discard-cards-list" class="discard-list"></div>
       </div>
     </div>
 
     <!-- МОДАЛКА: ФИНАЛ ПАРТИИ -->
     <div id="gameover-modal" class="modal hidden">
       <div class="modal-backdrop"></div>
-      <div class="modal-box gameover-box">
-        <div id="gameover-icon" class="go-icon">🏆</div>
-        <h2 id="gameover-title">Победа!</h2>
-        <p id="gameover-desc" class="go-desc">Рассудок соперника сломлен.</p>
-        <button id="btn-go-lobby" class="btn btn-primary">Вернуться в лобби</button>
+      <div class="modal-sheet gameover-sheet">
+        <div id="gameover-icon" class="go-emblem"></div>
+        <h2 id="gameover-title" class="go-title">Победа</h2>
+        <p id="gameover-desc" class="go-desc"></p>
+        <button id="btn-go-lobby" class="btn btn-eldritch">Вернуться в лобби</button>
       </div>
     </div>
 
     <!-- МОДАЛКА: ПРАВИЛА -->
     <div id="rules-modal" class="modal hidden">
       <div class="modal-backdrop"></div>
-      <div class="modal-box rules-box">
+      <div class="modal-sheet rules-sheet">
         <div class="modal-header">
-          <h3>Как играть</h3>
-          <button id="btn-close-rules" class="btn-mini">✕</button>
+          <h3>Правила игры</h3>
+          <button id="btn-close-rules" class="icon-btn icon-btn-sm">✕</button>
         </div>
-        <div class="rules-content">
-          <p><strong>Цель:</strong> снизить рассудок соперника с <b>50 🧠</b> до <b>0</b>.</p>
-          <p><strong>Ресурсы хода:</strong></p>
-          <ul>
-            <li><b>⚡ Влияние</b> — покупка сильных карт с общего Рынка (купленные карты идут в сброс).</li>
-            <li><b>💀 Безумие</b> — атака по локациям или напрямую по рассудку соперника.</li>
-            <li><b>🗑 Очистка</b> — удаление слабых стартовых карт из руки или сброса навсегда.</li>
-          </ul>
-          <p><strong>Фракции и комбо:</strong> если в течение хода на вашем столе лежат <b>2 и более карты одной фракции</b> (🔴 Культисты, 🔵 Сыщики, 🟣 Древние), у них срабатывает бонус <b>✨ Комбо</b>.</p>
-          <p><strong>Локации:</strong> остаются на столе до разрушения и дают эффект в начале каждого вашего хода. Локации со щитом <b>🛡 (Страж)</b> блокируют прямой урон по игроку.</p>
+        <div class="rules-body">
+          <div class="rule-block">
+            <div class="rule-title">Цель партии</div>
+            <p>Снизьте рассудок соперника с <strong>50 до 0</strong>. Стартовая колода каждого игрока — 10 слабых карт.</p>
+          </div>
+          <div class="rule-block">
+            <div class="rule-title">Ресурсы хода</div>
+            <p><strong>Влияние</strong> — покупка сильных карт с Рынка (они попадают в ваш сброс).</p>
+            <p><strong>Урон (Безумие)</strong> — атака по локациям или напрямую по рассудку соперника.</p>
+            <p><strong>Очистка</strong> — удаление слабых стартовых карт из руки или сброса навсегда, чтобы быстрее крутить сильные карты.</p>
+          </div>
+          <div class="rule-block">
+            <div class="rule-title">Комбо фракций</div>
+            <p>Если за один ход на вашем столе лежат <strong>2 и более карты одной фракции</strong> (Культисты, Сыщики или Древние), у них автоматически срабатывает золотой бонус <strong>КОМБО</strong>.</p>
+          </div>
+          <div class="rule-block">
+            <div class="rule-title">Локации и Стражи</div>
+            <p>Локации остаются на столе и дают эффект в начале каждого вашего хода. Локации со щитом <strong>Страж</strong> блокируют прямой урон по игроку, пока их не разрушат.</p>
+          </div>
         </div>
       </div>
     </div>
   </div>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=2"></script>
 </body>
 </html>
