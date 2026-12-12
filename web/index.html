@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Philosopher:wght@700&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=3" />
+  <link rel="stylesheet" href="/static/style.css?v=4" />
 </head>
 <body>
   <div id="fx-layer" class="fx-layer"></div>
@@ -59,7 +59,7 @@
         </button>
         <button id="btn-gallery" class="btn btn-gold-outline">
           <span class="btn-ico" data-icon="cards"></span>
-          <span>Галерея обновлённых карт (8 артов)</span>
+          <span>Галерея Full-Art карт</span>
         </button>
       </div>
 
@@ -244,15 +244,15 @@
       </div>
     </section>
 
-    <!-- МОДАЛКА: ГАЛЕРЕЯ ОБНОВЛЁННЫХ КАРТ -->
+    <!-- МОДАЛКА: ГАЛЕРЕЯ FULL-ART КАРТ -->
     <div id="gallery-modal" class="modal hidden">
       <div class="modal-backdrop"></div>
       <div class="modal-sheet gallery-sheet">
         <div class="modal-header">
-          <h3>Обновлённые карты</h3>
+          <h3>Галерея карт (2:3)</h3>
           <button id="btn-close-gallery" class="icon-btn icon-btn-sm">✕</button>
         </div>
-        <p class="gallery-hint">Нажми на любую карту, чтобы открыть её в крупном формате и рассмотреть анимацию.</p>
+        <p class="gallery-hint">Нажми на карту, чтобы рассмотреть чистый вертикальный арт с анимацией на весь экран.</p>
         <div id="gallery-grid" class="gallery-grid"></div>
       </div>
     </div>
@@ -318,7 +318,7 @@
     </div>
   </div>
 
-  <script src="/static/card_art.js?v=3"></script>
-  <script src="/static/app.js?v=3"></script>
+  <script src="/static/card_art.js?v=4"></script>
+  <script src="/static/app.js?v=4"></script>
 </body>
 </html>
