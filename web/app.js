@@ -153,12 +153,12 @@
   function getEffectRows(eff) {
     if (!eff) return [];
     const rows = [];
-    if (eff.influence > 0) rows.push({ icon: ICONS.influence, text: `+${eff.influence} Влияние`, full: `Влияние +${eff.influence} (на покупку карт)` });
-    if (eff.madness > 0) rows.push({ icon: ICONS.madness, text: `+${eff.madness} Урон`, full: `Безумие +${eff.madness} (урон сопернику)` });
-    if (eff.heal > 0) rows.push({ icon: ICONS.heal, text: `+${eff.heal} Рассудок`, full: `Восстановление +${eff.heal} рассудка` });
-    if (eff.draw > 0) rows.push({ icon: ICONS.draw, text: `Добор +${eff.draw}`, full: `Взять карт из колоды: ${eff.draw}` });
-    if (eff.trash > 0) rows.push({ icon: ICONS.trash, text: `Очистка ${eff.trash}`, full: `Изгнать карт из руки или сброса: ${eff.trash}` });
-    if (eff.opp_discard > 0) rows.push({ icon: ICONS.discard, text: `Сброс врагу`, full: `Соперник сбросит карт в начале хода: ${eff.opp_discard}` });
+    if (eff.influence > 0) rows.push({ icon: ICONS.influence, short: `+${eff.influence} Вл.`, text: `+${eff.influence} Влияние`, full: `Влияние +${eff.influence} (на покупку карт)` });
+    if (eff.madness > 0) rows.push({ icon: ICONS.madness, short: `+${eff.madness} Урон`, text: `+${eff.madness} Урон`, full: `Безумие +${eff.madness} (урон сопернику)` });
+    if (eff.heal > 0) rows.push({ icon: ICONS.heal, short: `+${eff.heal} Расс.`, text: `+${eff.heal} Рассудок`, full: `Восстановление +${eff.heal} рассудка` });
+    if (eff.draw > 0) rows.push({ icon: ICONS.draw, short: `Добор +${eff.draw}`, text: `Добор +${eff.draw}`, full: `Взять карт из колоды: ${eff.draw}` });
+    if (eff.trash > 0) rows.push({ icon: ICONS.trash, short: `Очистка ${eff.trash}`, text: `Очистка ${eff.trash}`, full: `Изгнать карт из руки или сброса: ${eff.trash}` });
+    if (eff.opp_discard > 0) rows.push({ icon: ICONS.discard, short: `Сброс врагу`, text: `Сброс врагу`, full: `Соперник сбросит карт в начале хода: ${eff.opp_discard}` });
     return rows;
   }
 
@@ -205,9 +205,7 @@
     const nextOpp = nextState.opponent ? nextState.opponent.sanity : null;
 
     store.game = nextState;
-    if (store.game.pool.trash <= 0) {
-      store.trashMode = false;
-    }
+    if (store.game.pool.trash <= 0) store.trashMode = false;
     if (store.selectedHandUid && !store.game.me.hand.some((c) => c.uid === store.selectedHandUid)) {
       store.selectedHandUid = null;
     }
@@ -224,6 +222,16 @@
     store.prevSanity.opp = nextOpp;
   }
 
+  async function loadArtManifest() {
+    try {
+      const res = await fetch("/api/art-manifest");
+      const data = await res.json();
+      if (data && data.ok && data.arts && window.CardArt) {
+        window.CardArt.setManifest(data.arts);
+      }
+    } catch (_) {}
+  }
+
   async function loadLobby() {
     stopPolling();
     store.roomCode = null;
@@ -235,6 +243,9 @@
 
     try {
       const data = await api("/api/bootstrap");
+      if (data.arts && window.CardArt) {
+        window.CardArt.setManifest(data.arts);
+      }
       store.user = data.user;
       store.botUsername = data.bot_username || "";
       $("player-name").textContent = data.user.name;
@@ -338,6 +349,7 @@
     }
   }
 
+  /* Вертикальная Full-Art 2:3 карта */
   function renderTcgCard(card, opts = {}) {
     const effRows = getEffectRows(card.effect);
     const comboRows = getEffectRows(card.combo);
@@ -346,40 +358,50 @@
     if (opts.extraClass) classes.push(opts.extraClass);
     if (opts.selected) classes.push("selected");
 
+    const costOrb = opts.showCost ? `<div class="tcg-cost-orb">${card.cost}</div>` : `<div></div>`;
     const defBadge =
       card.type === "location"
         ? `<div class="tcg-def-badge">${card.guardian ? ICONS.shield : ICONS.pillar}<span>${card.defense}</span></div>`
         : "";
 
-    const costOrb = opts.showCost ? `<div class="tcg-cost-orb">${card.cost}</div>` : "";
-    const ribbonText = card.type === "location" ? (card.guardian ? "Страж" : "Локация") : card.faction_name;
+    const factionTag = card.type === "location" ? (card.guardian ? "Страж" : "Локация") : card.faction_name;
     const isComboLit = opts.comboLit || card.combo_triggered;
+    const useShort = effRows.length >= 2;
 
     return `
       <div class="${classes.join(" ")}" data-uid="${esc(card.uid)}">
-        <div class="tcg-art">
+        <div class="tcg-full-bg">
           ${renderCardArt(card.card_id, card.faction)}
+        </div>
+        <div class="tcg-scrim"></div>
+
+        <div class="tcg-top-bar">
           ${costOrb}
           ${defBadge}
         </div>
-        <div class="tcg-ribbon-row">
-          <span class="tcg-ribbon">${esc(ribbonText)}</span>
-        </div>
-        <div class="tcg-body">
-          <div class="tcg-title">${esc(card.name)}</div>
-          <div class="tcg-effects">
+
+        <div class="tcg-bottom">
+          <div class="tcg-title-wrap">
+            <span class="tcg-faction-label">${esc(factionTag)}</span>
+            <div class="tcg-title">${esc(card.name)}</div>
+          </div>
+
+          <div class="tcg-chips">
             ${effRows
-              .map((r) => `<div class="eff-line">${r.icon}<span>${esc(r.text)}</span></div>`)
+              .map((r) => `<span class="eff-chip">${r.icon}<span>${esc(useShort ? r.short : r.text)}</span></span>`)
               .join("")}
           </div>
+
           ${
             comboRows.length
               ? `
             <div class="tcg-combo ${isComboLit ? "active-combo" : ""}">
-              <div class="combo-tag">Комбо фракции</div>
-              ${comboRows
-                .map((r) => `<div class="eff-line">${r.icon}<span>${esc(r.text)}</span></div>`)
-                .join("")}
+              <span class="combo-prefix">Комбо</span>
+              <span class="combo-vals">
+                ${comboRows
+                  .map((r) => `<span class="combo-item">${r.icon}<span>${esc(comboRows.length > 1 ? r.short : r.text)}</span></span>`)
+                  .join("")}
+              </span>
             </div>`
               : ""
           }
@@ -451,9 +473,7 @@
         </div>`
           : ""
       }
-      <div class="preview-actions">
-        ${actionBtnHtml}
-      </div>
+      ${actionBtnHtml ? `<div class="preview-actions">${actionBtnHtml}</div>` : ""}
     `;
 
     $("card-modal").classList.remove("hidden");
@@ -970,6 +990,7 @@
 
   async function boot() {
     injectStaticIcons();
+    await loadArtManifest();
 
     const urlParams = new URLSearchParams(window.location.search);
     let initialRoom = (urlParams.get("room") || "").trim().toUpperCase();
