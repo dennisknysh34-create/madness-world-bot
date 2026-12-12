@@ -1,0 +1,737 @@
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import hmac
+import json
+import logging
+import os
+import random
+import string
+import time
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qsl, quote
+
+import aiohttp
+from aiohttp import web
+
+from database import Database
+from game_engine import (
+    BOT_USER_ID,
+    GameError,
+    attack_location,
+    attack_player,
+    buy_market_card,
+    buy_staple_card,
+    create_game_state,
+    end_turn,
+    get_public_state,
+    join_game_state,
+    play_all_cards,
+    play_card,
+    trash_card,
+)
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+logger = logging.getLogger("cthulhu-deck")
+
+BASE_DIR = Path(__file__).resolve().parent
+WEB_DIR = BASE_DIR / "web"
+
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
+RAW_WEBAPP_URL = os.environ.get("WEBAPP_URL", "").strip().rstrip("/")
+INIT_DATA_MAX_AGE_SEC = 86400  # 24 часа на игровую сессию
+
+db = Database()
+room_locks: dict[str, asyncio.Lock] = {}
+last_notify_ts: dict[str, float] = {}
+bot_info: dict[str, Any] = {"username": "", "first_name": "Миры Безумия"}
+
+
+def get_room_lock(code: str) -> asyncio.Lock:
+    key = code.upper()
+    lock = room_locks.get(key)
+    if lock is None:
+        lock = asyncio.Lock()
+        room_locks[key] = lock
+    return lock
+
+
+def generate_room_code(length: int = 5) -> str:
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    for _ in range(30):
+        code = "".join(random.choices(alphabet, k=length))
+        if db.get_room(code) is None:
+            return code
+    return "".join(random.choices(alphabet, k=length + 2))
+
+
+def get_webapp_base_url(request: web.Request | None = None) -> str:
+    if RAW_WEBAPP_URL:
+        return RAW_WEBAPP_URL
+    if request is not None:
+        proto = request.headers.get("X-Forwarded-Proto", request.scheme or "https")
+        host = request.headers.get("X-Forwarded-Host", request.host)
+        if host:
+            return f"{proto}://{host}".rstrip("/")
+    return ""
+
+
+def build_room_webapp_url(base_url: str, room_code: str = "") -> str:
+    if not base_url:
+        return ""
+    if not room_code:
+        return base_url
+    sep = "&" if "?" in base_url else "?"
+    return f"{base_url}{sep}room={quote(room_code.upper())}"
+
+
+def build_invite_link(room_code: str) -> str:
+    username = bot_info.get("username", "")
+    if not username:
+        return ""
+    return f"https://t.me/{username}?start=join_{room_code.upper()}"
+
+
+def verify_telegram_init_data(init_data: str) -> dict[str, Any]:
+    if not BOT_TOKEN:
+        raise web.HTTPInternalServerError(
+            text=json.dumps({"ok": False, "error": "На сервере не задан BOT_TOKEN."}, ensure_ascii=False),
+            content_type="application/json",
+        )
+    if not init_data:
+        raise web.HTTPUnauthorized(
+            text=json.dumps(
+                {"ok": False, "error": "Откройте игру через кнопку в Telegram-боте."},
+                ensure_ascii=False,
+            ),
+            content_type="application/json",
+        )
+
+    pairs = dict(parse_qsl(init_data, keep_blank_values=True))
+    received_hash = pairs.pop("hash", None)
+    if not received_hash:
+        raise web.HTTPUnauthorized(
+            text=json.dumps({"ok": False, "error": "Отсутствует подпись Telegram."}, ensure_ascii=False),
+            content_type="application/json",
+        )
+
+    data_check_string = "\n".join(f"{k}={v}" for k, v in sorted(pairs.items()))
+    secret_key = hmac.new(b"WebAppData", BOT_TOKEN.encode("utf-8"), hashlib.sha256).digest()
+    calc_hash = hmac.new(secret_key, data_check_string.encode("utf-8"), hashlib.sha256).hexdigest()
+
+    if not hmac.compare_digest(calc_hash, received_hash):
+        raise web.HTTPUnauthorized(
+            text=json.dumps({"ok": False, "error": "Недействительная подпись Telegram."}, ensure_ascii=False),
+            content_type="application/json",
+        )
+
+    auth_date = int(pairs.get("auth_date", "0") or 0)
+    if auth_date <= 0 or (time.time() - auth_date) > INIT_DATA_MAX_AGE_SEC:
+        raise web.HTTPUnauthorized(
+            text=json.dumps(
+                {"ok": False, "error": "Сессия устарела. Закройте и откройте окно заново."},
+                ensure_ascii=False,
+            ),
+            content_type="application/json",
+        )
+
+    raw_user = pairs.get("user")
+    if not raw_user:
+        raise web.HTTPUnauthorized(
+            text=json.dumps({"ok": False, "error": "Не переданы данные пользователя."}, ensure_ascii=False),
+            content_type="application/json",
+        )
+
+    user_obj = json.loads(raw_user)
+    first_name = (user_obj.get("first_name") or "").strip()
+    last_name = (user_obj.get("last_name") or "").strip()
+    full_name = f"{first_name} {last_name}".strip() or user_obj.get("username") or "Игрок"
+
+    return {
+        "user_id": int(user_obj["id"]),
+        "name": full_name[:35],
+        "username": (user_obj.get("username") or "").strip(),
+    }
+
+
+def authenticate_request(request: web.Request) -> dict[str, Any]:
+    init_data = request.headers.get("X-Telegram-Init-Data", "").strip()
+    user = verify_telegram_init_data(init_data)
+    db.upsert_player(user["user_id"], user["name"], user["username"])
+    return user
+
+
+def json_ok(payload: dict[str, Any]) -> web.Response:
+    body = {"ok": True, **payload}
+    return web.Response(text=json.dumps(body, ensure_ascii=False), content_type="application/json")
+
+
+def json_err(message: str, status: int = 400) -> web.Response:
+    body = {"ok": False, "error": message}
+    return web.Response(
+        text=json.dumps(body, ensure_ascii=False),
+        status=status,
+        content_type="application/json",
+    )
+
+
+async def tg_api_call(
+    session: aiohttp.ClientSession,
+    method: str,
+    payload: dict[str, Any] | None = None,
+    timeout_sec: int = 15,
+) -> dict[str, Any] | None:
+    if not BOT_TOKEN:
+        return None
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/{method}"
+    try:
+        async with session.post(
+            url,
+            json=payload or {},
+            timeout=aiohttp.ClientTimeout(total=timeout_sec),
+        ) as resp:
+            data = await resp.json(content_type=None)
+            if not data.get("ok"):
+                logger.warning("Telegram API %s error: %s", method, data.get("description"))
+                return None
+            return data.get("result")
+    except Exception as exc:
+        logger.warning("Telegram API %s exception: %s", method, exc)
+        return None
+
+
+async def notify_player_turn(
+    app: web.Application,
+    target_user_id: int,
+    room_code: str,
+    text: str,
+    force: bool = False,
+) -> None:
+    if target_user_id <= 0 or not BOT_TOKEN:
+        return
+    base_url = get_webapp_base_url()
+    if not base_url:
+        return
+
+    throttle_key = f"{room_code}:{target_user_id}"
+    now = time.time()
+    if not force and (now - last_notify_ts.get(throttle_key, 0.0)) < 25.0:
+        return
+    last_notify_ts[throttle_key] = now
+
+    session: aiohttp.ClientSession | None = app.get("http_session")
+    if session is None or session.closed:
+        return
+
+    open_url = build_room_webapp_url(base_url, room_code)
+    payload = {
+        "chat_id": target_user_id,
+        "text": text,
+        "reply_markup": {
+            "inline_keyboard": [
+                [{"text": f"🎲 Открыть стол ({room_code})", "web_app": {"url": open_url}}]
+            ]
+        },
+    }
+    await tg_api_call(session, "sendMessage", payload, timeout_sec=10)
+
+
+def finalize_if_finished(state: dict[str, Any]) -> None:
+    if state.get("status") != "finished" or state.get("stats_recorded"):
+        return
+    state["stats_recorded"] = True
+    winner_id = int(state.get("winner_id") or 0)
+    loser_id = 0
+    for p in state.get("players", []):
+        if int(p["user_id"]) != winner_id:
+            loser_id = int(p["user_id"])
+            break
+    is_solo = state.get("mode") == "solo"
+    db.record_game_result(winner_id, loser_id, is_solo)
+
+
+# --- HTTP Endpoints ---
+
+
+async def handle_health(request: web.Request) -> web.Response:
+    return json_ok({"status": "running", "bot": bot_info.get("username", "")})
+
+
+async def handle_index(request: web.Request) -> web.StreamResponse:
+    index_file = WEB_DIR / "index.html"
+    if not index_file.exists():
+        return web.Response(
+            text="Файл web/index.html ещё не загружен в репозиторий.",
+            status=404,
+            content_type="text/plain",
+        )
+    return web.FileResponse(index_file)
+
+
+async def handle_bootstrap(request: web.Request) -> web.Response:
+    user = authenticate_request(request)
+    stats = db.get_player_stats(user["user_id"])
+    active_rooms = db.get_user_active_rooms(user["user_id"], limit=6)
+    return json_ok(
+        {
+            "user": user,
+            "stats": stats,
+            "active_rooms": active_rooms,
+            "bot_username": bot_info.get("username", ""),
+        }
+    )
+
+
+async def handle_create_room(request: web.Request) -> web.Response:
+    user = authenticate_request(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    mode = str(body.get("mode", "solo")).strip().lower()
+    if mode not in ("solo", "pvp"):
+        return json_err("Неверный режим игры.")
+
+    code = generate_room_code()
+    state = create_game_state(code, mode, user["user_id"], user["name"])
+    db.create_room(code, mode, user["user_id"], state)
+
+    public_state = get_public_state(state, user["user_id"])
+    return json_ok(
+        {
+            "code": code,
+            "invite_link": build_invite_link(code) if mode == "pvp" else "",
+            "state": public_state,
+        }
+    )
+
+
+async def handle_join_room(request: web.Request) -> web.Response:
+    user = authenticate_request(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    code = str(body.get("code", "")).strip().upper()
+    if not code:
+        return json_err("Введите код комнаты.")
+
+    async with get_room_lock(code):
+        room = db.get_room(code)
+        if not room:
+            return json_err("Комната с таким кодом не найдена.", status=404)
+
+        state = room["state"]
+        prev_status = state["status"]
+        try:
+            state = join_game_state(state, user["user_id"], user["name"])
+        except GameError as exc:
+            return json_err(str(exc))
+
+        db.update_room(code, state)
+        public_state = get_public_state(state, user["user_id"])
+
+        # Уведомляем создателя комнаты, когда второй игрок вошёл
+        if prev_status == "waiting" and state["status"] == "active":
+            host_id = int(state["players"][0]["user_id"])
+            if host_id != user["user_id"]:
+                active_p = state["players"][state["active_idx"]]
+                turn_hint = "Твой первый ход!" if active_p["user_id"] == host_id else f"Первым ходит {active_p['name']}."
+                asyncio.create_task(
+                    notify_player_turn(
+                        request.app,
+                        host_id,
+                        code,
+                        f"🐙 {user['name']} вошёл(ла) в комнату {code}! {turn_hint}",
+                        force=True,
+                    )
+                )
+
+        return json_ok(
+            {
+                "code": code,
+                "invite_link": build_invite_link(code) if state["mode"] == "pvp" else "",
+                "state": public_state,
+            }
+        )
+
+
+async def handle_get_room_state(request: web.Request) -> web.Response:
+    user = authenticate_request(request)
+    code = request.match_info["code"].strip().upper()
+
+    room = db.get_room(code)
+    if not room:
+        return json_err("Комната не найдена.", status=404)
+
+    state = room["state"]
+    try:
+        public_state = get_public_state(state, user["user_id"])
+    except GameError as exc:
+        return json_err(str(exc), status=403)
+
+    return json_ok(
+        {
+            "code": code,
+            "invite_link": build_invite_link(code) if state["mode"] == "pvp" else "",
+            "state": public_state,
+        }
+    )
+
+
+async def handle_room_action(request: web.Request) -> web.Response:
+    user = authenticate_request(request)
+    code = request.match_info["code"].strip().upper()
+    try:
+        body = await request.json()
+    except Exception:
+        return json_err("Некорректный JSON в запросе.")
+
+    action = str(body.get("action", "")).strip()
+    uid = str(body.get("uid", "")).strip()
+    zone = str(body.get("zone", "")).strip()
+
+    async with get_room_lock(code):
+        room = db.get_room(code)
+        if not room:
+            return json_err("Комната не найдена.", status=404)
+
+        state = room["state"]
+        try:
+            if action == "play":
+                play_card(state, user["user_id"], uid)
+            elif action == "play_all":
+                play_all_cards(state, user["user_id"])
+            elif action == "buy":
+                buy_market_card(state, user["user_id"], uid)
+            elif action == "buy_staple":
+                buy_staple_card(state, user["user_id"])
+            elif action == "trash":
+                trash_card(state, user["user_id"], zone, uid)
+            elif action == "attack_location":
+                attack_location(state, user["user_id"], uid)
+            elif action == "attack_player":
+                attack_player(state, user["user_id"])
+            elif action == "end_turn":
+                end_turn(state, user["user_id"])
+            else:
+                return json_err(f"Неизвестное действие: {action}")
+        except GameError as exc:
+            return json_err(str(exc))
+
+        finalize_if_finished(state)
+        db.update_room(code, state)
+        public_state = get_public_state(state, user["user_id"])
+
+        # В PvP отправляем пуш сопернику при передаче хода или победе
+        if state["mode"] == "pvp" and len(state["players"]) == 2:
+            opp = next((p for p in state["players"] if p["user_id"] != user["user_id"]), None)
+            if opp and opp["user_id"] > 0:
+                if state["status"] == "finished":
+                    asyncio.create_task(
+                        notify_player_turn(
+                            request.app,
+                            opp["user_id"],
+                            code,
+                            f"🏁 Партия {code} завершена! Победитель: {user['name']}.",
+                            force=True,
+                        )
+                    )
+                elif action == "end_turn" and state["status"] == "active":
+                    active_p = state["players"][state["active_idx"]]
+                    if active_p["user_id"] == opp["user_id"]:
+                        asyncio.create_task(
+                            notify_player_turn(
+                                request.app,
+                                opp["user_id"],
+                                code,
+                                f"⚔️ Твой ход в партии {code}! ({user['name']} завершил ход)",
+                                force=False,
+                            )
+                        )
+
+        return json_ok(
+            {
+                "code": code,
+                "invite_link": build_invite_link(code) if state["mode"] == "pvp" else "",
+                "state": public_state,
+            }
+        )
+
+
+async def handle_surrender(request: web.Request) -> web.Response:
+    user = authenticate_request(request)
+    code = request.match_info["code"].strip().upper()
+
+    async with get_room_lock(code):
+        room = db.get_room(code)
+        if not room:
+            return json_err("Комната не найдена.", status=404)
+
+        state = room["state"]
+        me = next((p for p in state["players"] if p["user_id"] == user["user_id"]), None)
+        if not me:
+            return json_err("Вы не участвуете в этой партии.", status=403)
+
+        if state["status"] == "waiting":
+            state["status"] = "cancelled"
+            state["log"].append(f"{me['name']} отменил(а) ожидание в комнате.")
+        elif state["status"] == "active":
+            opp = next((p for p in state["players"] if p["user_id"] != user["user_id"]), None)
+            state["status"] = "finished"
+            state["winner_id"] = opp["user_id"] if opp else None
+            state["log"].append(f"🏳️ {me['name']} сдаётся!")
+            finalize_if_finished(state)
+            if state["mode"] == "pvp" and opp and opp["user_id"] > 0:
+                asyncio.create_task(
+                    notify_player_turn(
+                        request.app,
+                        opp["user_id"],
+                        code,
+                        f"🏆 Соперник ({me['name']}) сдался в партии {code}. Победа за тобой!",
+                        force=True,
+                    )
+                )
+
+        db.update_room(code, state)
+        return json_ok({"code": code, "state": get_public_state(state, user["user_id"])})
+
+
+# --- Telegram Bot Long Polling ---
+
+
+async def process_tg_update(session: aiohttp.ClientSession, update: dict[str, Any]) -> None:
+    msg = update.get("message")
+    if not msg:
+        return
+    chat = msg.get("chat") or {}
+    if chat.get("type") != "private":
+        return
+
+    chat_id = chat.get("id")
+    text = (msg.get("text") or "").strip()
+    user_obj = msg.get("from") or {}
+    if user_obj.get("id"):
+        first = (user_obj.get("first_name") or "").strip()
+        last = (user_obj.get("last_name") or "").strip()
+        full = f"{first} {last}".strip() or user_obj.get("username") or "Игрок"
+        db.upsert_player(int(user_obj["id"]), full, user_obj.get("username") or "")
+
+    base_url = get_webapp_base_url()
+    if not base_url:
+        await tg_api_call(
+            session,
+            "sendMessage",
+            {
+                "chat_id": chat_id,
+                "text": "⚠️ На сервере ещё не настроена переменная WEBAPP_URL с HTTPS-доменом бота.",
+            },
+        )
+        return
+
+    join_code = ""
+    if text.startswith("/start"):
+        parts = text.split(maxsplit=1)
+        if len(parts) > 1:
+            arg = parts[1].strip()
+            if arg.lower().startswith("join_"):
+                join_code = arg[5:].strip().upper()
+            elif arg.isalnum() and 4 <= len(arg) <= 8:
+                join_code = arg.upper()
+
+    if join_code:
+        room = db.get_room(join_code)
+        if not room:
+            await tg_api_call(
+                session,
+                "sendMessage",
+                {
+                    "chat_id": chat_id,
+                    "text": f"❌ Комната {join_code} не найдена или уже закрыта.",
+                    "reply_markup": {
+                        "inline_keyboard": [
+                            [{"text": "🐙 Открыть игровой стол", "web_app": {"url": base_url}}]
+                        ]
+                    },
+                },
+            )
+            return
+
+        open_url = build_room_webapp_url(base_url, join_code)
+        await tg_api_call(
+            session,
+            "sendMessage",
+            {
+                "chat_id": chat_id,
+                "text": (
+                    f"🐙 Приглашение в дуэль (комната {join_code})\n\n"
+                    "Нажми кнопку ниже, чтобы сесть за карточный стол:"
+                ),
+                "reply_markup": {
+                    "inline_keyboard": [
+                        [{"text": f"⚔️ Войти в комнату {join_code}", "web_app": {"url": open_url}}]
+                    ]
+                },
+            },
+        )
+        return
+
+    await tg_api_call(
+        session,
+        "sendMessage",
+        {
+            "chat_id": chat_id,
+            "text": (
+                "🐙 Миры Безумия — быстрый карточный колодострой\n\n"
+                "• Собирай колоду из 3 фракций (Культисты, Сыщики, Древние)\n"
+                "• Комбинируй карты одной фракции в ход для бонусов\n"
+                "• Защищайся локациями-Стражами и обнули 50 рассудка соперника\n\n"
+                "Доступны дуэли 1 на 1 с друзьями и тренировки против ИИ:"
+            ),
+            "reply_markup": {
+                "inline_keyboard": [
+                    [{"text": "🃏 Играть", "web_app": {"url": base_url}}]
+                ]
+            },
+        },
+    )
+
+
+async def telegram_polling_worker(app: web.Application) -> None:
+    if not BOT_TOKEN:
+        logger.warning("BOT_TOKEN не задан — Telegram polling отключён.")
+        return
+
+    session: aiohttp.ClientSession = app["http_session"]
+    me = await tg_api_call(session, "getMe", timeout_sec=10)
+    if me:
+        bot_info["username"] = me.get("username", "")
+        bot_info["first_name"] = me.get("first_name", "Миры Безумия")
+        logger.info("Telegram бот авторизован: @%s", bot_info["username"])
+
+    base_url = get_webapp_base_url()
+    if base_url:
+        await tg_api_call(
+            session,
+            "setChatMenuButton",
+            {
+                "menu_button": {
+                    "type": "web_app",
+                    "text": "Играть",
+                    "web_app": {"url": base_url},
+                }
+            },
+        )
+
+    offset = 0
+    cleanup_counter = 0
+    while True:
+        try:
+            updates = await tg_api_call(
+                session,
+                "getUpdates",
+                {"offset": offset, "timeout": 25, "allowed_updates": ["message"]},
+                timeout_sec=35,
+            )
+            if updates:
+                for upd in updates:
+                    offset = max(offset, int(upd["update_id"]) + 1)
+                    await process_tg_update(session, upd)
+
+            cleanup_counter += 1
+            if cleanup_counter >= 120:
+                cleanup_counter = 0
+                deleted = db.cleanup_old_rooms(72)
+                if deleted:
+                    logger.info("Очищено старых партий: %s", deleted)
+        except asyncio.CancelledError:
+            break
+        except Exception as exc:
+            logger.error("Ошибка в цикле polling: %s", exc)
+            await asyncio.sleep(3)
+
+
+async def on_startup(app: web.Application) -> None:
+    app["http_session"] = aiohttp.ClientSession()
+    app["polling_task"] = asyncio.create_task(telegram_polling_worker(app))
+
+
+async def on_cleanup(app: web.Application) -> None:
+    task: asyncio.Task | None = app.get("polling_task")
+    if task:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+    session: aiohttp.ClientSession | None = app.get("http_session")
+    if session and not session.closed:
+        await session.close()
+
+
+def create_app() -> web.Application:
+    app = web.Application()
+    app.on_startup.append(on_startup)
+    app.on_cleanup.append(on_cleanup)
+
+    app.router.add_get("/health", handle_health)
+    app.router.add_get("/", handle_index)
+    app.router.add_get("/api/bootstrap", handle_bootstrap)
+    app.router.add_post("/api/rooms/create", handle_create_room)
+    app.router.add_post("/api/rooms/join", handle_join_room)
+    app.router.add_get("/api/rooms/{code}/state", handle_get_room_state)
+    app.router.add_post("/api/rooms/{code}/action", handle_room_action)
+    app.router.add_post("/api/rooms/{code}/surrender", handle_surrender)
+
+    if WEB_DIR.exists():
+        app.router.add_static("/static/", path=str(WEB_DIR), name="static")
+
+    return app
+
+
+async def main() -> None:
+    app = create_app()
+    runner = web.AppRunner(app)
+    await runner.setup()
+
+    env_port = os.environ.get("PORT", "").strip()
+    if env_port.isdigit():
+        ports = [int(env_port)]
+    else:
+        # Слушаем стандартные порты Traefik на случай отсутствия переменной PORT
+        ports = [8080, 8000]
+
+    started_ports: list[int] = []
+    for port in ports:
+        try:
+            site = web.TCPSite(runner, host="0.0.0.0", port=port)
+            await site.start()
+            started_ports.append(port)
+        except OSError as exc:
+            logger.warning("Не удалось занять порт %s: %s", port, exc)
+
+    if not started_ports:
+        raise RuntimeError("Не удалось запустить HTTP-сервер ни на одном порту.")
+
+    logger.info("Сервер запущен на портах: %s", started_ports)
+    try:
+        while True:
+            await asyncio.sleep(3600)
+    except asyncio.CancelledError:
+        pass
+    finally:
+        await runner.cleanup()
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass
