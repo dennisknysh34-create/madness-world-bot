@@ -66,6 +66,7 @@ room_locks: dict[str, asyncio.Lock] = {}
 last_notify_ts: dict[str, float] = {}
 bot_info: dict[str, Any] = {"username": "", "first_name": "Миры Безумия"}
 art_manifest: dict[str, str] = {}
+board_manifest: dict[str, str] = {}
 catalog_cards: list[dict[str, Any]] = []
 
 
@@ -134,11 +135,12 @@ def load_catalog_cards() -> list[dict[str, Any]]:
     return cards
 
 
-def optimize_card_arts() -> dict[str, str]:
-    """Конвертирует загруженные арты из web/art/ в лёгкий 2:3 WebP (420x630)."""
-    manifest: dict[str, str] = {}
+def optimize_assets() -> tuple[dict[str, str], dict[str, str]]:
+    """Сжимает арты карт (2:3 -> 420x630) и поля боя board_* (9:16 -> 720x1280) в WebP."""
+    cards_map: dict[str, str] = {}
+    boards_map: dict[str, str] = {}
     if not ART_SRC_DIR.exists():
-        return manifest
+        return cards_map, boards_map
 
     valid_exts = {".jpg", ".jpeg", ".png", ".webp"}
     files = sorted(
@@ -146,17 +148,20 @@ def optimize_card_arts() -> dict[str, str]:
         key=lambda p: p.name.lower(),
     )
     if not files:
-        return manifest
+        return cards_map, boards_map
 
     if Image is not None and ImageOps is not None:
         ART_OPT_DIR.mkdir(parents=True, exist_ok=True)
 
     for src in files:
-        card_id = src.stem.lower()
+        asset_id = src.stem.lower()
+        is_board = asset_id.startswith("board_")
+        target_size = (720, 1280) if is_board else (420, 630)
+        target_dict = boards_map if is_board else cards_map
         src_mtime = int(src.stat().st_mtime)
 
         if Image is not None and ImageOps is not None:
-            dst = ART_OPT_DIR / f"{card_id}.webp"
+            dst = ART_OPT_DIR / f"{asset_id}.webp"
             try:
                 need_build = (not dst.exists()) or (dst.stat().st_mtime < src.stat().st_mtime)
                 if need_build:
@@ -168,24 +173,24 @@ def optimize_card_arts() -> dict[str, str]:
                             bg = Image.new("RGB", img.size, (8, 12, 16))
                             bg.paste(img, mask=img.split()[3])
                             img = bg
-                        fitted = ImageOps.fit(img, (420, 630), method=Image.Resampling.LANCZOS)
+                        fitted = ImageOps.fit(img, target_size, method=Image.Resampling.LANCZOS)
                         fitted.save(dst, format="WEBP", quality=82, method=4)
                         logger.info(
-                            "Сжат арт %s -> %s (%d КБ)",
+                            "Сжат ассет %s -> %s (%d КБ)",
                             src.name,
                             dst.name,
                             dst.stat().st_size // 1024,
                         )
                 ver = int(dst.stat().st_mtime)
-                manifest[card_id] = f"/static/art_opt/{card_id}.webp?v={ver}"
+                target_dict[asset_id] = f"/static/art_opt/{asset_id}.webp?v={ver}"
                 continue
             except Exception as exc:
-                logger.warning("Не удалось сжать арт %s: %s (отдаю оригинал)", src.name, exc)
+                logger.warning("Не удалось сжать %s: %s (отдаю оригинал)", src.name, exc)
 
-        manifest[card_id] = f"/static/art/{quote(src.name)}?v={src_mtime}"
+        target_dict[asset_id] = f"/static/art/{quote(src.name)}?v={src_mtime}"
 
-    logger.info("Загружено растровых артов карт: %d", len(manifest))
-    return manifest
+    logger.info("Загружено артов карт: %d | полей боя: %d", len(cards_map), len(boards_map))
+    return cards_map, boards_map
 
 
 def get_room_lock(code: str) -> asyncio.Lock:
@@ -400,6 +405,7 @@ async def handle_health(request: web.Request) -> web.Response:
             "status": "running",
             "bot": bot_info.get("username", ""),
             "arts_loaded": len(art_manifest),
+            "boards_loaded": len(board_manifest),
             "catalog_cards": len(catalog_cards),
             "missing_arts": [
                 c["card_id"] for c in catalog_cards if c["card_id"] not in art_manifest
@@ -409,7 +415,13 @@ async def handle_health(request: web.Request) -> web.Response:
 
 
 async def handle_art_manifest(request: web.Request) -> web.Response:
-    return json_ok({"arts": art_manifest, "catalog": catalog_cards})
+    return json_ok(
+        {
+            "arts": art_manifest,
+            "boards": board_manifest,
+            "catalog": catalog_cards,
+        }
+    )
 
 
 async def handle_index(request: web.Request) -> web.StreamResponse:
@@ -437,6 +449,7 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
             "active_rooms": active_rooms,
             "bot_username": bot_info.get("username", ""),
             "arts": art_manifest,
+            "boards": board_manifest,
             "catalog": catalog_cards,
         }
     )
@@ -834,8 +847,8 @@ async def on_cleanup(app: web.Application) -> None:
 
 
 def create_app() -> web.Application:
-    global art_manifest, catalog_cards
-    art_manifest = optimize_card_arts()
+    global art_manifest, board_manifest, catalog_cards
+    art_manifest, board_manifest = optimize_assets()
     catalog_cards = load_catalog_cards()
 
     app = web.Application()
