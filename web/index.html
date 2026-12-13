@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Philosopher:wght@700&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=9" />
+  <link rel="stylesheet" href="/static/style.css?v=10" />
 </head>
 <body>
   <!-- Фиксированный фон поля боя -->
@@ -31,6 +31,7 @@
     <!-- ЭКРАН 1: ЛОББИ -->
     <section id="lobby-view" class="view">
       <header class="lobby-hero">
+        <button id="btn-lobby-settings" class="icon-btn hero-settings-btn" title="Настройки" aria-label="Настройки"></button>
         <button id="btn-rules" class="icon-btn hero-rules-btn" title="Правила" aria-label="Правила"></button>
         <div class="hero-sigil" id="hero-sigil"></div>
         <h1 class="hero-title">Миры Безумия</h1>
@@ -97,7 +98,10 @@
       </div>
 
       <div id="active-rooms-block" class="glass-panel hidden">
-        <div class="section-label">Активные партии</div>
+        <div class="rooms-header-row">
+          <div class="section-label" style="margin-bottom:0;">Активные партии</div>
+          <button id="btn-clear-rooms" class="btn-clear-rooms">Очистить всё</button>
+        </div>
         <div id="active-rooms-list" class="rooms-list"></div>
       </div>
     </section>
@@ -111,6 +115,7 @@
             <button id="btn-back-lobby" class="icon-btn icon-btn-xs" title="В лобби"></button>
             <button id="btn-game-board" class="icon-btn icon-btn-xs" title="Поле боя"></button>
             <button id="btn-open-log" class="icon-btn icon-btn-xs" title="Журнал хода"></button>
+            <button id="btn-game-settings" class="icon-btn icon-btn-xs" title="Настройки"></button>
             <div class="hud-identity">
               <div class="hud-name-line">
                 <span id="opp-name" class="hud-name">Соперник</span>
@@ -340,6 +345,81 @@
       </div>
     </div>
 
+    <!-- МОДАЛКА: НАСТРОЙКИ -->
+    <div id="settings-modal" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-sheet settings-sheet">
+        <div class="modal-header sticky-header">
+          <h3>Настройки</h3>
+          <button id="btn-close-settings" class="icon-btn icon-btn-sm">✕</button>
+        </div>
+
+        <div class="settings-body">
+          <div class="setting-group">
+            <div class="setting-title">Скорость моих анимаций</div>
+            <div class="setting-sub">Показ разыгранных и купленных вами карт</div>
+            <div class="seg-control" data-setting-seg="myAnimSpeed">
+              <button class="seg-btn" data-val="off">Выкл</button>
+              <button class="seg-btn" data-val="fast">Быстро</button>
+              <button class="seg-btn" data-val="normal">Норма</button>
+              <button class="seg-btn" data-val="slow">Плавно</button>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <div class="setting-title">Скорость хода соперника / ИИ</div>
+            <div class="setting-sub">Пошаговый показ действий противника</div>
+            <div class="seg-control" data-setting-seg="oppAnimSpeed">
+              <button class="seg-btn" data-val="skip">Мгновенно</button>
+              <button class="seg-btn" data-val="fast">Быстро</button>
+              <button class="seg-btn" data-val="normal">Норма</button>
+              <button class="seg-btn" data-val="slow">Медленно</button>
+            </div>
+          </div>
+
+          <div class="setting-group setting-row">
+            <div>
+              <div class="setting-title">Анимации на картах</div>
+              <div class="setting-sub">Движение арта, свечение и блики (выкл для слабых устройств)</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="set-card-fx" />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+
+          <div class="setting-group">
+            <div class="setting-row" style="margin-bottom:8px;">
+              <div>
+                <div class="setting-title">Фоновый эмбиент</div>
+                <div class="setting-sub">Мрачный атмосферный саундтрек</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="set-music-enabled" />
+                <span class="switch-slider"></span>
+              </label>
+            </div>
+            <div class="volume-row">
+              <span class="vol-lbl">Громкость</span>
+              <input type="range" id="set-music-volume" min="0" max="100" step="5" value="45" />
+              <span id="set-music-vol-val" class="vol-val">45%</span>
+            </div>
+          </div>
+
+          <div class="setting-group setting-row">
+            <div>
+              <div class="setting-title">Звуки эффектов</div>
+              <div class="setting-sub">Звуки розыгрыша карт, покупок, комбо и ударов</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="set-sfx-enabled" />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- МОДАЛКА: ПРАВИЛА -->
     <div id="rules-modal" class="modal hidden">
       <div class="modal-backdrop"></div>
@@ -375,7 +455,9 @@
     </div>
   </div>
 
-  <script src="/static/card_art.js?v=9"></script>
-  <script src="/static/app.js?v=9"></script>
+  <script src="/static/card_art.js?v=10"></script>
+  <script src="/static/settings.js?v=10"></script>
+  <script src="/static/audio.js?v=10"></script>
+  <script src="/static/app.js?v=10"></script>
 </body>
 </html>
