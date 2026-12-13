@@ -30,11 +30,15 @@ from game_engine import (
     buy_market_card,
     buy_staple_card,
     create_game_state,
+    destroy_opponent_location,
+    discard_hand_card,
     end_turn,
     get_public_state,
     join_game_state,
     play_all_cards,
     play_card,
+    return_exiled_card,
+    sacrifice_card,
     trash_card,
 )
 
@@ -51,7 +55,7 @@ ART_OPT_DIR = WEB_DIR / "art_opt"
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 RAW_WEBAPP_URL = os.environ.get("WEBAPP_URL", "").strip().rstrip("/")
-INIT_DATA_MAX_AGE_SEC = 86400  # 24 часа на игровую сессию
+INIT_DATA_MAX_AGE_SEC = 86400
 
 FACTION_META: dict[str, tuple[str, str, int]] = {
     "starter": ("Базовая", "#8b949e", 0),
@@ -86,6 +90,7 @@ def _extract_card_dict(raw: Any, fallback_id: str = "") -> dict[str, Any] | None
 
     faction = str(raw.get("faction") or "starter").strip().lower()
     f_name, f_color, _ = FACTION_META.get(faction, ("Базовая", "#8b949e", 0))
+    sac = dict(raw.get("sacrifice") or {})
     return {
         "uid": f"cat_{cid}",
         "card_id": cid,
@@ -98,12 +103,15 @@ def _extract_card_dict(raw: Any, fallback_id: str = "") -> dict[str, Any] | None
         "defense": int(raw.get("defense") or 0),
         "guardian": bool(raw.get("guardian", False)),
         "effect": dict(raw.get("effect") or {}),
+        "choices": list(raw.get("choices") or []),
         "combo": dict(raw.get("combo") or {}),
+        "combo_req": str(raw.get("combo_req") or "faction"),
+        "sacrifice": sac,
+        "has_sacrifice": any(int(v or 0) > 0 for v in sac.values()),
     }
 
 
 def load_catalog_cards() -> list[dict[str, Any]]:
-    """Автоматически собирает полный каталог карт напрямую из cards_db.py."""
     found: dict[str, dict[str, Any]] = {}
     for attr_name, val in vars(cards_db).items():
         if attr_name.startswith("_"):
@@ -568,6 +576,8 @@ async def handle_room_action(request: web.Request) -> web.Response:
     action = str(body.get("action", "")).strip()
     uid = str(body.get("uid", "")).strip()
     zone = str(body.get("zone", "")).strip()
+    raw_choice = body.get("choice_idx", None)
+    choice_idx = int(raw_choice) if isinstance(raw_choice, (int, float)) else None
 
     async with get_room_lock(code):
         room = db.get_room(code)
@@ -577,15 +587,23 @@ async def handle_room_action(request: web.Request) -> web.Response:
         state = room["state"]
         try:
             if action == "play":
-                play_card(state, user["user_id"], uid)
+                play_card(state, user["user_id"], uid, choice_idx=choice_idx)
             elif action == "play_all":
                 play_all_cards(state, user["user_id"])
+            elif action == "discard_hand":
+                discard_hand_card(state, user["user_id"], uid)
+            elif action == "sacrifice":
+                sacrifice_card(state, user["user_id"], zone, uid)
             elif action == "buy":
                 buy_market_card(state, user["user_id"], uid)
             elif action == "buy_staple":
                 buy_staple_card(state, user["user_id"])
             elif action == "trash":
                 trash_card(state, user["user_id"], zone, uid)
+            elif action == "return_exiled":
+                return_exiled_card(state, user["user_id"], uid)
+            elif action == "destroy_location":
+                destroy_opponent_location(state, user["user_id"], uid)
             elif action == "attack_location":
                 attack_location(state, user["user_id"], uid)
             elif action == "attack_player":
@@ -760,10 +778,9 @@ async def process_tg_update(session: aiohttp.ClientSession, update: dict[str, An
             "chat_id": chat_id,
             "text": (
                 "Миры Безумия — тёмный карточный колодострой\n\n"
-                "• Собирай колоду из 3 фракций (Культисты, Сыщики, Древние)\n"
-                "• Комбинируй карты одной фракции в ход для бонусов\n"
-                "• Защищайся локациями-Стражами и обнули 50 рассудка соперника\n\n"
-                "Доступны дуэли 1 на 1 с друзьями и тренировки против ИИ:"
+                "• Выборы эффектов ИЛИ, жертвы карт и комбо фракций\n"
+                "• Очистка колоды и рынка, возврат изгнанных карт, разрушение локаций\n"
+                "• Дуэли 1 на 1 с друзьями и партии против ИИ:"
             ),
             "reply_markup": {
                 "inline_keyboard": [
