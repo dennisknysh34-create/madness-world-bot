@@ -631,8 +631,9 @@
       store.boards = { ...data.boards };
       applyBoard(false);
     }
-    if (data.ambient_url && window.GameAudio) {
-      window.GameAudio.setCustomAmbientUrl(data.ambient_url);
+    if (window.GameAudio) {
+      if (data.ambient_url) window.GameAudio.setCustomAmbientUrl(data.ambient_url);
+      if (data.sfx_urls) window.GameAudio.setCustomSfxUrls(data.sfx_urls);
     }
     if (Array.isArray(data.catalog) && data.catalog.length > 0) {
       store.catalog = data.catalog;
@@ -1551,6 +1552,10 @@
     const pct = Math.round((s.musicVolume || 0) * 100);
     $("set-music-volume").value = String(pct);
     $("set-music-vol-val").textContent = `${pct}%`;
+    const mSub = $("music-status-sub");
+    if (mSub && window.GameAudio) {
+      mSub.textContent = window.GameAudio.hasAmbientTrack() ? "Саундтрек web/ambient.mp3 подключён" : "Трек не загружен (добавьте web/ambient.mp3)";
+    }
   }
 
   function openSettingsModal() {
