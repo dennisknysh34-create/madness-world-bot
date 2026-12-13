@@ -49,86 +49,133 @@ body {
 }
 
 /* =========================
-   АНИМАЦИИ FULL-ART И VFX
+   ЧИСТЫЕ ОПТИЧЕСКИЕ АНИМАЦИИ КАРТ
    ========================= */
 .art-breathe {
-  animation: artBreathe 11s ease-in-out infinite;
+  animation: artBreathe 12s ease-in-out infinite;
   will-change: transform;
 }
 
 @keyframes artBreathe {
-  0%, 100% { transform: scale(1.02) translate3d(0, 0, 0); }
-  50% { transform: scale(1.075) translate3d(0, -1.5%, 0); }
+  0%, 100% { transform: scale(1.015) translate3d(0, 0, 0); }
+  50% { transform: scale(1.065) translate3d(0, -1.2%, 0); }
 }
 
+.opt-fx {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  z-index: 2;
+}
+
+/* Кровавый жрец: мягкий живой отсвет пламени прямо от чаши */
+.opt-firelight {
+  background: radial-gradient(
+    ellipse 52% 36% at 62% 38%,
+    rgba(255, 148, 66, 0.34) 0%,
+    rgba(235, 52, 36, 0.16) 45%,
+    transparent 78%
+  );
+  animation: fireFlicker 2.6s ease-in-out infinite;
+}
+
+@keyframes fireFlicker {
+  0%, 100% { opacity: 0.45; transform: scale(0.96); }
+  28% { opacity: 0.92; transform: scale(1.04); }
+  52% { opacity: 0.58; transform: scale(0.99); }
+  76% { opacity: 0.85; transform: scale(1.03); }
+}
+
+/* Вестник рока: мягкая пульсация короны затмения */
+.opt-eclipse {
+  background: radial-gradient(
+    circle at 62% 24%,
+    rgba(255, 118, 64, 0.36) 0%,
+    rgba(218, 36, 48, 0.18) 38%,
+    transparent 68%
+  );
+  animation: eclipsePulse 4.2s ease-in-out infinite;
+}
+
+@keyframes eclipsePulse {
+  0%, 100% { opacity: 0.38; transform: scale(0.96); }
+  50% { opacity: 0.95; transform: scale(1.06); }
+}
+
+/* Зов Ктулху: атмосферные вспышки света поверх нарисованных молний */
+.opt-storm-left {
+  background: radial-gradient(
+    ellipse 46% 36% at 32% 24%,
+    rgba(135, 255, 230, 0.55) 0%,
+    rgba(52, 214, 178, 0.18) 48%,
+    transparent 75%
+  );
+  opacity: 0;
+  animation: stormFlash 5.4s infinite;
+}
+
+.opt-storm-right {
+  background: radial-gradient(
+    ellipse 44% 34% at 72% 24%,
+    rgba(205, 166, 255, 0.5) 0%,
+    rgba(132, 82, 245, 0.18) 48%,
+    transparent 75%
+  );
+  opacity: 0;
+  animation: stormFlash 5.4s infinite;
+  animation-delay: 2.5s;
+}
+
+.opt-cthulhu-glow {
+  background: radial-gradient(
+    circle at 46% 34%,
+    rgba(75, 227, 162, 0.24) 0%,
+    transparent 55%
+  );
+  animation: auraSlow 4.8s ease-in-out infinite;
+}
+
+@keyframes stormFlash {
+  0%, 82%, 100% { opacity: 0; }
+  84% { opacity: 0.92; }
+  86% { opacity: 0.18; }
+  88% { opacity: 1; }
+  93% { opacity: 0; }
+}
+
+/* Универсальные мягкие ауры фракций */
+.opt-aura-cult {
+  background: radial-gradient(circle at 50% 34%, rgba(235, 68, 68, 0.22), transparent 65%);
+  animation: auraSlow 4.5s ease-in-out infinite;
+}
+.opt-aura-inv {
+  background: radial-gradient(circle at 50% 34%, rgba(86, 168, 255, 0.22), transparent 65%);
+  animation: auraSlow 4.8s ease-in-out infinite;
+}
+.opt-aura-elder {
+  background: radial-gradient(circle at 50% 34%, rgba(168, 110, 247, 0.24), transparent 65%);
+  animation: auraSlow 5s ease-in-out infinite;
+}
+.opt-aura-neutral {
+  background: radial-gradient(circle at 50% 34%, rgba(214, 174, 99, 0.18), transparent 65%);
+  animation: auraSlow 5.2s ease-in-out infinite;
+}
+
+@keyframes auraSlow {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.85; }
+}
+
+/* Базовые SVG-анимации (только для фоллбэка, пока нет растрового арта) */
 .svg-pulse { animation: svgPulse 3.2s ease-in-out infinite; }
 @keyframes svgPulse { 0%, 100% { opacity: 0.65; } 50% { opacity: 1; } }
-
 .svg-spin-slow { animation: svgSpin 24s linear infinite; }
 @keyframes svgSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-
-.svg-flame { animation: svgFlame 1.8s ease-in-out infinite; }
-@keyframes svgFlame {
-  0%, 100% { transform: scale(1, 1); opacity: 0.85; }
-  40% { transform: scale(0.95, 1.09); opacity: 1; }
-  75% { transform: scale(1.04, 0.96); opacity: 0.78; }
-}
-
 .svg-sway { animation: svgSway 4.2s ease-in-out infinite; }
 @keyframes svgSway { 0%, 100% { transform: rotate(-2.4deg); } 50% { transform: rotate(2.4deg); } }
-
 .svg-float { animation: svgFloat 3.6s ease-in-out infinite; }
 @keyframes svgFloat { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-5px); } }
-
-.svg-embers-fast { animation: svgEmbers 2.3s linear infinite; }
-.svg-embers-slow { animation: svgEmbers 3.7s linear infinite; animation-delay: 0.9s; }
-@keyframes svgEmbers {
-  0% { transform: translateY(14px); opacity: 0; }
-  22% { opacity: 0.95; }
-  78% { opacity: 0.85; }
-  100% { transform: translateY(-44px); opacity: 0; }
-}
-
-.svg-ripple {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: svgRipple 2.9s cubic-bezier(0.2, 0.7, 0.4, 1) infinite;
-}
-.svg-ripple-delay { animation-delay: 1.45s; }
-@keyframes svgRipple {
-  0% { transform: scale(0.55); opacity: 0.85; }
-  100% { transform: scale(2.85); opacity: 0; }
-}
-
-.svg-eye-look { animation: svgEyeLook 5.2s ease-in-out infinite; }
-@keyframes svgEyeLook {
-  0%, 100% { transform: translateX(0px); }
-  30% { transform: translateX(-5px); }
-  65% { transform: translateX(5px); }
-}
-
-.svg-rain { animation: svgRain 0.9s linear infinite; }
-@keyframes svgRain {
-  0% { transform: translate(8px, -24px); opacity: 0.08; }
-  35% { opacity: 0.75; }
-  100% { transform: translate(-14px, 44px); opacity: 0.05; }
-}
-
-.svg-mist { animation: svgMist 7s ease-in-out infinite; }
-@keyframes svgMist {
-  0%, 100% { transform: translateX(-14px); opacity: 0.5; }
-  50% { transform: translateX(14px); opacity: 0.92; }
-}
-
-.svg-lightning { animation: svgLightning 4.8s infinite; }
-.svg-lightning-delay { animation-delay: 2.2s; }
-@keyframes svgLightning {
-  0%, 84%, 100% { opacity: 0; }
-  86% { opacity: 0.92; }
-  88% { opacity: 0.14; }
-  90% { opacity: 1; }
-  94% { opacity: 0; }
-}
 
 /* FX Layer */
 .fx-layer { position: fixed; inset: 0; pointer-events: none; z-index: 980; overflow: hidden; }
@@ -368,7 +415,7 @@ body {
 /* Locations & Played Strips */
 .locations-strip { display: flex; gap: 7px; overflow-x: auto; margin-top: 8px; padding-bottom: 2px; }
 .locations-strip:empty { display: none; }
-.loc-card { flex: 0 0 auto; min-width: 152px; max-width: 185px; background: linear-gradient(155deg, rgba(20, 29, 38, 0.96), rgba(9, 13, 18, 0.98)); border: 1px solid var(--border); border-left: 3px solid var(--gold); border-radius: 10px; padding: 7px 9px; cursor: pointer; }
+.loc-card { flex: 0 0 auto; min-width: 152px; max-width: 185px; background: linear-gradient(155deg, rgba(20, 29, 38, 0.96), rgba(9, 13, 18, 0.98)); border: 1px solid var(--border); border-left: 3px solid var(--gold); border-radius: 10px; padding: 7px 9px; cursor: pointer; user-select: none; -webkit-user-select: none; }
 .loc-card.targetable { border-color: var(--crimson); box-shadow: 0 0 14px rgba(224, 70, 70, 0.35); }
 .loc-card-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; }
 .loc-name { font-family: var(--font-display); font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -401,7 +448,7 @@ body {
 .log-history { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; max-height: 130px; overflow-y: auto; font-size: 11px; color: var(--text-dim); }
 
 /* =========================
-   MARKET & FULL-ART 2:3 CARDS
+   MARKET & FULL-ART 2:3 CARDS (ЧИСТЫЙ ВЕРХ 68%, КОМПАКТНЫЙ НИЗ 32%)
    ========================= */
 .table-section { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 9px 9px 10px; margin-bottom: 8px; }
 .section-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
@@ -426,11 +473,11 @@ body {
 .cards-rail::-webkit-scrollbar { display: none; }
 .hand-rail { padding-top: 16px; padding-bottom: 8px; }
 
-/* СТРОГАЯ ВЕРТИКАЛЬНАЯ FULL-ART КАРТА 2:3 (156x234) */
+/* ВЕРТИКАЛЬНАЯ FULL-ART КАРТА 2:3 (148x222) */
 .tcg-card {
-  flex: 0 0 156px;
-  width: 156px;
-  height: 234px;
+  flex: 0 0 148px;
+  width: 148px;
+  height: 222px;
   aspect-ratio: 2 / 3;
   border-radius: 13px;
   position: relative;
@@ -440,24 +487,25 @@ body {
   overflow: hidden;
   cursor: pointer;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   background: #080c10;
   border: 1.5px solid rgba(164, 187, 204, 0.34);
   box-shadow: 0 12px 24px rgba(0, 0, 0, 0.68), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease;
 }
 
-.hand-rail .tcg-card:nth-child(5n + 1) { transform: rotate(-1.5deg); }
-.hand-rail .tcg-card:nth-child(5n + 2) { transform: rotate(-0.6deg); }
+.hand-rail .tcg-card:nth-child(5n + 1) { transform: rotate(-1.4deg); }
+.hand-rail .tcg-card:nth-child(5n + 2) { transform: rotate(-0.5deg); }
 .hand-rail .tcg-card:nth-child(5n + 3) { transform: rotate(0deg); }
-.hand-rail .tcg-card:nth-child(5n + 4) { transform: rotate(0.6deg); }
-.hand-rail .tcg-card:nth-child(5n + 5) { transform: rotate(1.5deg); }
+.hand-rail .tcg-card:nth-child(5n + 4) { transform: rotate(0.5deg); }
+.hand-rail .tcg-card:nth-child(5n + 5) { transform: rotate(1.4deg); }
 
-.tcg-card.f-cult { border-color: rgba(224, 70, 70, 0.62); }
-.tcg-card.f-investigator { border-color: rgba(72, 151, 247, 0.62); }
-.tcg-card.f-elder { border-color: rgba(168, 110, 247, 0.65); }
+.tcg-card.f-cult { border-color: rgba(224, 70, 70, 0.65); }
+.tcg-card.f-investigator { border-color: rgba(72, 151, 247, 0.65); }
+.tcg-card.f-elder { border-color: rgba(168, 110, 247, 0.68); }
 .tcg-card.f-starter { border-color: rgba(147, 164, 181, 0.42); }
 
-/* Фоновая сцена на 100% площади карты */
 .tcg-full-bg {
   position: absolute;
   inset: 0;
@@ -479,20 +527,10 @@ body {
   object-fit: cover;
   object-position: center top;
   display: block;
-}
-
-/* Живой VFX-слой поверх картинки */
-.art-vfx {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
   pointer-events: none;
-  mix-blend-mode: screen;
-  z-index: 2;
 }
 
-/* Мягкое затемнение ТОЛЬКО в нижней зоне под текст — верхние 55% чистые */
+/* Мягкое затемнение СТРОГО в нижней трети — верхние ~65% кристально чистые */
 .tcg-scrim {
   position: absolute;
   inset: 0;
@@ -500,30 +538,48 @@ body {
   pointer-events: none;
   background: linear-gradient(
     180deg,
-    rgba(4, 7, 10, 0.16) 0%,
-    rgba(4, 7, 10, 0) 22%,
-    rgba(4, 7, 10, 0) 48%,
-    rgba(5, 8, 12, 0.58) 64%,
-    rgba(5, 8, 12, 0.92) 82%,
-    rgba(4, 6, 9, 0.98) 100%
+    rgba(4, 7, 10, 0) 0%,
+    rgba(4, 7, 10, 0) 56%,
+    rgba(4, 7, 10, 0.56) 72%,
+    rgba(4, 6, 9, 0.92) 88%,
+    rgba(3, 5, 8, 0.98) 100%
   );
 }
 
-/* Мифическая золотая рамка и голографический блик (карты 6+) */
-.tcg-card.card-mythic {
+/* В галерее градиент ещё ниже — открыто ~80% арта */
+.tcg-card.gallery-card .tcg-scrim {
+  background: linear-gradient(
+    180deg,
+    rgba(4, 7, 10, 0) 0%,
+    rgba(4, 7, 10, 0) 68%,
+    rgba(4, 6, 9, 0.78) 86%,
+    rgba(3, 5, 8, 0.96) 100%
+  );
+}
+
+/* Золотой голографический перелив для редких карт (цена 6+) */
+.tcg-card.card-mythic,
+.preview-art-wrap.card-mythic {
   border-color: #ecc36e;
   box-shadow: 0 0 0 1px rgba(236, 195, 110, 0.45), 0 12px 26px rgba(0, 0, 0, 0.78), 0 0 20px rgba(214, 174, 99, 0.3);
 }
 
-.tcg-card.card-mythic::after {
+.tcg-card.card-mythic::after,
+.preview-art-wrap.card-mythic::after {
   content: "";
   position: absolute;
   inset: 0;
   z-index: 5;
   pointer-events: none;
-  background: linear-gradient(115deg, transparent 24%, rgba(255, 240, 194, 0.26) 48%, rgba(123, 245, 199, 0.14) 55%, transparent 74%);
+  background: linear-gradient(
+    115deg,
+    transparent 24%,
+    rgba(255, 240, 194, 0.25) 48%,
+    rgba(123, 245, 199, 0.12) 55%,
+    transparent 74%
+  );
   background-size: 260% 100%;
-  animation: mythicSheen 4.4s ease-in-out infinite;
+  animation: mythicSheen 4.6s ease-in-out infinite;
 }
 
 @keyframes mythicSheen {
@@ -549,25 +605,25 @@ body {
   box-shadow: 0 0 16px rgba(224, 70, 70, 0.4);
 }
 
-/* Верхняя полоса карты: только сфера цены и щит (если локация) */
+/* Верхняя полоса карты: только сфера цены и щит */
 .tcg-top-bar {
   position: relative;
   z-index: 4;
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  padding: 7px 7px 0;
+  padding: 6px 6px 0;
   pointer-events: none;
 }
 
 .tcg-cost-orb {
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   background: radial-gradient(circle at 30% 25%, #84c5ff 0%, #2266c9 65%, #0e2e63 100%);
   border: 1.5px solid #d9eeff;
   color: #fff;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 800;
   display: flex;
   align-items: center;
@@ -580,9 +636,9 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 2px 7px;
+  padding: 2px 6px;
   border-radius: 7px;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 800;
   background: rgba(8, 12, 16, 0.84);
   border: 1px solid rgba(214, 174, 99, 0.78);
@@ -590,109 +646,119 @@ body {
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.75);
 }
 
-/* Нижняя компактная читаемая зона карты */
+/* Ультракомпактный нижний блок (строго до 32% высоты карты) */
 .tcg-bottom {
   position: relative;
   z-index: 4;
-  padding: 0 7px 7px;
+  padding: 0 6px 6px;
   display: flex;
   flex-direction: column;
+  gap: 4px;
+}
+
+.tcg-title-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   gap: 5px;
+  min-width: 0;
 }
 
-.tcg-title-wrap {
-  text-align: center;
+.title-f-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow: 0 0 6px currentColor;
 }
-
-.tcg-faction-label {
-  display: inline-block;
-  font-size: 8.5px;
-  font-weight: 800;
-  letter-spacing: 0.9px;
-  text-transform: uppercase;
-  margin-bottom: 1px;
-  color: rgba(230, 213, 178, 0.88);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
-}
-
-.f-cult .tcg-faction-label { color: #ff9c9c; }
-.f-investigator .tcg-faction-label { color: #9ed0ff; }
-.f-elder .tcg-faction-label { color: #d7b5ff; }
 
 .tcg-title {
   font-family: var(--font-display);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
   line-height: 1.1;
-  color: #fff5df;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.98), 0 0 2px rgba(0, 0, 0, 0.9);
+  color: #fff6e3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.98), 0 0 2px rgba(0, 0, 0, 0.95);
 }
 
-/* Компактные чипы эффектов (экономия высоты, чтобы не лезть на арт) */
-.tcg-chips {
+.gallery-sub-tag {
+  text-align: center;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.9px;
+  text-transform: uppercase;
+  opacity: 0.88;
+}
+
+/* Однострочные компактные значки эффектов: [иконка] +3 */
+.tcg-stat-row {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   justify-content: center;
   gap: 4px;
+  flex-wrap: nowrap;
 }
 
-.eff-chip {
+.stat-pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  background: rgba(11, 16, 22, 0.84);
+  gap: 3px;
+  background: rgba(8, 12, 17, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 6px;
-  padding: 3px 6px;
-  font-size: 10.5px;
-  font-weight: 700;
-  color: #f2f7fc;
-  backdrop-filter: blur(4px);
+  padding: 2px 6px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #f4f8fc;
+  white-space: nowrap;
 }
 
-.eff-chip svg { width: 12px; height: 12px; flex-shrink: 0; }
+.stat-pill svg { width: 12px; height: 12px; flex-shrink: 0; }
+.stat-pill.st-inf { color: #8ac8ff; border-color: rgba(72, 151, 247, 0.35); }
+.stat-pill.st-mad { color: #ff8c8c; border-color: rgba(224, 70, 70, 0.38); }
+.stat-pill.st-heal { color: #67ebb4; border-color: rgba(46, 196, 134, 0.38); }
+.stat-pill.st-draw { color: #f6e0b3; border-color: rgba(214, 174, 99, 0.35); }
+.stat-pill.st-trash { color: #f5cd79; border-color: rgba(214, 174, 99, 0.4); }
+.stat-pill.st-disc { color: #ffa3a3; border-color: rgba(224, 70, 70, 0.38); }
 
-/* Узкая золотая полоса комбо у самого нижнего края */
+/* Однострочная узкая полоска комбо */
 .tcg-combo {
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-wrap: wrap;
   gap: 5px;
   border-radius: 6px;
-  padding: 3px 6px;
+  padding: 2px 5px;
   background: rgba(214, 174, 99, 0.16);
-  border: 1px solid rgba(214, 174, 99, 0.42);
-  backdrop-filter: blur(4px);
+  border: 1px solid rgba(214, 174, 99, 0.45);
+  white-space: nowrap;
+  overflow: hidden;
 }
 
 .tcg-combo.active-combo {
-  background: rgba(214, 174, 99, 0.32);
-  border-color: #f5d284;
-  box-shadow: 0 0 12px rgba(214, 174, 99, 0.45);
+  background: rgba(214, 174, 99, 0.34);
+  border-color: #f7d689;
+  box-shadow: 0 0 10px rgba(214, 174, 99, 0.48);
 }
 
 .combo-prefix {
-  font-size: 8.5px;
+  font-size: 8px;
   font-weight: 800;
-  letter-spacing: 0.7px;
+  letter-spacing: 0.6px;
   text-transform: uppercase;
-  color: #f5cf82;
-}
-
-.combo-vals {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+  color: #f6d388;
 }
 
 .combo-item {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  font-size: 10px;
-  font-weight: 700;
-  color: #fff0cc;
+  gap: 2px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #fff2d4;
 }
 
 .combo-item svg { width: 11px; height: 11px; flex-shrink: 0; }
@@ -756,7 +822,7 @@ body {
   background: linear-gradient(175deg, #15202a 0%, #0b1117 100%);
   border: 1px solid var(--border-strong);
   border-radius: 16px;
-  padding: 15px;
+  padding: 0 15px 15px;
   width: 100%;
   max-width: 390px;
   max-height: 90dvh;
@@ -780,7 +846,23 @@ body {
   aspect-ratio: 2 / 3;
 }
 
-.modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 0 10px;
+}
+
+.sticky-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: #141f29;
+  margin: 0 -15px 10px;
+  padding: 13px 15px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
 .modal-header h3 { font-family: var(--font-display); font-size: 19px; color: #f6e3be; }
 
 /* Чистый крупный вертикальный 2:3 арт в модалке просмотра БЕЗ текста поверх */
