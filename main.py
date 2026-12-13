@@ -21,6 +21,7 @@ except ImportError:
     Image = None  # type: ignore[assignment]
     ImageOps = None  # type: ignore[assignment]
 
+import cards_db
 from database import Database
 from game_engine import (
     GameError,
@@ -52,11 +53,85 @@ BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 RAW_WEBAPP_URL = os.environ.get("WEBAPP_URL", "").strip().rstrip("/")
 INIT_DATA_MAX_AGE_SEC = 86400  # 24 часа на игровую сессию
 
+FACTION_META: dict[str, tuple[str, str, int]] = {
+    "starter": ("Базовая", "#8b949e", 0),
+    "neutral": ("Базовая", "#8b949e", 0),
+    "cult": ("Культисты", "#e04646", 1),
+    "investigator": ("Сыщики", "#4897f7", 2),
+    "elder": ("Древние", "#a86ef7", 3),
+}
+
 db = Database()
 room_locks: dict[str, asyncio.Lock] = {}
 last_notify_ts: dict[str, float] = {}
 bot_info: dict[str, Any] = {"username": "", "first_name": "Миры Безумия"}
 art_manifest: dict[str, str] = {}
+catalog_cards: list[dict[str, Any]] = []
+
+
+def _extract_card_dict(raw: Any, fallback_id: str = "") -> dict[str, Any] | None:
+    if hasattr(raw, "__dataclass_fields__"):
+        raw = {k: getattr(raw, k) for k in raw.__dataclass_fields__}
+    elif hasattr(raw, "_asdict"):
+        raw = raw._asdict()
+    if not isinstance(raw, dict):
+        return None
+    if not ("name" in raw and "faction" in raw and "effect" in raw):
+        return None
+
+    cid = str(raw.get("card_id") or raw.get("id") or fallback_id).strip().lower()
+    if not cid:
+        return None
+
+    faction = str(raw.get("faction") or "starter").strip().lower()
+    f_name, f_color, _ = FACTION_META.get(faction, ("Базовая", "#8b949e", 0))
+    return {
+        "uid": f"cat_{cid}",
+        "card_id": cid,
+        "name": str(raw.get("name") or cid),
+        "faction": faction,
+        "faction_name": str(raw.get("faction_name") or f_name),
+        "faction_color": str(raw.get("faction_color") or f_color),
+        "type": str(raw.get("type") or "entity"),
+        "cost": int(raw.get("cost") or 0),
+        "defense": int(raw.get("defense") or 0),
+        "guardian": bool(raw.get("guardian", False)),
+        "effect": dict(raw.get("effect") or {}),
+        "combo": dict(raw.get("combo") or {}),
+    }
+
+
+def load_catalog_cards() -> list[dict[str, Any]]:
+    """Автоматически собирает полный каталог карт напрямую из cards_db.py."""
+    found: dict[str, dict[str, Any]] = {}
+    for attr_name, val in vars(cards_db).items():
+        if attr_name.startswith("_"):
+            continue
+        single = _extract_card_dict(val)
+        if single:
+            found[single["card_id"]] = single
+            continue
+        if isinstance(val, dict):
+            for k, v in val.items():
+                item = _extract_card_dict(v, fallback_id=k if isinstance(k, str) else "")
+                if item:
+                    found[item["card_id"]] = item
+        elif isinstance(val, (list, tuple)):
+            for elem in val:
+                item = _extract_card_dict(elem)
+                if item:
+                    found[item["card_id"]] = item
+
+    cards = list(found.values())
+    cards.sort(
+        key=lambda c: (
+            FACTION_META.get(c["faction"], ("", "", 9))[2],
+            c["cost"],
+            c["name"],
+        )
+    )
+    logger.info("Собран каталог карт для галереи: %d", len(cards))
+    return cards
 
 
 def optimize_card_arts() -> dict[str, str]:
@@ -325,12 +400,16 @@ async def handle_health(request: web.Request) -> web.Response:
             "status": "running",
             "bot": bot_info.get("username", ""),
             "arts_loaded": len(art_manifest),
+            "catalog_cards": len(catalog_cards),
+            "missing_arts": [
+                c["card_id"] for c in catalog_cards if c["card_id"] not in art_manifest
+            ],
         }
     )
 
 
 async def handle_art_manifest(request: web.Request) -> web.Response:
-    return json_ok({"arts": art_manifest})
+    return json_ok({"arts": art_manifest, "catalog": catalog_cards})
 
 
 async def handle_index(request: web.Request) -> web.StreamResponse:
@@ -341,7 +420,10 @@ async def handle_index(request: web.Request) -> web.StreamResponse:
             status=404,
             content_type="text/plain",
         )
-    return web.FileResponse(index_file)
+    return web.FileResponse(
+        index_file,
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+    )
 
 
 async def handle_bootstrap(request: web.Request) -> web.Response:
@@ -355,6 +437,7 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
             "active_rooms": active_rooms,
             "bot_username": bot_info.get("username", ""),
             "arts": art_manifest,
+            "catalog": catalog_cards,
         }
     )
 
@@ -751,8 +834,9 @@ async def on_cleanup(app: web.Application) -> None:
 
 
 def create_app() -> web.Application:
-    global art_manifest
+    global art_manifest, catalog_cards
     art_manifest = optimize_card_arts()
+    catalog_cards = load_catalog_cards()
 
     app = web.Application()
     app.on_startup.append(on_startup)
