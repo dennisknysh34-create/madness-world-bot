@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Philosopher:wght@700&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=4" />
+  <link rel="stylesheet" href="/static/style.css?v=5" />
 </head>
 <body>
   <div id="fx-layer" class="fx-layer"></div>
@@ -248,11 +248,11 @@
     <div id="gallery-modal" class="modal hidden">
       <div class="modal-backdrop"></div>
       <div class="modal-sheet gallery-sheet">
-        <div class="modal-header">
-          <h3>Галерея карт (2:3)</h3>
+        <div class="modal-header sticky-header">
+          <h3>Галерея карт</h3>
           <button id="btn-close-gallery" class="icon-btn icon-btn-sm">✕</button>
         </div>
-        <p class="gallery-hint">Нажми на карту, чтобы рассмотреть чистый вертикальный арт с анимацией на весь экран.</p>
+        <p class="gallery-hint">Нажми на карту, чтобы открыть её в полном размере и посмотреть характеристики.</p>
         <div id="gallery-grid" class="gallery-grid"></div>
       </div>
     </div>
@@ -267,7 +267,7 @@
     <div id="discard-modal" class="modal hidden">
       <div class="modal-backdrop"></div>
       <div class="modal-sheet">
-        <div class="modal-header">
+        <div class="modal-header sticky-header">
           <h3 id="discard-modal-title">Сброс</h3>
           <button id="btn-close-discard" class="icon-btn icon-btn-sm">✕</button>
         </div>
@@ -290,11 +290,15 @@
     <div id="rules-modal" class="modal hidden">
       <div class="modal-backdrop"></div>
       <div class="modal-sheet rules-sheet">
-        <div class="modal-header">
+        <div class="modal-header sticky-header">
           <h3>Правила игры</h3>
           <button id="btn-close-rules" class="icon-btn icon-btn-sm">✕</button>
         </div>
         <div class="rules-body">
+          <div class="rule-block">
+            <div class="rule-title">Управление картами</div>
+            <p><strong>Удерживайте</strong> любую карту в руке, на рынке или на столе, чтобы мгновенно открыть её крупный арт и подробное описание всех эффектов.</p>
+          </div>
           <div class="rule-block">
             <div class="rule-title">Цель партии</div>
             <p>Снизьте рассудок соперника с <strong>50 до 0</strong>. Стартовая колода каждого игрока — 10 слабых карт.</p>
@@ -318,7 +322,7 @@
     </div>
   </div>
 
-  <script src="/static/card_art.js?v=4"></script>
-  <script src="/static/app.js?v=4"></script>
+  <script src="/static/card_art.js?v=5"></script>
+  <script src="/static/app.js?v=5"></script>
 </body>
 </html>
