@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Philosopher:wght@700&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=5" />
+  <link rel="stylesheet" href="/static/style.css?v=6" />
 </head>
 <body>
   <div id="fx-layer" class="fx-layer"></div>
@@ -59,7 +59,7 @@
         </button>
         <button id="btn-gallery" class="btn btn-gold-outline">
           <span class="btn-ico" data-icon="cards"></span>
-          <span>Галерея Full-Art карт</span>
+          <span id="btn-gallery-label">Галерея всех карт</span>
         </button>
       </div>
 
@@ -249,10 +249,11 @@
       <div class="modal-backdrop"></div>
       <div class="modal-sheet gallery-sheet">
         <div class="modal-header sticky-header">
-          <h3>Галерея карт</h3>
+          <h3 id="gallery-title">Галерея карт</h3>
           <button id="btn-close-gallery" class="icon-btn icon-btn-sm">✕</button>
         </div>
-        <p class="gallery-hint">Нажми на карту, чтобы открыть её в полном размере и посмотреть характеристики.</p>
+        <div id="gallery-tabs" class="gallery-tabs"></div>
+        <p class="gallery-hint">Нажми на любую карту, чтобы открыть её в полном размере и посмотреть характеристики.</p>
         <div id="gallery-grid" class="gallery-grid"></div>
       </div>
     </div>
@@ -322,7 +323,7 @@
     </div>
   </div>
 
-  <script src="/static/card_art.js?v=5"></script>
-  <script src="/static/app.js?v=5"></script>
+  <script src="/static/card_art.js?v=6"></script>
+  <script src="/static/app.js?v=6"></script>
 </body>
 </html>
