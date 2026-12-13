@@ -8,9 +8,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Philosopher:wght@700&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=6" />
+  <link rel="stylesheet" href="/static/style.css?v=7" />
 </head>
 <body>
+  <!-- Фиксированный фон поля боя -->
+  <div id="board-bg" class="board-bg"></div>
   <div id="fx-layer" class="fx-layer"></div>
   <div id="toast" class="toast hidden"></div>
 
@@ -57,10 +59,16 @@
           <span class="btn-ico" data-icon="swords"></span>
           <span>Создать дуэль 1 на 1</span>
         </button>
-        <button id="btn-gallery" class="btn btn-gold-outline">
-          <span class="btn-ico" data-icon="cards"></span>
-          <span id="btn-gallery-label">Галерея всех карт</span>
-        </button>
+        <div class="lobby-secondary-row">
+          <button id="btn-gallery" class="btn btn-gold-outline btn-sm-tall">
+            <span class="btn-ico" data-icon="cards"></span>
+            <span id="btn-gallery-label">Галерея карт</span>
+          </button>
+          <button id="btn-boards" class="btn btn-ghost btn-sm-tall">
+            <span class="btn-ico" data-icon="board"></span>
+            <span id="btn-boards-label">Поле боя</span>
+          </button>
+        </div>
       </div>
 
       <div class="glass-panel join-card">
@@ -90,6 +98,7 @@
         <div class="hud-top-row">
           <div class="hud-left">
             <button id="btn-back-lobby" class="icon-btn icon-btn-sm" title="В лобби" aria-label="В лобби"></button>
+            <button id="btn-game-board" class="icon-btn icon-btn-sm" title="Сменить поле боя" aria-label="Сменить поле боя"></button>
             <div class="hud-identity">
               <div class="hud-name-line">
                 <span id="opp-name" class="hud-name">Соперник</span>
@@ -244,6 +253,19 @@
       </div>
     </section>
 
+    <!-- МОДАЛКА: ВЫБОР ПОЛЯ БОЯ -->
+    <div id="boards-modal" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-sheet gallery-sheet">
+        <div class="modal-header sticky-header">
+          <h3>Выбор поля боя</h3>
+          <button id="btn-close-boards" class="icon-btn icon-btn-sm">✕</button>
+        </div>
+        <p class="gallery-hint">Меняй атмосферу игрового стола — выбор можно переключить в любой момент прямо во время партии.</p>
+        <div id="boards-grid" class="boards-grid"></div>
+      </div>
+    </div>
+
     <!-- МОДАЛКА: ГАЛЕРЕЯ FULL-ART КАРТ -->
     <div id="gallery-modal" class="modal hidden">
       <div class="modal-backdrop"></div>
@@ -323,7 +345,7 @@
     </div>
   </div>
 
-  <script src="/static/card_art.js?v=6"></script>
-  <script src="/static/app.js?v=6"></script>
+  <script src="/static/card_art.js?v=7"></script>
+  <script src="/static/app.js?v=7"></script>
 </body>
 </html>
