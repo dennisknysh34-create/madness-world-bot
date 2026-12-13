@@ -1400,3 +1400,213 @@ button.res-chip { cursor: pointer; }
   0% { opacity: 0; transform: translateY(34px) scale(0.82); }
   100% { opacity: 1; }
 }
+
+
+/* ===================================================
+   НАСТРОЙКИ, ОПТИМИЗАЦИЯ ПРОИЗВОДИТЕЛЬНОСТИ И УДАЛЕНИЕ ЛОББИ
+   =================================================== */
+.hero-settings-btn {
+  position: absolute;
+  top: 8px;
+  left: 4px;
+}
+
+.rooms-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.btn-clear-rooms {
+  background: rgba(224, 70, 70, 0.14);
+  border: 1px solid rgba(224, 70, 70, 0.45);
+  color: #ff9c9c;
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.btn-clear-rooms:active { transform: scale(0.96); }
+
+.room-item-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.room-item-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.btn-del-room {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: rgba(224, 70, 70, 0.14);
+  border: 1px solid rgba(224, 70, 70, 0.4);
+  color: #ff9494;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.btn-del-room:active { transform: scale(0.92); background: rgba(224, 70, 70, 0.35); }
+
+/* Режим без активных анимаций на картах (для слабых телефонов) */
+body.no-card-fx .art-breathe,
+body.no-card-fx .opt-fx,
+body.no-card-fx .svg-pulse,
+body.no-card-fx .svg-spin-slow,
+body.no-card-fx .tcg-card.card-mythic::after,
+body.no-card-fx .preview-art-wrap.card-mythic::after {
+  animation: none !important;
+}
+body.no-card-fx .opt-fx,
+body.no-card-fx .tcg-card.card-mythic::after,
+body.no-card-fx .preview-art-wrap.card-mythic::after {
+  display: none !important;
+}
+
+/* Модалка настроек */
+.settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.setting-group {
+  background: rgba(6, 10, 13, 0.66);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 11px 12px;
+}
+
+.setting-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.setting-title {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  color: #f6e3be;
+}
+
+.setting-sub {
+  font-size: 11px;
+  color: var(--text-dim);
+  margin-top: 2px;
+}
+
+.seg-control {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  margin-top: 9px;
+}
+
+.seg-btn {
+  background: rgba(16, 24, 34, 0.9);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  border-radius: 8px;
+  padding: 7px 4px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+.seg-btn.active {
+  background: rgba(214, 174, 99, 0.22);
+  border-color: var(--gold);
+  color: #fff2d4;
+}
+
+/* Тумблер (Switch) */
+.switch {
+  position: relative;
+  display: inline-block;
+  width: 44px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.switch-slider {
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+  background: #23303d;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.switch-slider::before {
+  content: "";
+  position: absolute;
+  height: 18px;
+  width: 18px;
+  left: 2px;
+  top: 2px;
+  background: #cfdbe6;
+  border-radius: 50%;
+  transition: transform 0.2s ease, background 0.2s ease;
+}
+
+.switch input:checked + .switch-slider {
+  background: rgba(46, 196, 134, 0.35);
+  border-color: #4be3a2;
+}
+
+.switch input:checked + .switch-slider::before {
+  transform: translateX(20px);
+  background: #5bf0b3;
+}
+
+/* Ползунок громкости */
+.volume-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.vol-lbl {
+  font-size: 11px;
+  color: var(--text-dim);
+  flex-shrink: 0;
+}
+
+.volume-row input[type="range"] {
+  flex: 1;
+  accent-color: var(--gold);
+  cursor: pointer;
+}
+
+.vol-val {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--gold);
+  min-width: 34px;
+  text-align: right;
+}
