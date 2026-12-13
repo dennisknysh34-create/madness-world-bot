@@ -325,15 +325,15 @@ ALL_CARDS: list[dict[str, Any]] = [
         "combo": _eff(madness=3),
     },
     {
-        "id": "eld_dreamer",
-        "name": "Сновидец",
+        "id": "eld_yellow_king",
+        "name": "Король в Жёлтом",
         "faction": "elder",
         "type": "entity",
         "cost": 4,
         "copies": 2,
         "defense": 0,
         "guardian": False,
-        "icon": "🌙",
+        "icon": "👑",
         "effect": _eff(influence=3, heal=3),
         "combo": _eff(draw=1),
     },
@@ -395,6 +395,8 @@ CARDS_BY_ID: dict[str, dict[str, Any]] = {c["id"]: c for c in ALL_CARDS}
 
 
 def get_card(card_id: str) -> dict[str, Any]:
+    if card_id == "eld_dreamer":
+        return CARDS_BY_ID["eld_yellow_king"]
     return CARDS_BY_ID[card_id]
 
 
