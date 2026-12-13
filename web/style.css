@@ -69,15 +69,19 @@ body {
   z-index: 2;
 }
 
-/* Кровавый жрец: мягкий живой отсвет пламени прямо от чаши */
 .opt-firelight {
-  background: radial-gradient(
-    ellipse 52% 36% at 62% 38%,
-    rgba(255, 148, 66, 0.34) 0%,
-    rgba(235, 52, 36, 0.16) 45%,
-    transparent 78%
-  );
+  background: radial-gradient(ellipse 52% 36% at 62% 38%, rgba(255, 148, 66, 0.34) 0%, rgba(235, 52, 36, 0.16) 45%, transparent 78%);
   animation: fireFlicker 2.6s ease-in-out infinite;
+}
+
+.opt-altar-fire {
+  background: radial-gradient(ellipse 50% 38% at 52% 40%, rgba(255, 118, 52, 0.36) 0%, rgba(224, 38, 38, 0.16) 46%, transparent 78%);
+  animation: fireFlicker 2.4s ease-in-out infinite;
+}
+
+.opt-shoggoth {
+  background: radial-gradient(ellipse 62% 42% at 50% 38%, rgba(255, 92, 66, 0.28) 0%, rgba(168, 22, 38, 0.16) 52%, transparent 80%);
+  animation: auraSlow 3.8s ease-in-out infinite;
 }
 
 @keyframes fireFlicker {
@@ -87,15 +91,14 @@ body {
   76% { opacity: 0.85; transform: scale(1.03); }
 }
 
-/* Вестник рока: мягкая пульсация короны затмения */
 .opt-eclipse {
-  background: radial-gradient(
-    circle at 62% 24%,
-    rgba(255, 118, 64, 0.36) 0%,
-    rgba(218, 36, 48, 0.18) 38%,
-    transparent 68%
-  );
+  background: radial-gradient(circle at 62% 24%, rgba(255, 118, 64, 0.36) 0%, rgba(218, 36, 48, 0.18) 38%, transparent 68%);
   animation: eclipsePulse 4.2s ease-in-out infinite;
+}
+
+.opt-yellow-king {
+  background: radial-gradient(circle at 32% 16%, rgba(255, 224, 128, 0.38) 0%, rgba(214, 158, 54, 0.16) 42%, transparent 72%);
+  animation: eclipsePulse 4.8s ease-in-out infinite;
 }
 
 @keyframes eclipsePulse {
@@ -103,36 +106,46 @@ body {
   50% { opacity: 0.95; transform: scale(1.06); }
 }
 
-/* Зов Ктулху: атмосферные вспышки света поверх нарисованных молний */
+.opt-necro {
+  background: radial-gradient(ellipse 54% 40% at 50% 34%, rgba(92, 232, 255, 0.38) 0%, rgba(56, 148, 245, 0.16) 48%, transparent 76%);
+  animation: auraSlow 3.4s ease-in-out infinite;
+}
+
+.opt-exorcist {
+  background: radial-gradient(circle at 36% 24%, rgba(210, 242, 255, 0.42) 0%, rgba(92, 178, 255, 0.16) 44%, transparent 72%);
+  animation: eclipsePulse 3.6s ease-in-out infinite;
+}
+
+.opt-rlyeh-portal {
+  background: radial-gradient(ellipse 46% 38% at 50% 42%, rgba(186, 118, 255, 0.42) 0%, rgba(62, 232, 172, 0.2) 48%, transparent 76%);
+  animation: eclipsePulse 3.8s ease-in-out infinite;
+}
+
+.opt-totem {
+  background: radial-gradient(ellipse 46% 40% at 52% 38%, rgba(66, 235, 168, 0.32) 0%, rgba(162, 92, 245, 0.16) 50%, transparent 76%);
+  animation: auraSlow 4.2s ease-in-out infinite;
+}
+
+.opt-nyarla {
+  background: radial-gradient(ellipse 56% 42% at 50% 32%, rgba(214, 168, 82, 0.28) 0%, rgba(138, 66, 212, 0.16) 50%, transparent 78%);
+  animation: auraSlow 4.6s ease-in-out infinite;
+}
+
 .opt-storm-left {
-  background: radial-gradient(
-    ellipse 46% 36% at 32% 24%,
-    rgba(135, 255, 230, 0.55) 0%,
-    rgba(52, 214, 178, 0.18) 48%,
-    transparent 75%
-  );
+  background: radial-gradient(ellipse 46% 36% at 32% 24%, rgba(135, 255, 230, 0.55) 0%, rgba(52, 214, 178, 0.18) 48%, transparent 75%);
   opacity: 0;
   animation: stormFlash 5.4s infinite;
 }
 
 .opt-storm-right {
-  background: radial-gradient(
-    ellipse 44% 34% at 72% 24%,
-    rgba(205, 166, 255, 0.5) 0%,
-    rgba(132, 82, 245, 0.18) 48%,
-    transparent 75%
-  );
+  background: radial-gradient(ellipse 44% 34% at 72% 24%, rgba(205, 166, 255, 0.5) 0%, rgba(132, 82, 245, 0.18) 48%, transparent 75%);
   opacity: 0;
   animation: stormFlash 5.4s infinite;
   animation-delay: 2.5s;
 }
 
 .opt-cthulhu-glow {
-  background: radial-gradient(
-    circle at 46% 34%,
-    rgba(75, 227, 162, 0.24) 0%,
-    transparent 55%
-  );
+  background: radial-gradient(circle at 46% 34%, rgba(75, 227, 162, 0.24) 0%, transparent 55%);
   animation: auraSlow 4.8s ease-in-out infinite;
 }
 
@@ -144,7 +157,6 @@ body {
   93% { opacity: 0; }
 }
 
-/* Универсальные мягкие ауры фракций */
 .opt-aura-cult {
   background: radial-gradient(circle at 50% 34%, rgba(235, 68, 68, 0.22), transparent 65%);
   animation: auraSlow 4.5s ease-in-out infinite;
@@ -167,15 +179,10 @@ body {
   50% { opacity: 0.85; }
 }
 
-/* Базовые SVG-анимации (только для фоллбэка, пока нет растрового арта) */
 .svg-pulse { animation: svgPulse 3.2s ease-in-out infinite; }
 @keyframes svgPulse { 0%, 100% { opacity: 0.65; } 50% { opacity: 1; } }
 .svg-spin-slow { animation: svgSpin 24s linear infinite; }
 @keyframes svgSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-.svg-sway { animation: svgSway 4.2s ease-in-out infinite; }
-@keyframes svgSway { 0%, 100% { transform: rotate(-2.4deg); } 50% { transform: rotate(2.4deg); } }
-.svg-float { animation: svgFloat 3.6s ease-in-out infinite; }
-@keyframes svgFloat { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-5px); } }
 
 /* FX Layer */
 .fx-layer { position: fixed; inset: 0; pointer-events: none; z-index: 980; overflow: hidden; }
@@ -448,7 +455,7 @@ body {
 .log-history { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; max-height: 130px; overflow-y: auto; font-size: 11px; color: var(--text-dim); }
 
 /* =========================
-   MARKET & FULL-ART 2:3 CARDS (ЧИСТЫЙ ВЕРХ 68%, КОМПАКТНЫЙ НИЗ 32%)
+   MARKET & FULL-ART 2:3 CARDS
    ========================= */
 .table-section { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 9px 9px 10px; margin-bottom: 8px; }
 .section-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
@@ -504,7 +511,7 @@ body {
 .tcg-card.f-cult { border-color: rgba(224, 70, 70, 0.65); }
 .tcg-card.f-investigator { border-color: rgba(72, 151, 247, 0.65); }
 .tcg-card.f-elder { border-color: rgba(168, 110, 247, 0.68); }
-.tcg-card.f-starter { border-color: rgba(147, 164, 181, 0.42); }
+.tcg-card.f-starter, .tcg-card.f-neutral { border-color: rgba(147, 164, 181, 0.42); }
 
 .tcg-full-bg {
   position: absolute;
@@ -530,7 +537,6 @@ body {
   pointer-events: none;
 }
 
-/* Мягкое затемнение СТРОГО в нижней трети — верхние ~65% кристально чистые */
 .tcg-scrim {
   position: absolute;
   inset: 0;
@@ -546,7 +552,6 @@ body {
   );
 }
 
-/* В галерее градиент ещё ниже — открыто ~80% арта */
 .tcg-card.gallery-card .tcg-scrim {
   background: linear-gradient(
     180deg,
@@ -557,7 +562,6 @@ body {
   );
 }
 
-/* Золотой голографический перелив для редких карт (цена 6+) */
 .tcg-card.card-mythic,
 .preview-art-wrap.card-mythic {
   border-color: #ecc36e;
@@ -605,7 +609,6 @@ body {
   box-shadow: 0 0 16px rgba(224, 70, 70, 0.4);
 }
 
-/* Верхняя полоса карты: только сфера цены и щит */
 .tcg-top-bar {
   position: relative;
   z-index: 4;
@@ -646,7 +649,6 @@ body {
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.75);
 }
 
-/* Ультракомпактный нижний блок (строго до 32% высоты карты) */
 .tcg-bottom {
   position: relative;
   z-index: 4;
@@ -693,7 +695,6 @@ body {
   opacity: 0.88;
 }
 
-/* Однострочные компактные значки эффектов: [иконка] +3 */
 .tcg-stat-row {
   display: flex;
   align-items: center;
@@ -724,7 +725,6 @@ body {
 .stat-pill.st-trash { color: #f5cd79; border-color: rgba(214, 174, 99, 0.4); }
 .stat-pill.st-disc { color: #ffa3a3; border-color: rgba(224, 70, 70, 0.38); }
 
-/* Однострочная узкая полоска комбо */
 .tcg-combo {
   display: flex;
   align-items: center;
@@ -811,7 +811,7 @@ body {
 .selected-btns { display: flex; gap: 6px; flex-shrink: 0; }
 
 /* =========================
-   MODALS & GALLERY
+   MODALS & GALLERY WITH TABS
    ========================= */
 .modal { position: fixed; inset: 0; z-index: 900; display: flex; align-items: center; justify-content: center; padding: 14px; }
 .modal-backdrop { position: absolute; inset: 0; background: rgba(3, 6, 9, 0.84); backdrop-filter: blur(5px); }
@@ -831,6 +831,36 @@ body {
 }
 
 .gallery-sheet { max-width: 480px; }
+
+.gallery-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 0 10px;
+  scrollbar-width: none;
+}
+.gallery-tabs::-webkit-scrollbar { display: none; }
+
+.gal-tab {
+  flex: 0 0 auto;
+  background: rgba(6, 10, 13, 0.72);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  border-radius: 999px;
+  padding: 6px 11px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.gal-tab.active {
+  background: rgba(214, 174, 99, 0.18);
+  border-color: var(--gold);
+  color: #fff2d4;
+}
+
 .gallery-hint { font-size: 12px; color: var(--text-dim); margin-bottom: 12px; }
 
 .gallery-grid {
@@ -865,7 +895,6 @@ body {
 
 .modal-header h3 { font-family: var(--font-display); font-size: 19px; color: #f6e3be; }
 
-/* Чистый крупный вертикальный 2:3 арт в модалке просмотра БЕЗ текста поверх */
 .preview-art-wrap {
   width: min(100%, 248px);
   aspect-ratio: 2 / 3;
