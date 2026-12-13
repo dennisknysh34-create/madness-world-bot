@@ -66,6 +66,12 @@
     selectedHandUid: null,
     busy: false,
     prevSanity: { me: null, opp: null },
+    prevPool: { influence: 0, madness: 0, trash: 0 },
+    prevHandUids: new Set(),
+    lastEventId: 0,
+    replaying: false,
+    skipReplayFlag: false,
+    myEchoTimer: null,
     longPressBlockUntil: 0,
   };
 
@@ -207,6 +213,251 @@
     }
   }
 
+  function pulseResource(elId, delta, colorCls) {
+    const el = $(elId);
+    const layer = $("fx-layer");
+    if (!el || !delta) return;
+    const chip = el.closest(".res-chip") || el;
+    chip.classList.remove("res-pop");
+    void chip.offsetWidth;
+    chip.classList.add("res-pop");
+
+    if (layer && delta > 0) {
+      const rect = chip.getBoundingClientRect();
+      const d = document.createElement("div");
+      d.className = `float-delta ${colorCls}`;
+      d.textContent = `+${delta}`;
+      d.style.left = `${rect.left + rect.width / 2}px`;
+      d.style.top = `${rect.top}px`;
+      layer.appendChild(d);
+      setTimeout(() => d.remove(), 880);
+    }
+  }
+
+  function updateSanityMeter(who, val) {
+    const numEl = $(who === "me" ? "my-sanity" : "opp-sanity");
+    const barEl = $(who === "me" ? "my-sanity-bar" : "opp-sanity-bar");
+    if (numEl) numEl.textContent = val;
+    if (barEl) barEl.style.width = `${Math.max(0, Math.min(100, (val / 50) * 100))}%`;
+  }
+
+  /* ===================================================
+     ДВИЖОК АНИМАЦИЙ И ПОШАГОВОГО ПОВТОРА ХОДА СОПЕРНИКА
+     =================================================== */
+  function waitMs(ms) {
+    return new Promise((resolve) => {
+      const start = Date.now();
+      const tick = () => {
+        if (store.skipReplayFlag || Date.now() - start >= ms) resolve();
+        else requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+  }
+
+  function eventBadgeMeta(type) {
+    switch (type) {
+      case "play": return { text: "Разыграл", cls: "", glow: "" };
+      case "location_tick": return { text: "Локация", cls: "t-buy", glow: "" };
+      case "combo": return { text: "★ Комбо", cls: "t-combo", glow: "glow-gold" };
+      case "buy": return { text: "Купил с рынка", cls: "t-buy", glow: "" };
+      case "sacrifice": return { text: "Жертва", cls: "t-sacrifice", glow: "glow-crimson" };
+      case "trash": return { text: "Изгнание", cls: "t-trash", glow: "" };
+      case "return_exiled": return { text: "Возврат в колоду", cls: "t-return", glow: "glow-gold" };
+      case "destroy_loc": return { text: "Разрушил локацию", cls: "t-destroy", glow: "glow-crimson" };
+      case "attack_loc": return { text: "Атака локации", cls: "t-attack", glow: "glow-crimson" };
+      case "discard": return { text: "Сброс", cls: "t-trash", glow: "" };
+      default: return { text: "Действие", cls: "", glow: "" };
+    }
+  }
+
+  /* Схлопываем подряд идущие стартовые карты (напр. 4 Последователя -> x4) для бодрого темпа */
+  function collapseStarterEvents(events) {
+    const out = [];
+    const starters = new Set(["starter_follower", "starter_whisper"]);
+    for (const ev of events) {
+      const prev = out[out.length - 1];
+      if (
+        prev &&
+        ev.type === "play" &&
+        prev.type === "play" &&
+        ev.actor_id === prev.actor_id &&
+        starters.has(ev.card_id) &&
+        ev.card_id === prev.card_id
+      ) {
+        prev._count = (prev._count || 1) + 1;
+        prev.sanities = ev.sanities;
+        if (ev.card_id === "starter_follower") prev.summary = `+${prev._count} Влияние`;
+        else if (ev.card_id === "starter_whisper") prev.summary = `+${prev._count} Урон`;
+      } else {
+        out.push({ ...ev, _count: 1 });
+      }
+    }
+    return out;
+  }
+
+  function showMyActionEcho(ev) {
+    if (store.replaying) return;
+    const stage = $("action-stage");
+    const slot = $("stage-slot");
+    const replayBar = $("replay-bar");
+    if (!stage || !slot) return;
+
+    clearTimeout(store.myEchoTimer);
+    replayBar.classList.add("hidden");
+    stage.classList.remove("blocking");
+    stage.classList.remove("hidden");
+
+    const meta = eventBadgeMeta(ev.type);
+    if (ev.type === "attack_player") {
+      slot.innerHTML = `
+        <div class="stage-strike-banner">
+          <div class="strike-dmg-big">-${ev.dmg || 0}</div>
+          <div class="strike-label">Удар по рассудку соперника</div>
+        </div>
+      `;
+    } else if (ev.card_id) {
+      const myLabelMap = {
+        play: "Разыграно",
+        combo: "★ Комбо",
+        buy: "Куплено в сброс",
+        sacrifice: "Принесено в жертву",
+        trash: "Изгнано",
+        return_exiled: "На верх колоды",
+        destroy_loc: "Локация разрушена",
+        attack_loc: "Атака локации",
+      };
+      const badgeTxt = myLabelMap[ev.type] || meta.text;
+      slot.innerHTML = `
+        <div class="stage-card-wrap from-me compact">
+          <div class="stage-action-badge ${meta.cls}">${esc(badgeTxt)}</div>
+          <div class="stage-art-frame ${meta.glow}">
+            ${renderCardArt(ev.card_id, ev.faction || "starter")}
+            <div class="stage-art-title">${esc(ev.card_name || "")}</div>
+          </div>
+          ${ev.summary ? `<div class="stage-summary-pill">${esc(ev.summary)}</div>` : ""}
+        </div>
+      `;
+    } else {
+      stage.classList.add("hidden");
+      return;
+    }
+
+    const duration = ev.type === "combo" || ev.type === "attack_player" ? 760 : 540;
+    store.myEchoTimer = setTimeout(() => {
+      if (!store.replaying) {
+        const inner = slot.firstElementChild;
+        if (inner) inner.classList.add("exiting");
+        setTimeout(() => {
+          if (!store.replaying) {
+            stage.classList.add("hidden");
+            slot.innerHTML = "";
+          }
+        }, 180);
+      }
+    }, duration);
+  }
+
+  async function playOpponentReplay(oppEvents, finalState, prevMeSanity, prevOppSanity) {
+    const collapsed = collapseStarterEvents(oppEvents);
+    if (collapsed.length === 0) return;
+
+    store.replaying = true;
+    store.skipReplayFlag = false;
+    clearTimeout(store.myEchoTimer);
+
+    const stage = $("action-stage");
+    const slot = $("stage-slot");
+    const replayBar = $("replay-bar");
+    const actorLabel = $("replay-actor");
+
+    const myIdStr = String(finalState.me.user_id);
+    const oppIdStr = finalState.opponent ? String(finalState.opponent.user_id) : "";
+    let curMe = prevMeSanity ?? finalState.me.sanity;
+    let curOpp = prevOppSanity ?? (finalState.opponent ? finalState.opponent.sanity : 50);
+
+    // Фиксируем до-ходовый рассудок на экране, чтобы HP менялось строго в момент удара/лечения!
+    updateSanityMeter("me", curMe);
+    if (finalState.opponent) updateSanityMeter("opp", curOpp);
+
+    actorLabel.textContent = `Ход: ${collapsed[0].actor_name || "Соперник"}`;
+    replayBar.classList.remove("hidden");
+    stage.classList.add("blocking");
+    stage.classList.remove("hidden");
+
+    for (const ev of collapsed) {
+      if (store.skipReplayFlag) break;
+
+      const meta = eventBadgeMeta(ev.type);
+      const countBadge = ev._count > 1 ? `<span class="stage-count-badge">×${ev._count}</span>` : "";
+
+      if (ev.type === "attack_player") {
+        haptic("heavy");
+        slot.innerHTML = `
+          <div class="stage-strike-banner">
+            <div class="strike-dmg-big">-${ev.dmg || 0}</div>
+            <div class="strike-label">${esc(ev.actor_name)} атакует ваш рассудок!</div>
+          </div>
+        `;
+      } else if (ev.card_id) {
+        if (ev.type === "combo") haptic("medium");
+        else if (ev.type === "destroy_loc" || ev.type === "attack_loc") haptic("heavy");
+        else haptic("light");
+
+        slot.innerHTML = `
+          <div class="stage-card-wrap">
+            <div class="stage-action-badge ${meta.cls}">${esc(meta.text)}</div>
+            <div class="stage-art-frame ${meta.glow}">
+              ${renderCardArt(ev.card_id, ev.faction || "starter")}
+              ${countBadge}
+              <div class="stage-art-title">${esc(ev.card_name || "")}</div>
+            </div>
+            ${ev.summary ? `<div class="stage-summary-pill">${esc(ev.summary)}</div>` : ""}
+          </div>
+        `;
+      } else {
+        continue;
+      }
+
+      // Применяем изменение рассудка точно на этом шаге реплея
+      if (ev.sanities) {
+        const nextMe = ev.sanities[myIdStr];
+        const nextOpp = oppIdStr ? ev.sanities[oppIdStr] : undefined;
+        if (typeof nextMe === "number" && nextMe !== curMe) {
+          triggerFx("my-sanity-box", nextMe - curMe);
+          curMe = nextMe;
+          updateSanityMeter("me", curMe);
+        }
+        if (typeof nextOpp === "number" && nextOpp !== curOpp) {
+          triggerFx("opp-sanity-box", nextOpp - curOpp);
+          curOpp = nextOpp;
+          updateSanityMeter("opp", curOpp);
+        }
+      }
+
+      const holdMs =
+        ev.type === "attack_player" || ev.type === "destroy_loc"
+          ? 880
+          : ev.type === "combo" || ev.type === "sacrifice"
+          ? 780
+          : 680;
+      await waitMs(holdMs);
+
+      if (!store.skipReplayFlag) {
+        const inner = slot.firstElementChild;
+        if (inner) inner.classList.add("exiting");
+        await waitMs(170);
+      }
+    }
+
+    store.replaying = false;
+    store.skipReplayFlag = false;
+    replayBar.classList.add("hidden");
+    stage.classList.remove("blocking");
+    stage.classList.add("hidden");
+    slot.innerHTML = "";
+  }
+
   async function api(path, options = {}) {
     const res = await fetch(path, {
       method: options.method || "GET",
@@ -267,7 +518,7 @@
   function startPolling() {
     stopPolling();
     store.pollTimer = setInterval(async () => {
-      if (!store.roomCode || !store.game) return;
+      if (!store.roomCode || !store.game || store.replaying) return;
       const st = store.game;
       if (st.status === "finished" || st.status === "cancelled") {
         stopPolling();
@@ -276,19 +527,32 @@
       if (st.status === "waiting" || !st.is_my_turn) {
         try {
           const data = await api(`/api/rooms/${store.roomCode}/state`);
-          applyNewState(data.state, data.invite_link);
+          await applyNewState(data.state, data.invite_link, false);
         } catch (_) {}
       }
     }, 2500);
   }
 
-  function applyNewState(nextState, inviteLink) {
+  async function applyNewState(nextState, inviteLink, isInitialLoad = false) {
     if (inviteLink) store.inviteLink = inviteLink;
 
     const prevMe = store.prevSanity.me;
     const prevOpp = store.prevSanity.opp;
-    const nextMe = nextState.me ? nextState.me.sanity : null;
-    const nextOpp = nextState.opponent ? nextState.opponent.sanity : null;
+    const prevPool = { ...store.prevPool };
+
+    const events = nextState.events || [];
+    const maxEvId = events.length ? events[events.length - 1].id : store.lastEventId;
+    const newEvents = isInitialLoad ? [] : events.filter((e) => e.id > store.lastEventId);
+    store.lastEventId = Math.max(store.lastEventId, maxEvId);
+
+    const myId = nextState.me ? nextState.me.user_id : null;
+    const oppEvents = newEvents.filter((e) => Number(e.actor_id) !== Number(myId));
+    const myEvents = newEvents.filter((e) => Number(e.actor_id) === Number(myId));
+
+    // Если есть события соперника (ход бота или PvP-соперника) — сначала пошагово проигрываем их!
+    if (!isInitialLoad && oppEvents.length > 0) {
+      await playOpponentReplay(oppEvents, nextState, prevMe, prevOpp);
+    }
 
     store.game = nextState;
     if ((store.game.pool.trash || 0) <= 0) store.trashMode = false;
@@ -299,14 +563,39 @@
 
     renderGame();
 
-    if (prevMe !== null && nextMe !== null && prevMe !== nextMe) {
-      triggerFx("my-sanity-box", nextMe - prevMe);
+    // Подсветка и живые дельты для собственных действий игрока
+    if (!isInitialLoad && oppEvents.length === 0) {
+      const nextMe = nextState.me ? nextState.me.sanity : null;
+      const nextOpp = nextState.opponent ? nextState.opponent.sanity : null;
+      if (prevMe !== null && nextMe !== null && prevMe !== nextMe) {
+        triggerFx("my-sanity-box", nextMe - prevMe);
+      }
+      if (prevOpp !== null && nextOpp !== null && prevOpp !== nextOpp) {
+        triggerFx("opp-sanity-box", nextOpp - prevOpp);
+      }
+
+      const np = nextState.pool || {};
+      if ((np.influence || 0) > prevPool.influence) pulseResource("pool-inf", (np.influence || 0) - prevPool.influence, "inf");
+      if ((np.madness || 0) > prevPool.madness) pulseResource("pool-mad", (np.madness || 0) - prevPool.madness, "mad");
+      if ((np.trash || 0) > prevPool.trash) pulseResource("pool-trash", (np.trash || 0) - prevPool.trash, "gold");
+
+      // Показываем красивый короткий отклик для последнего важного события игрока (комбо имеет приоритет!)
+      if (myEvents.length > 0) {
+        const comboEv = [...myEvents].reverse().find((e) => e.type === "combo");
+        const featured = comboEv || myEvents[myEvents.length - 1];
+        if (featured && featured.type !== "discard") {
+          showMyActionEcho(featured);
+        }
+      }
     }
-    if (prevOpp !== null && nextOpp !== null && prevOpp !== nextOpp) {
-      triggerFx("opp-sanity-box", nextOpp - prevOpp);
-    }
-    store.prevSanity.me = nextMe;
-    store.prevSanity.opp = nextOpp;
+
+    store.prevSanity.me = nextState.me ? nextState.me.sanity : null;
+    store.prevSanity.opp = nextState.opponent ? nextState.opponent.sanity : null;
+    store.prevPool = {
+      influence: (nextState.pool && nextState.pool.influence) || 0,
+      madness: (nextState.pool && nextState.pool.madness) || 0,
+      trash: (nextState.pool && nextState.pool.trash) || 0,
+    };
   }
 
   function syncAssets(data) {
@@ -336,12 +625,18 @@
 
   async function loadLobby() {
     stopPolling();
+    store.skipReplayFlag = true;
+    store.replaying = false;
+    $("action-stage").classList.add("hidden");
     store.roomCode = null;
     store.game = null;
     store.trashMode = false;
     store.destroyMode = false;
     store.selectedHandUid = null;
+    store.lastEventId = 0;
+    store.prevHandUids = new Set();
     store.prevSanity = { me: null, opp: null };
+    store.prevPool = { influence: 0, madness: 0, trash: 0 };
     showView("lobby");
 
     try {
@@ -394,10 +689,12 @@
       const data = await api("/api/rooms/create", { method: "POST", body: { mode } });
       haptic("medium");
       store.roomCode = data.code;
+      store.lastEventId = 0;
+      store.prevHandUids = new Set();
       store.prevSanity = { me: null, opp: null };
       if (store.boardPref === "random") applyBoard(true);
       showView("game");
-      applyNewState(data.state, data.invite_link);
+      await applyNewState(data.state, data.invite_link, true);
       startPolling();
     } catch (err) {
       haptic("error");
@@ -419,10 +716,12 @@
       const data = await api("/api/rooms/join", { method: "POST", body: { code: clean } });
       haptic("medium");
       store.roomCode = data.code;
+      store.lastEventId = 0;
+      store.prevHandUids = new Set();
       store.prevSanity = { me: null, opp: null };
       if (store.boardPref === "random") applyBoard(true);
       showView("game");
-      applyNewState(data.state, data.invite_link);
+      await applyNewState(data.state, data.invite_link, true);
       startPolling();
     } catch (err) {
       haptic("error");
@@ -433,14 +732,14 @@
   }
 
   async function sendAction(payload) {
-    if (store.busy || !store.roomCode) return;
+    if (store.busy || store.replaying || !store.roomCode) return;
     store.busy = true;
     try {
       const data = await api(`/api/rooms/${store.roomCode}/action`, {
         method: "POST",
         body: payload,
       });
-      applyNewState(data.state, data.invite_link);
+      await applyNewState(data.state, data.invite_link, false);
       if (!store.game.is_my_turn && store.game.status === "active") {
         startPolling();
       }
@@ -463,6 +762,7 @@
     if (opts.galleryMode) classes.push("gallery-card");
     if (opts.extraClass) classes.push(opts.extraClass);
     if (opts.selected) classes.push("selected");
+    if (opts.animateEnter) classes.push("card-enter");
 
     const costOrb = opts.showCost ? `<div class="tcg-cost-orb">${card.cost}</div>` : `<div></div>`;
     const rightBadges = [];
@@ -516,8 +816,10 @@
         }
       `;
 
+    const delayStyle = opts.enterDelay ? `style="animation-delay:${opts.enterDelay}ms"` : "";
+
     return `
-      <div class="${classes.join(" ")}" data-uid="${esc(card.uid)}">
+      <div class="${classes.join(" ")}" data-uid="${esc(card.uid)}" ${delayStyle}>
         <div class="tcg-full-bg">
           ${renderCardArt(card.card_id, card.faction)}
         </div>
@@ -531,7 +833,6 @@
     `;
   }
 
-  /* Выбор эффекта ИЛИ при розыгрыше карты */
   function openChoiceModal(card) {
     const choices = card.choices || [];
     $("choice-modal-body").innerHTML = `
@@ -820,9 +1121,7 @@
     // 1. Соперник
     if (st.opponent) {
       $("opp-name").textContent = st.opponent.name;
-      $("opp-sanity").textContent = st.opponent.sanity;
-      const oppPct = Math.max(0, Math.min(100, (st.opponent.sanity / 50) * 100));
-      $("opp-sanity-bar").style.width = `${oppPct}%`;
+      updateSanityMeter("opp", st.opponent.sanity);
       $("opp-counts").textContent = `К:${st.opponent.deck_count} · Р:${st.opponent.hand_count} · С:${st.opponent.discard_count}`;
 
       const atkBtn = $("btn-attack-player");
@@ -871,8 +1170,7 @@
         .join("");
     } else {
       $("opp-name").textContent = "Ожидание...";
-      $("opp-sanity").textContent = "50";
-      $("opp-sanity-bar").style.width = "100%";
+      updateSanityMeter("opp", 50);
       $("opp-counts").textContent = "Пригласите друга";
       $("btn-attack-player").classList.add("hidden");
       $("opp-board-lane").classList.add("empty-lane");
@@ -880,7 +1178,6 @@
       $("opp-inplay").innerHTML = "";
     }
 
-    // Короткая последняя строка лога в шапке рынка
     const logs = (st.log || []).map(cleanLogText).filter(Boolean);
     $("log-latest").textContent = logs.length ? `· ${logs[logs.length - 1]}` : "";
 
@@ -901,7 +1198,7 @@
       })
       .join("");
 
-    // 3. Мои локации и сыгранные карты (с кнопками Жертвы)
+    // 3. Мои локации и сыгранные карты
     const myLocs = st.me.locations || [];
     const myPlay = st.me.in_play || [];
     $("my-board-zone").classList.toggle("empty-lane", myLocs.length === 0 && myPlay.length === 0);
@@ -975,7 +1272,7 @@
     endBtn.disabled = !st.is_my_turn || pendingDiscard > 0;
     endBtn.textContent = !st.is_my_turn ? "Ход врага" : pendingDiscard > 0 ? `Сброс (${pendingDiscard})` : "Конец хода";
 
-    // 5. Баннер активного режима над рукой
+    // 5. Баннер активного режима
     const banner = $("mode-banner");
     const bannerText = $("mode-banner-text");
     const bannerActs = $("mode-banner-actions");
@@ -1020,11 +1317,9 @@
     const selPlay = $("btn-sel-play");
     if (selPlay && selectedCard) selPlay.onclick = () => triggerPlayCard(selectedCard);
 
-    // 6. Моя рука и HUD
+    // 6. Моя рука и HUD (с плавным входом новых карт)
     $("my-name").textContent = st.me.name;
-    $("my-sanity").textContent = st.me.sanity;
-    const myPct = Math.max(0, Math.min(100, (st.me.sanity / 50) * 100));
-    $("my-sanity-bar").style.width = `${myPct}%`;
+    updateSanityMeter("me", st.me.sanity);
     $("my-deck-cnt").textContent = st.me.deck_count;
     $("my-discard-cnt").textContent = st.me.discard_count;
     $("my-exiled-cnt").textContent = st.me.exiled_count;
@@ -1033,8 +1328,14 @@
     turnBadge.textContent = st.is_my_turn ? `Ход ${st.turn} · Ваш` : `Ход ${st.turn} · Враг`;
     turnBadge.classList.toggle("wait", !st.is_my_turn);
 
+    let newCardCounter = 0;
+    const nextHandUids = new Set();
     $("my-hand").innerHTML = (st.me.hand || [])
       .map((card) => {
+        nextHandUids.add(card.uid);
+        const isNewCard = !store.prevHandUids.has(card.uid);
+        const delay = isNewCard ? newCardCounter++ * 45 : 0;
+
         let cls = "";
         if (st.is_my_turn) {
           if (pendingDiscard > 0) cls = "discard-target";
@@ -1051,9 +1352,12 @@
           extraClass: cls,
           selected: pendingDiscard === 0 && store.selectedHandUid === card.uid,
           comboLit: wouldCombo,
+          animateEnter: isNewCard,
+          enterDelay: delay,
         });
       })
       .join("");
+    store.prevHandUids = nextHandUids;
 
     // Финал партии
     if (st.status === "finished") {
@@ -1094,6 +1398,7 @@
     const clear = () => { if (timer) { clearTimeout(timer); timer = null; } };
 
     container.addEventListener("pointerdown", (e) => {
+      if (store.replaying) return;
       const el = e.target.closest(selector);
       if (!el) return;
       const uid = el.getAttribute(attrName);
@@ -1131,6 +1436,11 @@
   attachLongPress($("my-inplay"), "[data-my-inplay]", "data-my-inplay", "in_play");
 
   /* События */
+  $("btn-skip-replay").onclick = () => {
+    haptic("light");
+    store.skipReplayFlag = true;
+  };
+
   $("btn-create-solo").onclick = () => createRoom("solo");
   $("btn-create-pvp").onclick = () => createRoom("pvp");
   $("btn-join-room").onclick = () => joinRoom($("input-room-code").value);
@@ -1203,7 +1513,7 @@
   };
 
   $("market-cards").onclick = (e) => {
-    if (Date.now() < store.longPressBlockUntil) return;
+    if (Date.now() < store.longPressBlockUntil || store.replaying) return;
     const cardEl = e.target.closest("[data-uid]");
     if (!cardEl || !store.game) return;
     const uid = cardEl.getAttribute("data-uid");
@@ -1225,7 +1535,7 @@
   };
 
   $("my-hand").onclick = (e) => {
-    if (Date.now() < store.longPressBlockUntil) return;
+    if (Date.now() < store.longPressBlockUntil || store.replaying) return;
     const cardEl = e.target.closest("[data-uid]");
     if (!cardEl || !store.game) return;
     const uid = cardEl.getAttribute("data-uid");
@@ -1260,7 +1570,7 @@
   };
 
   $("opp-locations").onclick = (e) => {
-    if (Date.now() < store.longPressBlockUntil) return;
+    if (Date.now() < store.longPressBlockUntil || store.replaying) return;
     const locEl = e.target.closest("[data-opp-loc]");
     if (!locEl || !store.game) return;
     const uid = locEl.getAttribute("data-opp-loc");
@@ -1283,7 +1593,7 @@
   };
 
   $("my-locations").onclick = (e) => {
-    if (Date.now() < store.longPressBlockUntil) return;
+    if (Date.now() < store.longPressBlockUntil || store.replaying) return;
     const locEl = e.target.closest("[data-my-loc]");
     if (!locEl) return;
     const loc = findCardAnywhere(locEl.getAttribute("data-my-loc"));
@@ -1291,7 +1601,7 @@
   };
 
   $("my-inplay").onclick = (e) => {
-    if (Date.now() < store.longPressBlockUntil) return;
+    if (Date.now() < store.longPressBlockUntil || store.replaying) return;
     const el = e.target.closest("[data-my-inplay]");
     if (!el) return;
     const card = findCardAnywhere(el.getAttribute("data-my-inplay"));
@@ -1299,6 +1609,7 @@
   };
 
   $("opp-inplay").onclick = (e) => {
+    if (store.replaying) return;
     const el = e.target.closest("[data-view-uid]");
     if (!el) return;
     const card = findCardAnywhere(el.getAttribute("data-view-uid"));
@@ -1372,7 +1683,7 @@
   $("btn-surrender").onclick = async () => {
     if (!store.roomCode) return;
     if (!confirm("Точно сдаться в этой партии?")) return;
-    try { const data = await api(`/api/rooms/${store.roomCode}/surrender`, { method: "POST" }); applyNewState(data.state); }
+    try { const data = await api(`/api/rooms/${store.roomCode}/surrender`, { method: "POST" }); await applyNewState(data.state, null, false); }
     catch (err) { showToast(err.message, true); }
   };
 
