@@ -8,12 +8,23 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Philosopher:wght@700&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=8" />
+  <link rel="stylesheet" href="/static/style.css?v=9" />
 </head>
 <body>
   <!-- Фиксированный фон поля боя -->
   <div id="board-bg" class="board-bg"></div>
   <div id="fx-layer" class="fx-layer"></div>
+  <!-- Сцена анимаций розыгрыша и пошагового хода соперника -->
+  <div id="action-stage" class="action-stage hidden">
+    <div id="replay-bar" class="replay-bar hidden">
+      <div class="replay-status">
+        <span class="replay-dot"></span>
+        <span id="replay-actor">Ход соперника</span>
+      </div>
+      <button id="btn-skip-replay" class="btn-skip-replay">Пропустить ⏩</button>
+    </div>
+    <div id="stage-slot" class="stage-slot"></div>
+  </div>
   <div id="toast" class="toast hidden"></div>
 
   <div id="app">
@@ -364,7 +375,7 @@
     </div>
   </div>
 
-  <script src="/static/card_art.js?v=8"></script>
-  <script src="/static/app.js?v=8"></script>
+  <script src="/static/card_art.js?v=9"></script>
+  <script src="/static/app.js?v=9"></script>
 </body>
 </html>
