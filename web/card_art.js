@@ -13,173 +13,35 @@
   }
 
   /* =========================
-     Тематические живые VFX-слои поверх Full-Art картинок (2:3, viewBox 200x300)
+     Оптические световые слои поверх растровых артов (НОЛЬ векторных кружочков и фейковых линий)
      ========================= */
-  function buildVfxOverlay(cardId, faction, u) {
-    // Индивидуальные эффекты под конкретные карты
+  function buildOpticalLayer(cardId, faction) {
     if (cardId === "cult_ritualist") {
-      return `
-        <svg class="art-vfx" viewBox="0 0 200 300" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <radialGradient id="${u}_fire" cx="58%" cy="40%" r="36%">
-              <stop offset="0%" stop-color="#ff9a52" stop-opacity="0.58"/>
-              <stop offset="45%" stop-color="#ff2e2e" stop-opacity="0.28"/>
-              <stop offset="100%" stop-color="#ff2e2e" stop-opacity="0"/>
-            </radialGradient>
-            <radialGradient id="${u}_eyes" cx="50%" cy="22%" r="16%">
-              <stop offset="0%" stop-color="#ff3d3d" stop-opacity="0.55"/>
-              <stop offset="100%" stop-color="#ff3d3d" stop-opacity="0"/>
-            </radialGradient>
-          </defs>
-          <!-- Мерцающий отсвет огня из чаши -->
-          <ellipse cx="122" cy="118" rx="68" ry="62" fill="url(#${u}_fire)" class="svg-flame" style="transform-origin:122px 136px"/>
-          <!-- Пульсация красных глаз в капюшоне -->
-          <ellipse cx="101" cy="68" rx="28" ry="16" fill="url(#${u}_eyes)" class="svg-pulse"/>
-          <!-- Две волны восходящих раскалённых искр -->
-          <g class="svg-embers-fast">
-            <circle cx="116" cy="126" r="1.9" fill="#ffe7a8"/>
-            <circle cx="132" cy="112" r="1.6" fill="#ff7442"/>
-            <circle cx="108" cy="96" r="1.4" fill="#ffd280"/>
-            <circle cx="142" cy="90" r="1.8" fill="#ff5442"/>
-            <circle cx="124" cy="76" r="1.3" fill="#fff0c4"/>
-            <circle cx="96" cy="118" r="1.5" fill="#ff6642"/>
-          </g>
-          <g class="svg-embers-slow">
-            <circle cx="126" cy="134" r="2.1" fill="#ffb86c"/>
-            <circle cx="138" cy="102" r="1.5" fill="#ffe09e"/>
-            <circle cx="112" cy="84" r="1.7" fill="#ff4747"/>
-            <circle cx="150" cy="70" r="1.3" fill="#ffd280"/>
-            <circle cx="84" cy="144" r="1.4" fill="#ff704d"/>
-          </g>
-        </svg>
-      `;
+      // Мягкое живое мерцание огня от чаши без каких-либо точек и кружков
+      return `<div class="opt-fx opt-firelight"></div>`;
     }
-
     if (cardId === "cult_preacher") {
-      return `
-        <svg class="art-vfx" viewBox="0 0 200 300" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <radialGradient id="${u}_ec" cx="62%" cy="22%" r="36%">
-              <stop offset="0%" stop-color="#ff6b4a" stop-opacity="0.5"/>
-              <stop offset="60%" stop-color="#d91e2a" stop-opacity="0.22"/>
-              <stop offset="100%" stop-color="#d91e2a" stop-opacity="0"/>
-            </radialGradient>
-          </defs>
-          <!-- Пульсация багрового затмения -->
-          <circle cx="124" cy="66" r="64" fill="url(#${u}_ec)" class="svg-pulse"/>
-          <!-- Расходящиеся ударные волны колокола рока -->
-          <g style="transform-origin: 127px 64px">
-            <circle cx="127" cy="64" r="20" fill="none" stroke="#ff7e66" stroke-width="1.8" class="svg-ripple"/>
-            <circle cx="127" cy="64" r="20" fill="none" stroke="#ffd280" stroke-width="1.3" class="svg-ripple svg-ripple-delay"/>
-          </g>
-          <!-- Косой штормовой дождь -->
-          <g class="svg-rain" stroke="#ffd6cc" stroke-opacity="0.32" stroke-width="1">
-            <line x1="28" y1="10" x2="14" y2="54"/>
-            <line x1="76" y1="24" x2="62" y2="68"/>
-            <line x1="158" y1="12" x2="144" y2="56"/>
-            <line x1="186" y1="74" x2="172" y2="118"/>
-            <line x1="48" y1="110" x2="34" y2="154"/>
-            <line x1="116" y1="128" x2="102" y2="172"/>
-          </g>
-          <!-- Пепел и искры -->
-          <g class="svg-embers-slow">
-            <circle cx="92" cy="96" r="1.6" fill="#ff8f6b"/>
-            <circle cx="152" cy="84" r="1.8" fill="#ffd280"/>
-            <circle cx="64" cy="126" r="1.4" fill="#ff5442"/>
-            <circle cx="136" cy="124" r="1.5" fill="#ff8f6b"/>
-          </g>
-        </svg>
-      `;
+      // Пульсирующая корона кровавого затмения в верхней части неба
+      return `<div class="opt-fx opt-eclipse"></div>`;
     }
-
     if (cardId === "eld_cthulhu") {
+      // Реалистичные световые вспышки поверх нарисованных молний + морская дымка
       return `
-        <svg class="art-vfx" viewBox="0 0 200 300" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <radialGradient id="${u}_glow" cx="50%" cy="32%" r="44%">
-              <stop offset="0%" stop-color="#4be3a2" stop-opacity="0.45"/>
-              <stop offset="55%" stop-color="#7c4dff" stop-opacity="0.22"/>
-              <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
-            </radialGradient>
-            <linearGradient id="${u}_mist" x1="0%" y1="50%" x2="100%" y2="50%">
-              <stop offset="0%" stop-color="#4be3a2" stop-opacity="0"/>
-              <stop offset="50%" stop-color="#7bf5c7" stop-opacity="0.22"/>
-              <stop offset="100%" stop-color="#4be3a2" stop-opacity="0"/>
-            </linearGradient>
-          </defs>
-          <!-- Вспышки грозовых молний в небе -->
-          <path d="M58 2L46 44L62 46L40 98L72 42L56 40L72 2Z" fill="#b8ffea" class="svg-lightning"/>
-          <path d="M144 6L134 42L148 44L130 84L154 40L142 38L154 6Z" fill="#d9b8ff" class="svg-lightning svg-lightning-delay"/>
-          <!-- Биолюминесцентная аура -->
-          <ellipse cx="100" cy="94" rx="84" ry="74" fill="url(#${u}_glow)" class="svg-pulse"/>
-          <!-- Плывущая штормовая дымка над волнами -->
-          <ellipse cx="100" cy="176" rx="125" ry="26" fill="url(#${u}_mist)" class="svg-mist"/>
-          <!-- Штормовой ливень -->
-          <g class="svg-rain" stroke="#9ef7dd" stroke-opacity="0.28" stroke-width="1">
-            <line x1="26" y1="18" x2="14" y2="58"/>
-            <line x1="88" y1="8" x2="76" y2="48"/>
-            <line x1="168" y1="22" x2="156" y2="62"/>
-            <line x1="126" y1="86" x2="114" y2="126"/>
-            <line x1="44" y1="112" x2="32" y2="152"/>
-          </g>
-        </svg>
+        <div class="opt-fx opt-storm-left"></div>
+        <div class="opt-fx opt-storm-right"></div>
+        <div class="opt-fx opt-cthulhu-glow"></div>
       `;
     }
 
-    // Универсальные фракционные VFX для всех будущих загруженных артов
-    if (faction === "cult") {
-      return `
-        <svg class="art-vfx" viewBox="0 0 200 300" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
-          <g class="svg-embers-fast">
-            <circle cx="52" cy="150" r="1.7" fill="#ff7442"/>
-            <circle cx="114" cy="130" r="2" fill="#ffd280"/>
-            <circle cx="154" cy="144" r="1.5" fill="#ff4d4d"/>
-            <circle cx="84" cy="96" r="1.4" fill="#ffe7a8"/>
-          </g>
-        </svg>
-      `;
-    }
-
-    if (faction === "investigator") {
-      return `
-        <svg class="art-vfx" viewBox="0 0 200 300" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
-          <g class="svg-rain" stroke="#a6d4ff" stroke-opacity="0.3" stroke-width="1">
-            <line x1="34" y1="16" x2="22" y2="56"/>
-            <line x1="96" y1="10" x2="84" y2="50"/>
-            <line x1="164" y1="24" x2="152" y2="64"/>
-            <line x1="64" y1="104" x2="52" y2="144"/>
-            <line x1="142" y1="92" x2="130" y2="132"/>
-          </g>
-        </svg>
-      `;
-    }
-
-    if (faction === "elder") {
-      return `
-        <svg class="art-vfx" viewBox="0 0 200 300" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
-          <g class="svg-embers-slow">
-            <circle cx="64" cy="140" r="1.8" fill="#4be3a2"/>
-            <circle cx="132" cy="122" r="2.1" fill="#c792ff"/>
-            <circle cx="96" cy="92" r="1.5" fill="#7bf5c7"/>
-            <circle cx="152" cy="148" r="1.6" fill="#a86ef7"/>
-          </g>
-        </svg>
-      `;
-    }
-
-    return `
-      <svg class="art-vfx" viewBox="0 0 200 300" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
-        <g class="svg-embers-slow">
-          <circle cx="72" cy="134" r="1.4" fill="#f0cc84"/>
-          <circle cx="136" cy="116" r="1.6" fill="#ffe7a8"/>
-          <circle cx="104" cy="92" r="1.2" fill="#f0cc84"/>
-        </g>
-      </svg>
-    `;
+    // Деликатное атмосферное свечение по цвету фракции для всех будущих артов
+    if (faction === "cult") return `<div class="opt-fx opt-aura-cult"></div>`;
+    if (faction === "investigator") return `<div class="opt-fx opt-aura-inv"></div>`;
+    if (faction === "elder") return `<div class="opt-fx opt-aura-elder"></div>`;
+    return `<div class="opt-fx opt-aura-neutral"></div>`;
   }
 
   /* =========================
-     Векторный фоллбэк (2:3, viewBox 200x300) для карт, пока не загружен растровый арт
+     Векторный фоллбэк (2:3) для карт, пока не загружен растровый арт
      ========================= */
   const PALETTES = {
     cult: { mid: "#4a0f18", bot: "#090305", glow: "#ff3b3b", rim: "#ff998a", gold: "#f0be6e" },
@@ -213,10 +75,7 @@
       starter_whisper: `
         <path d="M16 108C48 64 76 52 100 52C124 52 152 64 184 108C152 152 124 164 100 164C76 164 48 152 16 108Z" fill="#0f0a17" stroke="${p.rim}" stroke-opacity="0.7" stroke-width="2"/>
         <circle cx="100" cy="108" r="34" fill="#c4475a" fill-opacity="0.55" class="svg-pulse"/>
-        <g class="svg-eye-look">
-          <path d="M100 76C107 92 107 124 100 140C93 124 93 92 100 76Z" fill="#050208" stroke="#ffe5a3" stroke-width="1.2"/>
-          <circle cx="91" cy="96" r="3.5" fill="#fff" fill-opacity="0.7"/>
-        </g>
+        <path d="M100 76C107 92 107 124 100 140C93 124 93 92 100 76Z" fill="#050208" stroke="#ffe5a3" stroke-width="1.2"/>
       `,
       inv_detective: `
         <polygon points="164,46 106,220 200,220" fill="#ffe7a8" fill-opacity="0.16" class="svg-pulse"/>
@@ -237,27 +96,6 @@
           <path d="M44 90C64 86 84 92 100 106V160C84 148 64 142 48 146Z" fill="#e8dcc0"/>
           <path d="M156 90C136 86 116 92 100 106V160C116 148 136 142 152 146Z" fill="#dfd0b0"/>
         </g>
-      `,
-      cult_ritualist: `
-        <circle cx="100" cy="96" r="54" fill="none" stroke="#ff5e5e" stroke-opacity="0.35" stroke-width="1.2" stroke-dasharray="6 5" class="svg-spin-slow" style="transform-origin:100px 96px"/>
-        <path d="M40 220L58 132L100 112L142 132L160 220Z" fill="#23070b" stroke="#a82835" stroke-width="1.4"/>
-        <path d="M100 32C80 42 70 62 68 88C78 98 122 98 132 88C130 62 120 42 100 32Z" fill="#2b080e" stroke="${p.rim}" stroke-width="1.4"/>
-        <circle cx="91" cy="74" r="3" fill="#ff4747" class="svg-pulse"/><circle cx="109" cy="74" r="3" fill="#ff4747" class="svg-pulse"/>
-        <path d="M82 144H118L111 160H89Z" fill="#160a0c" stroke="${p.gold}" stroke-width="1.5"/>
-        <path d="M100 106C88 122 86 134 92 144H108C114 134 112 122 100 106Z" fill="#ff4d4d" class="svg-flame" style="transform-origin:100px 144px"/>
-      `,
-      cult_preacher: `
-        <circle cx="132" cy="74" r="36" fill="#080203" stroke="#ff5c5c" stroke-width="2" class="svg-pulse"/>
-        <circle cx="132" cy="74" r="20" fill="none" stroke="#ff7a6b" stroke-width="1.4" class="svg-ripple" style="transform-origin:132px 74px"/>
-        <path d="M70 166L80 110L104 102L114 166Z" fill="#170508" stroke="#d94e58" stroke-width="1.3"/>
-        <path d="M122 184L138 56" stroke="${p.gold}" stroke-width="2.4"/>
-        <path d="M138 54L126 68L136 80L148 68Z" fill="#2b0c11" stroke="${p.gold}" stroke-width="1.4"/>
-      `,
-      eld_cthulhu: `
-        <path d="M100 102L22 48C10 74 10 106 24 134C44 122 64 120 82 128Z" fill="#101c26" stroke="#4be3a2" stroke-opacity="0.45"/>
-        <path d="M100 102L178 48C190 74 190 106 176 134C156 122 136 120 118 128Z" fill="#101c26" stroke="#4be3a2" stroke-opacity="0.45"/>
-        <path d="M100 44C78 44 66 60 66 84C66 102 76 114 88 120H112C124 114 134 102 134 84C134 60 122 44 100 44Z" fill="#122b36" stroke="#5bf0b3" stroke-width="1.6"/>
-        <g class="svg-pulse"><ellipse cx="86" cy="84" rx="6" ry="2.6" fill="#ff5454"/><ellipse cx="114" cy="84" rx="6" ry="2.6" fill="#ff5454"/></g>
       `,
     };
 
@@ -283,11 +121,6 @@
         <rect width="200" height="300" fill="url(#${u}_bg)"/>
         <circle cx="100" cy="96" r="74" fill="${p.glow}" fill-opacity="0.14" class="svg-pulse"/>
         ${emblem}
-        <g class="svg-embers-slow">
-          <circle cx="62" cy="146" r="1.6" fill="${p.gold}"/>
-          <circle cx="138" cy="128" r="1.5" fill="${p.rim}"/>
-          <circle cx="102" cy="88" r="1.3" fill="${p.gold}"/>
-        </g>
       </svg>
     `;
   }
@@ -301,7 +134,7 @@
       return `
         <div class="full-art-stage">
           <img class="full-art-img art-breathe" src="${imgUrl}" alt="" loading="lazy" decoding="async" />
-          ${buildVfxOverlay(key, faction, u)}
+          ${buildOpticalLayer(key, faction)}
         </div>
       `;
     }
@@ -313,7 +146,6 @@
     `;
   }
 
-  // Первыми в галерее идут 3 карты с новыми вертикальными Full-Art иллюстрациями
   const SHOWCASE_CARDS = [
     {
       uid: "sc_1",
