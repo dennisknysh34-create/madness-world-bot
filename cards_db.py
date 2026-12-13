@@ -39,7 +39,7 @@ def _eff(
 
 
 ALL_CARDS: list[dict[str, Any]] = [
-    # --- Стартовые карты (не попадают в колоду рынка) ---
+    # --- Стартовые карты ---
     {
         "id": "starter_follower",
         "name": "Последователь",
@@ -72,7 +72,7 @@ ALL_CARDS: list[dict[str, Any]] = [
         "combo_req": "faction",
         "sacrifice": _eff(),
     },
-    # --- Постоянный слот на рынке (бесконечный) и 2 копии в стартовой колоде ---
+    # --- Постоянный слот на рынке и 2 копии в стартовой колоде ---
     {
         "id": STAPLE_CARD_ID,
         "name": "Послушник",
@@ -92,7 +92,7 @@ ALL_CARDS: list[dict[str, Any]] = [
         "combo_req": "faction",
         "sacrifice": _eff(madness=2),
     },
-    # --- Фракция: Культисты (агрессия, жертвы, сброс врага, разрушение) ---
+    # --- Фракция: Культисты (агрессия, темп, жертвы, сброс врага) ---
     {
         "id": "cult_zealot",
         "name": "Фанатик культа",
@@ -103,7 +103,7 @@ ALL_CARDS: list[dict[str, Any]] = [
         "defense": 0,
         "guardian": False,
         "icon": "🗡",
-        "effect": _eff(madness=2),
+        "effect": _eff(madness=3),
         "choices": [],
         "combo": _eff(madness=2),
         "combo_req": "faction",
@@ -119,11 +119,11 @@ ALL_CARDS: list[dict[str, Any]] = [
         "defense": 0,
         "guardian": False,
         "icon": "🩸",
-        "effect": _eff(influence=1, madness=2),
+        "effect": _eff(influence=1, madness=3),
         "choices": [],
         "combo": _eff(opp_discard=1),
         "combo_req": "faction",
-        "sacrifice": _eff(madness=2),
+        "sacrifice": _eff(madness=3),
     },
     {
         "id": "cult_ritualist",
@@ -154,7 +154,7 @@ ALL_CARDS: list[dict[str, Any]] = [
         "effect": _eff(),
         "choices": [
             _eff(influence=3),
-            _eff(madness=4),
+            _eff(madness=5),
         ],
         "combo": _eff(draw=1),
         "combo_req": "faction",
@@ -172,7 +172,7 @@ ALL_CARDS: list[dict[str, Any]] = [
         "icon": "⛩",
         "effect": _eff(madness=2),
         "choices": [],
-        "combo": _eff(madness=2),
+        "combo": _eff(madness=2, draw=1),
         "combo_req": "exiled",
         "sacrifice": _eff(influence=3),
     },
@@ -202,9 +202,9 @@ ALL_CARDS: list[dict[str, Any]] = [
         "defense": 0,
         "guardian": False,
         "icon": "🎭",
-        "effect": _eff(madness=5, opp_discard=1),
+        "effect": _eff(madness=6, opp_discard=1),
         "choices": [],
-        "combo": _eff(madness=3),
+        "combo": _eff(madness=3, draw=1),
         "combo_req": "faction",
         "sacrifice": _eff(draw=1),
     },
@@ -218,13 +218,13 @@ ALL_CARDS: list[dict[str, Any]] = [
         "defense": 0,
         "guardian": False,
         "icon": "👾",
-        "effect": _eff(madness=6, destroy_loc=1),
+        "effect": _eff(madness=7, destroy_loc=1),
         "choices": [],
         "combo": _eff(madness=3, draw=1),
         "combo_req": "faction",
         "sacrifice": _eff(),
     },
-    # --- Фракция: Сыщики (фильтрация руки, добор, очистка, возврат, Стражи) ---
+    # --- Фракция: Сыщики (фильтрация руки, добор, очистка, контроль) ---
     {
         "id": "inv_informant",
         "name": "Информатор",
@@ -269,7 +269,7 @@ ALL_CARDS: list[dict[str, Any]] = [
         "icon": "🔎",
         "effect": _eff(),
         "choices": [
-            _eff(influence=2, draw=1),
+            _eff(influence=2, loot=1),
             _eff(madness=3, loot=1),
         ],
         "combo": _eff(madness=2),
@@ -300,7 +300,7 @@ ALL_CARDS: list[dict[str, Any]] = [
         "cost": 3,
         "copies": 2,
         "defense": 4,
-        "guardian": True,
+        "guardian": False,
         "icon": "🏛",
         "effect": _eff(influence=1, loot=1),
         "choices": [],
@@ -315,10 +315,10 @@ ALL_CARDS: list[dict[str, Any]] = [
         "type": "location",
         "cost": 5,
         "copies": 2,
-        "defense": 6,
+        "defense": 5,
         "guardian": True,
         "icon": "🏥",
-        "effect": _eff(influence=2, heal=2),
+        "effect": _eff(influence=1, heal=2),
         "choices": [],
         "combo": _eff(draw=1),
         "combo_req": "discarded",
@@ -334,7 +334,7 @@ ALL_CARDS: list[dict[str, Any]] = [
         "defense": 0,
         "guardian": False,
         "icon": "🎓",
-        "effect": _eff(influence=3, draw=2),
+        "effect": _eff(influence=2, draw=1, loot=1),
         "choices": [],
         "combo": _eff(trash=1, return_exiled=1),
         "combo_req": "faction",
@@ -350,13 +350,13 @@ ALL_CARDS: list[dict[str, Any]] = [
         "defense": 0,
         "guardian": False,
         "icon": "📖",
-        "effect": _eff(madness=4, draw=2, trash=1),
+        "effect": _eff(madness=4, draw=1, loot=1, trash=1),
         "choices": [],
         "combo": _eff(madness=3),
         "combo_req": "faction",
         "sacrifice": _eff(madness=5),
     },
-    # --- Фракция: Древние (лечение, экономика, контроль рынка, возврат изгнанного) ---
+    # --- Фракция: Древние (лечение, экономика, гибкость, возврат изгнанного) ---
     {
         "id": "eld_totem",
         "name": "Тотем глубин",
@@ -367,7 +367,7 @@ ALL_CARDS: list[dict[str, Any]] = [
         "defense": 0,
         "guardian": False,
         "icon": "🗿",
-        "effect": _eff(influence=1, heal=2),
+        "effect": _eff(influence=2, heal=2),
         "choices": [],
         "combo": _eff(madness=2),
         "combo_req": "exiled",
@@ -386,7 +386,7 @@ ALL_CARDS: list[dict[str, Any]] = [
         "effect": _eff(),
         "choices": [
             _eff(influence=3),
-            _eff(madness=3),
+            _eff(madness=4),
         ],
         "combo": _eff(trash=1),
         "combo_req": "faction",
@@ -404,8 +404,8 @@ ALL_CARDS: list[dict[str, Any]] = [
         "icon": "✨",
         "effect": _eff(),
         "choices": [
-            _eff(influence=2, heal=3),
-            _eff(madness=4),
+            _eff(influence=3, heal=2),
+            _eff(madness=5),
         ],
         "combo": _eff(madness=2),
         "combo_req": "faction",
@@ -421,9 +421,9 @@ ALL_CARDS: list[dict[str, Any]] = [
         "defense": 0,
         "guardian": False,
         "icon": "👑",
-        "effect": _eff(influence=2, opp_discard=1),
+        "effect": _eff(influence=2, madness=3, opp_discard=1),
         "choices": [],
-        "combo": _eff(madness=5),
+        "combo": _eff(madness=4),
         "combo_req": "location",
         "sacrifice": _eff(draw=1),
     },
@@ -469,7 +469,7 @@ ALL_CARDS: list[dict[str, Any]] = [
         "defense": 0,
         "guardian": False,
         "icon": "🌘",
-        "effect": _eff(madness=4, trash=1, heal=3),
+        "effect": _eff(madness=5, trash=1, heal=3),
         "choices": [],
         "combo": _eff(trash=1, return_exiled=1),
         "combo_req": "faction",
