@@ -24,6 +24,7 @@
     loot: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none"><path d="M4 9H17L13.5 5.5M20 15H7L10.5 18.5" stroke="#9cd1ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
     cards: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none"><rect x="3" y="6" width="11" height="15" rx="2" stroke="currentColor" stroke-width="1.7"/><rect x="10" y="3" width="11" height="15" rx="2" fill="#18222c" stroke="currentColor" stroke-width="1.7"/></svg>`,
     board: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none"><rect x="3" y="3" width="18" height="18" rx="3" stroke="currentColor" stroke-width="1.7"/><path d="M3 10H21M10 10V21" stroke="currentColor" stroke-width="1.5"/></svg>`,
+    gear: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none"><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 15A1.65 1.65 0 0 0 19.73 16.82L19.79 16.88A2 2 0 1 1 16.96 19.71L16.9 19.65A1.65 1.65 0 0 0 15.08 19.32A1.65 1.65 0 0 0 14.08 20.83V21A2 2 0 1 1 10.08 21V20.91A1.65 1.65 0 0 0 9 19.4A1.65 1.65 0 0 0 7.18 19.73L7.12 19.79A2 2 0 1 1 4.29 16.96L4.35 16.9A1.65 1.65 0 0 0 4.68 15.08A1.65 1.65 0 0 0 3.17 14.08H3A2 2 0 1 1 3 10.08H3.09A1.65 1.65 0 0 0 4.6 9A1.65 1.65 0 0 0 4.27 7.18L4.21 7.12A2 2 0 1 1 7.04 4.29L7.1 4.35A1.65 1.65 0 0 0 8.92 4.68H9A1.65 1.65 0 0 0 10 3.17V3A2 2 0 1 1 14 3V3.09A1.65 1.65 0 0 0 15 4.6A1.65 1.65 0 0 0 16.82 4.27L16.88 4.21A2 2 0 1 1 19.71 7.04L19.65 7.1A1.65 1.65 0 0 0 19.32 8.92V9A1.65 1.65 0 0 0 20.83 10H21A2 2 0 1 1 21 14H20.91A1.65 1.65 0 0 0 19.4 15Z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
     log: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none"><path d="M5 6H19M5 12H19M5 18H13" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>`,
     trash: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none"><path d="M12 3C9.5 7 7 9.5 7 13.5C7 16.8 9.2 19.5 12 21C14.8 19.5 17 16.8 17 13.5C17 9.5 14.5 7 12 3Z" stroke="#d6ae63" stroke-width="1.7" fill="rgba(214,174,99,0.22)"/><path d="M9 15L15 9M15 15L9 9" stroke="#f6e3be" stroke-width="1.4"/></svg>`,
     discard: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none"><rect x="5" y="3" width="14" height="18" rx="2" stroke="#e07070" stroke-width="1.6"/><path d="M9 9L15 15M15 9L9 15" stroke="#ff9a9a" stroke-width="1.8"/></svg>`,
@@ -105,6 +106,8 @@
     $("btn-back-lobby").innerHTML = ICONS.back;
     $("btn-game-board").innerHTML = ICONS.board;
     $("btn-open-log").innerHTML = ICONS.log;
+    $("btn-lobby-settings").innerHTML = ICONS.gear;
+    $("btn-game-settings").innerHTML = ICONS.gear;
     $("btn-surrender").innerHTML = ICONS.flag;
 
     document.querySelectorAll("[data-icon]").forEach((el) => {
@@ -296,8 +299,16 @@
     return out;
   }
 
+  function playSfx(kind) {
+    if (window.GameAudio && typeof window.GameAudio.playSfx === "function") {
+      window.GameAudio.playSfx(kind);
+    }
+  }
+
   function showMyActionEcho(ev) {
     if (store.replaying) return;
+    const myMult = window.GameSettings ? window.GameSettings.getMySpeedMult() : 1.0;
+    if (myMult <= 0) return;
     const stage = $("action-stage");
     const slot = $("stage-slot");
     const replayBar = $("replay-bar");
@@ -343,7 +354,8 @@
       return;
     }
 
-    const duration = ev.type === "combo" || ev.type === "attack_player" ? 760 : 540;
+    const baseDur = ev.type === "combo" || ev.type === "attack_player" ? 760 : 540;
+    const duration = Math.round(baseDur * myMult);
     store.myEchoTimer = setTimeout(() => {
       if (!store.replaying) {
         const inner = slot.firstElementChild;
@@ -359,6 +371,8 @@
   }
 
   async function playOpponentReplay(oppEvents, finalState, prevMeSanity, prevOppSanity) {
+    const oppMult = window.GameSettings ? window.GameSettings.getOppSpeedMult() : 1.0;
+    if (oppMult <= 0) return;
     const collapsed = collapseStarterEvents(oppEvents);
     if (collapsed.length === 0) return;
 
@@ -393,6 +407,7 @@
 
       if (ev.type === "attack_player") {
         haptic("heavy");
+        playSfx("hit");
         slot.innerHTML = `
           <div class="stage-strike-banner">
             <div class="strike-dmg-big">-${ev.dmg || 0}</div>
@@ -400,9 +415,10 @@
           </div>
         `;
       } else if (ev.card_id) {
-        if (ev.type === "combo") haptic("medium");
-        else if (ev.type === "destroy_loc" || ev.type === "attack_loc") haptic("heavy");
-        else haptic("light");
+        if (ev.type === "combo") { haptic("medium"); playSfx("combo"); }
+        else if (ev.type === "destroy_loc" || ev.type === "attack_loc") { haptic("heavy"); playSfx("hit"); }
+        else if (ev.type === "buy") { haptic("light"); playSfx("buy"); }
+        else { haptic("light"); playSfx("play"); }
 
         slot.innerHTML = `
           <div class="stage-card-wrap">
@@ -435,13 +451,13 @@
         }
       }
 
-      const holdMs =
+      const baseHold =
         ev.type === "attack_player" || ev.type === "destroy_loc"
           ? 880
           : ev.type === "combo" || ev.type === "sacrifice"
           ? 780
           : 680;
-      await waitMs(holdMs);
+      await waitMs(Math.round(baseHold * oppMult));
 
       if (!store.skipReplayFlag) {
         const inner = slot.firstElementChild;
@@ -550,7 +566,9 @@
     const myEvents = newEvents.filter((e) => Number(e.actor_id) === Number(myId));
 
     // Если есть события соперника (ход бота или PvP-соперника) — сначала пошагово проигрываем их!
-    if (!isInitialLoad && oppEvents.length > 0) {
+    const oppMult = window.GameSettings ? window.GameSettings.getOppSpeedMult() : 1.0;
+    const playedOppReplay = !isInitialLoad && oppEvents.length > 0 && oppMult > 0;
+    if (playedOppReplay) {
       await playOpponentReplay(oppEvents, nextState, prevMe, prevOpp);
     }
 
@@ -564,7 +582,7 @@
     renderGame();
 
     // Подсветка и живые дельты для собственных действий игрока
-    if (!isInitialLoad && oppEvents.length === 0) {
+    if (!isInitialLoad && !playedOppReplay) {
       const nextMe = nextState.me ? nextState.me.sanity : null;
       const nextOpp = nextState.opponent ? nextState.opponent.sanity : null;
       if (prevMe !== null && nextMe !== null && prevMe !== nextMe) {
@@ -583,8 +601,13 @@
       if (myEvents.length > 0) {
         const comboEv = [...myEvents].reverse().find((e) => e.type === "combo");
         const featured = comboEv || myEvents[myEvents.length - 1];
-        if (featured && featured.type !== "discard") {
-          showMyActionEcho(featured);
+        if (featured) {
+          if (featured.type === "combo") playSfx("combo");
+          else if (featured.type === "attack_player" || featured.type === "attack_loc" || featured.type === "destroy_loc") playSfx("hit");
+          else if (featured.type === "buy") playSfx("buy");
+          else if (featured.healed > 0) playSfx("heal");
+          else if (featured.type !== "discard") playSfx("play");
+          if (featured.type !== "discard") showMyActionEcho(featured);
         }
       }
     }
@@ -607,6 +630,9 @@
     if (data.boards && typeof data.boards === "object") {
       store.boards = { ...data.boards };
       applyBoard(false);
+    }
+    if (data.ambient_url && window.GameAudio) {
+      window.GameAudio.setCustomAmbientUrl(data.ambient_url);
     }
     if (Array.isArray(data.catalog) && data.catalog.length > 0) {
       store.catalog = data.catalog;
@@ -667,11 +693,14 @@
             }
             return `
               <div class="room-item" data-open-room="${esc(r.code)}">
-                <div>
+                <div class="room-item-main">
                   <div class="room-item-title">${modeLabel} · ${esc(r.code)}</div>
                   <div class="room-item-sub">${esc(r.opponent_name)} · Ход ${r.turn}</div>
                 </div>
-                <span class="room-badge-state ${cls}">${statusText}</span>
+                <div class="room-item-right">
+                  <span class="room-badge-state ${cls}">${statusText}</span>
+                  <button class="btn-del-room" data-delete-room="${esc(r.code)}" title="Удалить" aria-label="Удалить">✕</button>
+                </div>
               </div>
             `;
           })
@@ -1494,9 +1523,117 @@
   };
 
   $("active-rooms-list").onclick = (e) => {
+    const delBtn = e.target.closest("[data-delete-room]");
+    if (delBtn) {
+      e.stopPropagation();
+      dismissRoom(delBtn.getAttribute("data-delete-room"));
+      return;
+    }
     const item = e.target.closest("[data-open-room]");
     if (item) joinRoom(item.getAttribute("data-open-room"));
   };
+
+  /* =========================
+     МОДАЛКА НАСТРОЕК
+     ========================= */
+  function syncSettingsModal() {
+    if (!window.GameSettings) return;
+    const s = window.GameSettings.get();
+    document.querySelectorAll("[data-setting-seg]").forEach((group) => {
+      const key = group.getAttribute("data-setting-seg");
+      group.querySelectorAll(".seg-btn").forEach((btn) => {
+        btn.classList.toggle("active", btn.getAttribute("data-val") === s[key]);
+      });
+    });
+    $("set-card-fx").checked = Boolean(s.cardFx);
+    $("set-music-enabled").checked = Boolean(s.musicEnabled);
+    $("set-sfx-enabled").checked = Boolean(s.sfxEnabled);
+    const pct = Math.round((s.musicVolume || 0) * 100);
+    $("set-music-volume").value = String(pct);
+    $("set-music-vol-val").textContent = `${pct}%`;
+  }
+
+  function openSettingsModal() {
+    syncSettingsModal();
+    $("settings-modal").classList.remove("hidden");
+  }
+
+  $("btn-lobby-settings").onclick = () => { haptic("light"); openSettingsModal(); };
+  $("btn-game-settings").onclick = () => { haptic("light"); openSettingsModal(); };
+  $("btn-close-settings").onclick = () => $("settings-modal").classList.add("hidden");
+
+  document.querySelectorAll("[data-setting-seg]").forEach((group) => {
+    const key = group.getAttribute("data-setting-seg");
+    group.onclick = (e) => {
+      const btn = e.target.closest(".seg-btn");
+      if (!btn || !window.GameSettings) return;
+      haptic("light");
+      window.GameSettings.update({ [key]: btn.getAttribute("data-val") });
+      syncSettingsModal();
+    };
+  });
+
+  $("set-card-fx").onchange = (e) => {
+    if (!window.GameSettings) return;
+    haptic("light");
+    window.GameSettings.update({ cardFx: e.target.checked });
+  };
+
+  $("set-music-enabled").onchange = (e) => {
+    if (!window.GameSettings) return;
+    haptic("light");
+    window.GameSettings.update({ musicEnabled: e.target.checked });
+    if (window.GameAudio) window.GameAudio.unlock();
+  };
+
+  $("set-music-volume").oninput = (e) => {
+    if (!window.GameSettings) return;
+    const pct = Number(e.target.value);
+    $("set-music-vol-val").textContent = `${pct}%`;
+    window.GameSettings.update({ musicVolume: pct / 100 });
+    if (window.GameAudio) window.GameAudio.unlock();
+  };
+
+  $("set-sfx-enabled").onchange = (e) => {
+    if (!window.GameSettings) return;
+    haptic("light");
+    window.GameSettings.update({ sfxEnabled: e.target.checked });
+    if (e.target.checked) playSfx("play");
+  };
+
+  async function dismissRoom(code) {
+    if (store.busy) return;
+    store.busy = true;
+    try {
+      await api(`/api/rooms/${code}/dismiss`, { method: "POST" });
+      haptic("warning");
+      showToast(`Партия ${code} удалена`);
+      await loadLobby();
+    } catch (err) {
+      haptic("error");
+      showToast(err.message, true);
+    } finally {
+      store.busy = false;
+    }
+  }
+
+  $("btn-clear-rooms").onclick = async () => {
+    if (store.busy) return;
+    if (!confirm("Очистить все активные партии из списка?")) return;
+    store.busy = true;
+    try {
+      const data = await api("/api/rooms/clear", { method: "POST" });
+      haptic("warning");
+      showToast(`Удалено партий: ${data.cleared_count || 0}`);
+      await loadLobby();
+    } catch (err) {
+      haptic("error");
+      showToast(err.message, true);
+    } finally {
+      store.busy = false;
+    }
+  };
+
 
   $("btn-back-lobby").onclick = () => loadLobby();
   $("btn-go-lobby").onclick = () => { $("gameover-modal").classList.add("hidden"); loadLobby(); };
@@ -1692,6 +1829,7 @@
   });
 
   async function boot() {
+    if (window.GameSettings) window.GameSettings.applyToDom();
     injectStaticIcons();
     await loadArtManifest();
 
