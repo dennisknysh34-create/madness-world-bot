@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Philosopher:wght@700&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=7" />
+  <link rel="stylesheet" href="/static/style.css?v=8" />
 </head>
 <body>
   <!-- Фиксированный фон поля боя -->
@@ -66,7 +66,7 @@
           </button>
           <button id="btn-boards" class="btn btn-ghost btn-sm-tall">
             <span class="btn-ico" data-icon="board"></span>
-            <span id="btn-boards-label">Поле боя</span>
+            <span>Поле боя</span>
           </button>
         </div>
       </div>
@@ -91,167 +91,187 @@
       </div>
     </section>
 
-    <!-- ЭКРАН 2: ИГРОВОЙ СТОЛ -->
-    <section id="game-view" class="view hidden">
-      <!-- ВЕРХНИЙ HUD: СОПЕРНИК -->
-      <div class="hud-panel opp-panel" id="opp-panel">
-        <div class="hud-top-row">
+    <!-- ЭКРАН 2: ОДНОЭКРАННЫЙ ИГРОВОЙ СТОЛ (100dvh БЕЗ СКРОЛЛА) -->
+    <section id="game-view" class="view game-arena hidden">
+      <!-- 1. ВЕРХНИЙ БАР: СОПЕРНИК -->
+      <header class="arena-top">
+        <div class="hud-strip opp-strip" id="opp-panel">
           <div class="hud-left">
-            <button id="btn-back-lobby" class="icon-btn icon-btn-sm" title="В лобби" aria-label="В лобби"></button>
-            <button id="btn-game-board" class="icon-btn icon-btn-sm" title="Сменить поле боя" aria-label="Сменить поле боя"></button>
+            <button id="btn-back-lobby" class="icon-btn icon-btn-xs" title="В лобби"></button>
+            <button id="btn-game-board" class="icon-btn icon-btn-xs" title="Поле боя"></button>
+            <button id="btn-open-log" class="icon-btn icon-btn-xs" title="Журнал хода"></button>
             <div class="hud-identity">
               <div class="hud-name-line">
                 <span id="opp-name" class="hud-name">Соперник</span>
                 <span id="room-badge" class="code-chip">-----</span>
               </div>
-              <div id="opp-counts" class="hud-sub">Колода 0 · Рука 0 · Сброс 0</div>
+              <div id="opp-counts" class="hud-sub">К:0 · Р:0 · С:0</div>
             </div>
           </div>
 
           <div class="hud-right">
             <button id="btn-attack-player" class="btn-strike hidden"></button>
-            <div class="sanity-meter opp-meter" id="opp-sanity-box">
+            <div class="sanity-pill-compact opp-meter" id="opp-sanity-box">
               <div class="sanity-values">
                 <span class="mini-ico" data-icon="sanity"></span>
                 <strong id="opp-sanity">50</strong>
               </div>
               <div class="sanity-track">
-                <div id="opp-sanity-bar" class="sanity-fill opp-fill" style="width: 83%"></div>
+                <div id="opp-sanity-bar" class="sanity-fill opp-fill" style="width: 100%"></div>
               </div>
             </div>
           </div>
         </div>
 
-        <div id="opp-locations" class="locations-strip"></div>
-        <div id="opp-inplay" class="played-strip"></div>
-      </div>
+        <!-- Локации и сыгранные карты соперника прямо на открытом поле -->
+        <div id="opp-board-lane" class="board-lane opp-lane empty-lane">
+          <div id="opp-locations" class="locs-inline"></div>
+          <div id="opp-inplay" class="played-inline"></div>
+        </div>
+      </header>
 
       <!-- ОЖИДАНИЕ СОПЕРНИКА (PvP) -->
       <div id="waiting-box" class="waiting-banner hidden">
         <div class="waiting-head">
           <span class="pulse-ring"></span>
-          <span>Ожидание соперника</span>
+          <span>Ожидание соперника · <strong id="wait-code">-----</strong></span>
         </div>
-        <div class="waiting-code-line">Код комнаты: <strong id="wait-code">-----</strong></div>
         <div class="waiting-btns">
-          <button id="btn-share-invite" class="btn btn-eldritch btn-sm">Пригласить в чат</button>
-          <button id="btn-copy-link" class="btn btn-ghost btn-sm">Копировать</button>
+          <button id="btn-share-invite" class="btn btn-eldritch btn-sm">Пригласить</button>
+          <button id="btn-copy-link" class="btn btn-ghost btn-sm">Ссылка</button>
           <button id="btn-cancel-wait" class="btn btn-danger-outline btn-sm">Отмена</button>
         </div>
       </div>
 
-      <!-- ЖУРНАЛ ХОДА -->
-      <div id="log-bar" class="log-ticker">
-        <div class="log-head">
-          <span class="log-dot"></span>
-          <div id="log-latest" class="log-latest">Загрузка партии...</div>
-          <span class="log-chevron">▾</span>
-        </div>
-        <div id="log-history" class="log-history hidden"></div>
-      </div>
-
-      <!-- РЫНОК КАРТ -->
-      <div class="table-section market-section">
-        <div class="section-bar">
-          <div class="section-title-group">
-            <span class="section-title">Рынок</span>
+      <!-- 2. ЦЕНТРАЛЬНАЯ АРЕНА: РЫНОК НА ОТКРЫТОМ ПОЛЕ -->
+      <main class="arena-center">
+        <div class="market-head-inline">
+          <div class="market-label-group">
+            <span class="arena-tag">Рынок</span>
             <span id="market-deck-count" class="deck-pill">47</span>
+            <span id="log-latest" class="mini-ticker"></span>
           </div>
-          <button id="btn-buy-staple" class="staple-pill">
+          <button id="btn-buy-staple" class="staple-chip">
             <span class="staple-cost">2</span>
             <span class="staple-name">Послушник</span>
-            <span class="staple-eff">+2 Влияние · +1 Рассудок</span>
           </button>
         </div>
-        <div id="market-cards" class="cards-rail"></div>
-      </div>
+        <div id="market-cards" class="arena-rail market-rail"></div>
 
-      <!-- ПАНЕЛЬ РЕСУРСОВ И УПРАВЛЕНИЯ ХОДОМ -->
-      <div class="command-bar" id="command-bar">
-        <div class="resources-row">
-          <div class="res-orb res-influence" title="Влияние (покупка карт)">
+        <!-- Мои локации и разыгранные карты (с кнопками Жертвы) прямо на открытом поле -->
+        <div id="my-board-zone" class="board-lane my-lane empty-lane">
+          <div id="my-locations" class="locs-inline"></div>
+          <div id="my-inplay" class="played-inline"></div>
+        </div>
+      </main>
+
+      <!-- 3. ПАНЕЛЬ РЕСУРСОВ И УПРАВЛЕНИЯ (КОМПАКТНАЯ) -->
+      <div class="arena-command" id="command-bar">
+        <div class="cmd-resources">
+          <div class="res-chip res-influence" title="Влияние">
             <span class="res-ico" data-icon="influence"></span>
-            <div class="res-text">
-              <strong id="pool-inf">0</strong>
-              <span>Влияние</span>
-            </div>
+            <strong id="pool-inf">0</strong>
           </div>
-
-          <div class="res-orb res-madness" title="Безумие (атака)">
+          <div class="res-chip res-madness" title="Урон">
             <span class="res-ico" data-icon="madness"></span>
-            <div class="res-text">
-              <strong id="pool-mad">0</strong>
-              <span>Урон</span>
-            </div>
+            <strong id="pool-mad">0</strong>
           </div>
-
-          <div id="pool-trash-wrap" class="res-orb res-trash hidden" title="Очистка колоды">
+          <button id="btn-mode-trash" class="res-chip res-trash hidden" title="Режим очистки (рука, рынок ≤6 или сброс)">
             <span class="res-ico" data-icon="trash"></span>
-            <div class="res-text">
-              <strong id="pool-trash">0</strong>
-              <span>Очистка</span>
-            </div>
-          </div>
-
-          <div id="faction-synergies" class="synergy-strip"></div>
+            <strong id="pool-trash">0</strong>
+            <span class="chip-lbl">Изгнать</span>
+          </button>
+          <button id="btn-mode-destroy" class="res-chip res-destroy hidden" title="Разрушить любую локацию соперника">
+            <span class="res-ico" data-icon="destroy"></span>
+            <strong id="pool-destroy">0</strong>
+            <span class="chip-lbl">Снести</span>
+          </button>
+          <button id="btn-mode-return" class="res-chip res-return hidden" title="Вернуть изгнанную карту на верх колоды">
+            <span class="res-ico" data-icon="return"></span>
+            <strong id="pool-return">0</strong>
+            <span class="chip-lbl">Вернуть</span>
+          </button>
+          <div id="faction-synergies" class="synergy-dots"></div>
         </div>
 
-        <div class="controls-row">
-          <button id="btn-trash-mode" class="ctrl-btn ctrl-trash hidden">Изгнать из руки</button>
-          <button id="btn-trash-discard" class="ctrl-btn ctrl-trash hidden">Изгнать из сброса</button>
-          <button id="btn-play-all" class="ctrl-btn ctrl-play-all hidden">Сыграть всё</button>
-          <button id="btn-end-turn" class="btn-end-turn">Ожидание...</button>
+        <div class="cmd-actions">
+          <button id="btn-trash-discard" class="ctrl-mini ctrl-gold hidden">Сброс</button>
+          <button id="btn-play-all" class="ctrl-mini ctrl-green hidden">Всё</button>
+          <button id="btn-end-turn" class="btn-end-compact">Ждём...</button>
         </div>
       </div>
 
-      <!-- МОЙ СТОЛ -->
-      <div id="my-board-zone" class="my-board-panel empty-board">
-        <div id="my-locations" class="locations-strip"></div>
-        <div id="my-inplay" class="played-strip"></div>
-      </div>
+      <!-- 4. НИЖНЯЯ ЗОНА: МОЯ РУКА И СТАТУС -->
+      <footer class="arena-bottom" id="my-panel">
+        <!-- Баннеры активного режима (сброс / очистка / выбранная карта) -->
+        <div id="mode-banner" class="mode-banner hidden">
+          <span id="mode-banner-text"></span>
+          <div id="mode-banner-actions" class="mode-banner-actions"></div>
+        </div>
 
-      <!-- НИЖНИЙ HUD: МОЯ РУКА -->
-      <div class="hud-panel my-panel" id="my-panel">
-        <div class="hud-top-row my-hud-row">
+        <div id="my-hand" class="arena-rail hand-fan"></div>
+
+        <div class="hud-strip my-strip">
           <div class="hud-left">
             <div class="hud-identity">
               <div class="hud-name-line">
                 <span id="my-name" class="hud-name">Вы</span>
-                <span id="turn-indicator" class="turn-pill">Ваш ход</span>
+                <span id="turn-indicator" class="turn-pill">Ход 1</span>
               </div>
               <div class="hud-sub">
-                Колода <strong id="my-deck-cnt">0</strong> ·
-                <button id="btn-open-discard" class="inline-link">Сброс <strong id="my-discard-cnt">0</strong></button> ·
-                Изгнано <strong id="my-exiled-cnt">0</strong>
+                Кол:<strong id="my-deck-cnt">0</strong> ·
+                <button id="btn-open-discard" class="inline-link">Сброс:<strong id="my-discard-cnt">0</strong></button> ·
+                Изг:<strong id="my-exiled-cnt">0</strong>
               </div>
             </div>
           </div>
 
           <div class="hud-right">
-            <div class="sanity-meter my-meter" id="my-sanity-box">
+            <div class="sanity-pill-compact my-meter" id="my-sanity-box">
               <div class="sanity-values">
                 <span class="mini-ico" data-icon="sanity"></span>
                 <strong id="my-sanity">50</strong>
               </div>
               <div class="sanity-track">
-                <div id="my-sanity-bar" class="sanity-fill my-fill" style="width: 83%"></div>
+                <div id="my-sanity-bar" class="sanity-fill my-fill" style="width: 100%"></div>
               </div>
             </div>
-            <button id="btn-surrender" class="icon-btn icon-btn-sm icon-btn-danger" title="Сдаться" aria-label="Сдаться"></button>
+            <button id="btn-surrender" class="icon-btn icon-btn-xs icon-btn-danger" title="Сдаться"></button>
           </div>
         </div>
-
-        <div id="hand-action-bar" class="hand-action-bar hidden">
-          <span id="selected-card-label" class="selected-label"></span>
-          <div class="selected-btns">
-            <button id="btn-selected-info" class="ctrl-btn">Подробнее</button>
-            <button id="btn-selected-action" class="ctrl-btn ctrl-primary">Разыграть</button>
-          </div>
-        </div>
-
-        <div id="my-hand" class="cards-rail hand-rail"></div>
-      </div>
+      </footer>
     </section>
+
+    <!-- МОДАЛКА: ВЫБОР ЭФФЕКТА «ИЛИ» -->
+    <div id="choice-modal" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-sheet choice-sheet" id="choice-modal-body"></div>
+    </div>
+
+    <!-- МОДАЛКА: ВОЗВРАТ ИЗГНАННОЙ КАРТЫ -->
+    <div id="return-modal" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-sheet">
+        <div class="modal-header sticky-header">
+          <h3>Вернуть на верх колоды</h3>
+          <button id="btn-close-return" class="icon-btn icon-btn-sm">✕</button>
+        </div>
+        <p class="gallery-hint">Выберите карту, изгнанную в этом ходу — она ляжет на самый верх вашей колоды.</p>
+        <div id="return-cards-list" class="discard-list"></div>
+      </div>
+    </div>
+
+    <!-- МОДАЛКА: ЖУРНАЛ ХОДА -->
+    <div id="log-modal" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-sheet">
+        <div class="modal-header sticky-header">
+          <h3>Журнал партии</h3>
+          <button id="btn-close-log" class="icon-btn icon-btn-sm">✕</button>
+        </div>
+        <div id="log-modal-list" class="log-modal-list"></div>
+      </div>
+    </div>
 
     <!-- МОДАЛКА: ВЫБОР ПОЛЯ БОЯ -->
     <div id="boards-modal" class="modal hidden">
@@ -261,7 +281,7 @@
           <h3>Выбор поля боя</h3>
           <button id="btn-close-boards" class="icon-btn icon-btn-sm">✕</button>
         </div>
-        <p class="gallery-hint">Меняй атмосферу игрового стола — выбор можно переключить в любой момент прямо во время партии.</p>
+        <p class="gallery-hint">Переключайте стиль игрового стола в любой момент прямо во время партии.</p>
         <div id="boards-grid" class="boards-grid"></div>
       </div>
     </div>
@@ -275,7 +295,7 @@
           <button id="btn-close-gallery" class="icon-btn icon-btn-sm">✕</button>
         </div>
         <div id="gallery-tabs" class="gallery-tabs"></div>
-        <p class="gallery-hint">Нажми на любую карту, чтобы открыть её в полном размере и посмотреть характеристики.</p>
+        <p class="gallery-hint">Нажми на карту, чтобы рассмотреть арт и все механики.</p>
         <div id="gallery-grid" class="gallery-grid"></div>
       </div>
     </div>
@@ -319,33 +339,32 @@
         </div>
         <div class="rules-body">
           <div class="rule-block">
-            <div class="rule-title">Управление картами</div>
-            <p><strong>Удерживайте</strong> любую карту в руке, на рынке или на столе, чтобы мгновенно открыть её крупный арт и подробное описание всех эффектов.</p>
+            <div class="rule-title">Управление</div>
+            <p><strong>Удерживайте</strong> любую карту (рука, рынок, стол), чтобы открыть её крупный арт и полное описание. В руке: 1-й тап выбирает карту, 2-й — разыгрывает.</p>
           </div>
           <div class="rule-block">
             <div class="rule-title">Цель партии</div>
-            <p>Снизьте рассудок соперника с <strong>50 до 0</strong>. Стартовая колода каждого игрока — 10 слабых карт.</p>
+            <p>Снизьте рассудок соперника с <strong>50 до 0</strong>. Если колода Рынка иссякла — побеждает игрок с большим рассудком.</p>
           </div>
           <div class="rule-block">
-            <div class="rule-title">Ресурсы хода</div>
-            <p><strong>Влияние</strong> — покупка сильных карт с Рынка (они попадают в ваш сброс).</p>
-            <p><strong>Урон (Безумие)</strong> — атака по локациям или напрямую по рассудку соперника.</p>
-            <p><strong>Очистка</strong> — удаление слабых стартовых карт из руки или сброса навсегда.</p>
+            <div class="rule-title">Механики карт</div>
+            <p><strong>Выбор «ИЛИ»:</strong> при розыгрыше выберите один из двух вариантов эффекта.</p>
+            <p><strong>Жертва (Отречение):</strong> разыгранную карту или локацию с огненной меткой можно сжечь со стола навсегда ради мощного эффекта.</p>
+            <p><strong>Очистка:</strong> изгоняйте слабые карты из руки/сброса или сильные карты с Рынка (ценой 6 или меньше).</p>
+            <p><strong>Прокрутка (+1/-1):</strong> доберите карту и сами выберите, какую сбросить из руки.</p>
+            <p><strong>Возврат:</strong> верните любую карту, изгнанную в этом ходу, прямо на верх своей колоды.</p>
+            <p><strong>Разрушение:</strong> мгновенно сносит любую локацию соперника, игнорируя прочность и Стражей.</p>
           </div>
           <div class="rule-block">
-            <div class="rule-title">Комбо фракций</div>
-            <p>Если за один ход на вашем столе лежат <strong>2 и более карты одной фракции</strong>, у них автоматически срабатывает золотой бонус <strong>КОМБО</strong>.</p>
-          </div>
-          <div class="rule-block">
-            <div class="rule-title">Локации и Стражи</div>
-            <p>Локации остаются на столе и дают эффект в начале каждого вашего хода. Локации со щитом <strong>Страж</strong> блокируют прямой урон по игроку, пока их не разрушат.</p>
+            <div class="rule-title">Условия Комбо</div>
+            <p>Комбо срабатывает при выполнении условия карты: <strong>2+ карты одной фракции</strong> на столе, наличие <strong>локации</strong>, совершённое <strong>изгнание</strong> или <strong>сброс</strong> в текущем ходу.</p>
           </div>
         </div>
       </div>
     </div>
   </div>
 
-  <script src="/static/card_art.js?v=7"></script>
-  <script src="/static/app.js?v=7"></script>
+  <script src="/static/card_art.js?v=8"></script>
+  <script src="/static/app.js?v=8"></script>
 </body>
 </html>
