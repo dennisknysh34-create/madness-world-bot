@@ -6,6 +6,14 @@
   }
 
   const initData = tg ? tg.initData || "" : "";
+  const BOARD_STORAGE_KEY = "cthulhu_board_pref_v1";
+
+  const BOARD_LIST = [
+    { id: "random", name: "Случайное поле", sub: "Новое на каждую партию" },
+    { id: "board_cult", name: "Храм Багрового Ордена", sub: "Алтарь Культистов" },
+    { id: "board_arkham", name: "Кабинет в Аркхэме", sub: "Стол Сыщика" },
+    { id: "board_rlyeh", name: "Затонувший Р'льех", sub: "Святилище Древних" },
+  ];
 
   const ICONS = {
     influence: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none"><path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z" fill="#5aa8ff" stroke="#d0e8ff" stroke-width="1.3"/></svg>`,
@@ -13,7 +21,8 @@
     sanity: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none"><path d="M2.5 12C5 7.2 8.2 5 12 5C15.8 5 19 7.2 21.5 12C19 16.8 15.8 19 12 19C8.2 19 5 16.8 2.5 12Z" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3.2" fill="currentColor"/></svg>`,
     heal: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none"><path d="M12 3L14.5 9.5H20L15.5 13.5L17.2 20L12 16.2L6.8 20L8.5 13.5L4 9.5H9.5L12 3Z" fill="#3cd397" stroke="#b9fae0" stroke-width="1.2"/></svg>`,
     draw: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none"><rect x="4" y="5" width="10" height="14" rx="2" stroke="#b5c9db" stroke-width="1.6" fill="#192836"/><rect x="10" y="3" width="10" height="14" rx="2" stroke="#f0d28c" stroke-width="1.6" fill="#223447"/></svg>`,
-    cards: `<svg viewBox="0 0 24 24" width="17" height="17" fill="none"><rect x="3" y="6" width="11" height="15" rx="2" stroke="currentColor" stroke-width="1.7"/><rect x="10" y="3" width="11" height="15" rx="2" fill="#18222c" stroke="currentColor" stroke-width="1.7"/></svg>`,
+    cards: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none"><rect x="3" y="6" width="11" height="15" rx="2" stroke="currentColor" stroke-width="1.7"/><rect x="10" y="3" width="11" height="15" rx="2" fill="#18222c" stroke="currentColor" stroke-width="1.7"/></svg>`,
+    board: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none"><rect x="3" y="3" width="18" height="18" rx="3" stroke="currentColor" stroke-width="1.7"/><path d="M3 10H21M10 10V21" stroke="currentColor" stroke-width="1.5"/></svg>`,
     trash: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none"><path d="M12 3C9.5 7 7 9.5 7 13.5C7 16.8 9.2 19.5 12 21C14.8 19.5 17 16.8 17 13.5C17 9.5 14.5 7 12 3Z" stroke="#d6ae63" stroke-width="1.7" fill="rgba(214,174,99,0.22)"/><path d="M9 15L15 9M15 15L9 9" stroke="#f6e3be" stroke-width="1.4"/></svg>`,
     discard: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none"><rect x="5" y="3" width="14" height="18" rx="2" stroke="#e07070" stroke-width="1.6"/><path d="M9 9L15 15M15 9L9 15" stroke="#ff9a9a" stroke-width="1.8"/></svg>`,
     shield: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none"><path d="M12 2L20 5.5V11.5C20 16.8 16.6 20.6 12 22C7.4 20.6 4 16.8 4 11.5V5.5L12 2Z" fill="rgba(214,174,99,0.28)" stroke="#d6ae63" stroke-width="1.8"/></svg>`,
@@ -28,6 +37,20 @@
     sigil: `<svg viewBox="0 0 100 100" fill="none"><circle cx="50" cy="50" r="44" stroke="#2ec486" stroke-opacity="0.35" stroke-width="1.5" stroke-dasharray="4 4" class="svg-spin-slow" style="transform-origin:50px 50px"/><circle cx="50" cy="50" r="34" stroke="#d6ae63" stroke-opacity="0.55" stroke-width="1.5"/><path d="M50 18C38 18 30 27 30 39C30 48 35 55 41 59C37 64 31 70 28 78C34 75 40 70 44 63C44 71 42 78 40 84C46 79 49 71 50 64C51 71 54 79 60 84C58 78 56 71 56 63C60 70 66 75 72 78C69 70 63 64 59 59C65 55 70 48 70 39C70 27 62 18 50 18Z" fill="url(#sg)" stroke="#9cf5d0" stroke-width="1.4"/><ellipse cx="42" cy="40" rx="4" ry="2.2" fill="#060a0d"/><ellipse cx="58" cy="40" rx="4" ry="2.2" fill="#060a0d"/><circle cx="42" cy="40" r="1.4" fill="#ff6b6b" class="svg-pulse"/><circle cx="58" cy="40" r="1.4" fill="#ff6b6b" class="svg-pulse"/><defs><linearGradient id="sg" x1="50" y1="18" x2="50" y2="84" gradientUnits="userSpaceOnUse"><stop stop-color="#3cd397"/><stop offset="1" stop-color="#0f4739"/></linearGradient></defs></svg>`,
   };
 
+  function getSavedBoardPref() {
+    try {
+      return localStorage.getItem(BOARD_STORAGE_KEY) || "random";
+    } catch (_) {
+      return "random";
+    }
+  }
+
+  function saveBoardPref(id) {
+    try {
+      localStorage.setItem(BOARD_STORAGE_KEY, id);
+    } catch (_) {}
+  }
+
   const store = {
     user: null,
     botUsername: "",
@@ -35,6 +58,9 @@
     inviteLink: "",
     game: null,
     catalog: [],
+    boards: {},
+    boardPref: getSavedBoardPref(),
+    activeBoardId: null,
     galleryFilter: "all",
     pollTimer: null,
     trashMode: false,
@@ -78,12 +104,66 @@
     $("hero-sigil").innerHTML = ICONS.sigil;
     $("btn-rules").innerHTML = ICONS.book;
     $("btn-back-lobby").innerHTML = ICONS.back;
+    $("btn-game-board").innerHTML = ICONS.board;
     $("btn-surrender").innerHTML = ICONS.flag;
 
     document.querySelectorAll("[data-icon]").forEach((el) => {
       const key = el.getAttribute("data-icon");
       if (ICONS[key]) el.innerHTML = ICONS[key];
     });
+  }
+
+  function applyBoard(forceNewRandom = false) {
+    const bgEl = $("board-bg");
+    if (!bgEl) return;
+
+    const availableIds = Object.keys(store.boards || {});
+    if (availableIds.length === 0) {
+      bgEl.classList.remove("active");
+      bgEl.style.backgroundImage = "";
+      document.body.classList.remove("has-board");
+      return;
+    }
+
+    let chosenId = store.boardPref;
+    if (chosenId === "random" || !store.boards[chosenId]) {
+      if (forceNewRandom || !store.activeBoardId || !store.boards[store.activeBoardId]) {
+        chosenId = availableIds[Math.floor(Math.random() * availableIds.length)];
+      } else {
+        chosenId = store.activeBoardId;
+      }
+    }
+
+    store.activeBoardId = chosenId;
+    const url = store.boards[chosenId];
+    if (url) {
+      bgEl.style.backgroundImage = `url("${url}")`;
+      bgEl.classList.add("active");
+      document.body.classList.add("has-board");
+    }
+  }
+
+  function openBoardsModal() {
+    const grid = $("boards-grid");
+    grid.innerHTML = BOARD_LIST.map((b) => {
+      const isSelected = store.boardPref === b.id;
+      const url = b.id === "random" ? "" : store.boards[b.id] || "";
+      const bgStyle = url ? `style="background-image:url('${esc(url)}')"` : "";
+      const bgClass = b.id === "random" ? "board-card-bg random-bg" : "board-card-bg";
+      const missingNote = b.id !== "random" && !url ? " (файл не загружен)" : "";
+      return `
+        <div class="board-card ${isSelected ? "selected" : ""}" data-board-id="${esc(b.id)}">
+          <div class="${bgClass}" ${bgStyle}></div>
+          <div class="board-card-scrim"></div>
+          ${isSelected ? `<span class="board-card-badge">Выбрано</span>` : ""}
+          <div class="board-card-info">
+            <div class="board-card-title">${esc(b.name)}</div>
+            <div class="board-card-sub">${esc(b.sub + missingNote)}</div>
+          </div>
+        </div>
+      `;
+    }).join("");
+    $("boards-modal").classList.remove("hidden");
   }
 
   function haptic(type = "light") {
@@ -225,11 +305,17 @@
     store.prevSanity.opp = nextOpp;
   }
 
-  function updateCatalog(catalog) {
-    if (Array.isArray(catalog) && catalog.length > 0) {
-      store.catalog = catalog;
+  function syncAssets(data) {
+    if (!data) return;
+    if (data.arts && window.CardArt) window.CardArt.setManifest(data.arts);
+    if (data.boards && typeof data.boards === "object") {
+      store.boards = { ...data.boards };
+      applyBoard(false);
+    }
+    if (Array.isArray(data.catalog) && data.catalog.length > 0) {
+      store.catalog = data.catalog;
       const lbl = $("btn-gallery-label");
-      if (lbl) lbl.textContent = `Галерея всех карт (${catalog.length})`;
+      if (lbl) lbl.textContent = `Карты (${data.catalog.length})`;
     }
   }
 
@@ -237,10 +323,7 @@
     try {
       const res = await fetch("/api/art-manifest");
       const data = await res.json();
-      if (data && data.ok) {
-        if (data.arts && window.CardArt) window.CardArt.setManifest(data.arts);
-        updateCatalog(data.catalog);
-      }
+      if (data && data.ok) syncAssets(data);
     } catch (_) {}
   }
 
@@ -255,10 +338,7 @@
 
     try {
       const data = await api("/api/bootstrap");
-      if (data.arts && window.CardArt) {
-        window.CardArt.setManifest(data.arts);
-      }
-      updateCatalog(data.catalog);
+      syncAssets(data);
       store.user = data.user;
       store.botUsername = data.bot_username || "";
       $("player-name").textContent = data.user.name;
@@ -307,6 +387,7 @@
       haptic("medium");
       store.roomCode = data.code;
       store.prevSanity = { me: null, opp: null };
+      if (store.boardPref === "random") applyBoard(true);
       showView("game");
       applyNewState(data.state, data.invite_link);
       startPolling();
@@ -331,6 +412,7 @@
       haptic("medium");
       store.roomCode = data.code;
       store.prevSanity = { me: null, opp: null };
+      if (store.boardPref === "random") applyBoard(true);
       showView("game");
       applyNewState(data.state, data.invite_link);
       startPolling();
@@ -897,6 +979,29 @@
     openGalleryModal();
   };
   $("btn-close-gallery").onclick = () => $("gallery-modal").classList.add("hidden");
+
+  $("btn-boards").onclick = () => {
+    haptic("light");
+    openBoardsModal();
+  };
+  $("btn-game-board").onclick = () => {
+    haptic("light");
+    openBoardsModal();
+  };
+  $("btn-close-boards").onclick = () => $("boards-modal").classList.add("hidden");
+
+  $("boards-grid").onclick = (e) => {
+    const card = e.target.closest("[data-board-id]");
+    if (!card) return;
+    const id = card.getAttribute("data-board-id") || "random";
+    store.boardPref = id;
+    saveBoardPref(id);
+    applyBoard(id === "random");
+    haptic("success");
+    $("boards-modal").classList.add("hidden");
+    const found = BOARD_LIST.find((b) => b.id === id);
+    if (found) showToast(`Поле боя: ${found.name}`);
+  };
 
   $("gallery-tabs").onclick = (e) => {
     const tab = e.target.closest("[data-gal-filter]");
