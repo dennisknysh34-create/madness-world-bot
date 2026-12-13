@@ -16,20 +16,24 @@
   ];
 
   const ICONS = {
-    influence: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none"><path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z" fill="#5aa8ff" stroke="#d0e8ff" stroke-width="1.3"/></svg>`,
-    madness: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none"><path d="M12 2.5C8 6.8 6.5 9.6 6.5 13.2C6.5 16.9 9 20 12 21.5C15 20 17.5 16.9 17.5 13.2C17.5 9.6 16 6.8 12 2.5Z" fill="#e04646" stroke="#ffadad" stroke-width="1.3"/><circle cx="12" cy="13.5" r="2.2" fill="#1a0608"/></svg>`,
-    sanity: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none"><path d="M2.5 12C5 7.2 8.2 5 12 5C15.8 5 19 7.2 21.5 12C19 16.8 15.8 19 12 19C8.2 19 5 16.8 2.5 12Z" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3.2" fill="currentColor"/></svg>`,
-    heal: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none"><path d="M12 3L14.5 9.5H20L15.5 13.5L17.2 20L12 16.2L6.8 20L8.5 13.5L4 9.5H9.5L12 3Z" fill="#3cd397" stroke="#b9fae0" stroke-width="1.2"/></svg>`,
-    draw: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none"><rect x="4" y="5" width="10" height="14" rx="2" stroke="#b5c9db" stroke-width="1.6" fill="#192836"/><rect x="10" y="3" width="10" height="14" rx="2" stroke="#f0d28c" stroke-width="1.6" fill="#223447"/></svg>`,
+    influence: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none"><path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z" fill="#5aa8ff" stroke="#d0e8ff" stroke-width="1.3"/></svg>`,
+    madness: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none"><path d="M12 2.5C8 6.8 6.5 9.6 6.5 13.2C6.5 16.9 9 20 12 21.5C15 20 17.5 16.9 17.5 13.2C17.5 9.6 16 6.8 12 2.5Z" fill="#e04646" stroke="#ffadad" stroke-width="1.3"/><circle cx="12" cy="13.5" r="2.2" fill="#1a0608"/></svg>`,
+    sanity: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none"><path d="M2.5 12C5 7.2 8.2 5 12 5C15.8 5 19 7.2 21.5 12C19 16.8 15.8 19 12 19C8.2 19 5 16.8 2.5 12Z" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3.2" fill="currentColor"/></svg>`,
+    heal: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none"><path d="M12 3L14.5 9.5H20L15.5 13.5L17.2 20L12 16.2L6.8 20L8.5 13.5L4 9.5H9.5L12 3Z" fill="#3cd397" stroke="#b9fae0" stroke-width="1.2"/></svg>`,
+    draw: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none"><rect x="4" y="5" width="10" height="14" rx="2" stroke="#b5c9db" stroke-width="1.6" fill="#192836"/><rect x="10" y="3" width="10" height="14" rx="2" stroke="#f0d28c" stroke-width="1.6" fill="#223447"/></svg>`,
+    loot: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none"><path d="M4 9H17L13.5 5.5M20 15H7L10.5 18.5" stroke="#9cd1ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
     cards: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none"><rect x="3" y="6" width="11" height="15" rx="2" stroke="currentColor" stroke-width="1.7"/><rect x="10" y="3" width="11" height="15" rx="2" fill="#18222c" stroke="currentColor" stroke-width="1.7"/></svg>`,
-    board: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none"><rect x="3" y="3" width="18" height="18" rx="3" stroke="currentColor" stroke-width="1.7"/><path d="M3 10H21M10 10V21" stroke="currentColor" stroke-width="1.5"/></svg>`,
-    trash: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none"><path d="M12 3C9.5 7 7 9.5 7 13.5C7 16.8 9.2 19.5 12 21C14.8 19.5 17 16.8 17 13.5C17 9.5 14.5 7 12 3Z" stroke="#d6ae63" stroke-width="1.7" fill="rgba(214,174,99,0.22)"/><path d="M9 15L15 9M15 15L9 9" stroke="#f6e3be" stroke-width="1.4"/></svg>`,
-    discard: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none"><rect x="5" y="3" width="14" height="18" rx="2" stroke="#e07070" stroke-width="1.6"/><path d="M9 9L15 15M15 9L9 15" stroke="#ff9a9a" stroke-width="1.8"/></svg>`,
-    shield: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none"><path d="M12 2L20 5.5V11.5C20 16.8 16.6 20.6 12 22C7.4 20.6 4 16.8 4 11.5V5.5L12 2Z" fill="rgba(214,174,99,0.28)" stroke="#d6ae63" stroke-width="1.8"/></svg>`,
-    pillar: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none"><path d="M4 20H20M6 20V8M12 20V8M18 20V8M3 8L12 3L21 8H3Z" stroke="#a6bdd2" stroke-width="1.7" stroke-linejoin="round"/></svg>`,
-    back: `<svg viewBox="0 0 24 24" width="17" height="17" fill="none"><path d="M15 6L9 12L15 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    board: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none"><rect x="3" y="3" width="18" height="18" rx="3" stroke="currentColor" stroke-width="1.7"/><path d="M3 10H21M10 10V21" stroke="currentColor" stroke-width="1.5"/></svg>`,
+    log: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none"><path d="M5 6H19M5 12H19M5 18H13" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>`,
+    trash: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none"><path d="M12 3C9.5 7 7 9.5 7 13.5C7 16.8 9.2 19.5 12 21C14.8 19.5 17 16.8 17 13.5C17 9.5 14.5 7 12 3Z" stroke="#d6ae63" stroke-width="1.7" fill="rgba(214,174,99,0.22)"/><path d="M9 15L15 9M15 15L9 9" stroke="#f6e3be" stroke-width="1.4"/></svg>`,
+    discard: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none"><rect x="5" y="3" width="14" height="18" rx="2" stroke="#e07070" stroke-width="1.6"/><path d="M9 9L15 15M15 9L9 15" stroke="#ff9a9a" stroke-width="1.8"/></svg>`,
+    destroy: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none"><path d="M12 2L14.5 8.5L21 7L16.5 12.5L21 18L14 16.5L12 22L9.5 16.5L3 18L7.5 12.5L3 7L9.5 8.5L12 2Z" fill="#e04646" stroke="#ffc2c2" stroke-width="1.2"/></svg>`,
+    return: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none"><path d="M9 14L4 9L9 4M4 9H15C18.3 9 20 11.2 20 14C20 16.8 18.3 19 15 19H11" stroke="#67ebb4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    shield: `<svg viewBox="0 0 24 24" width="12" height="12" fill="none"><path d="M12 2L20 5.5V11.5C20 16.8 16.6 20.6 12 22C7.4 20.6 4 16.8 4 11.5V5.5L12 2Z" fill="rgba(214,174,99,0.28)" stroke="#d6ae63" stroke-width="1.8"/></svg>`,
+    pillar: `<svg viewBox="0 0 24 24" width="12" height="12" fill="none"><path d="M4 20H20M6 20V8M12 20V8M18 20V8M3 8L12 3L21 8H3Z" stroke="#a6bdd2" stroke-width="1.7" stroke-linejoin="round"/></svg>`,
+    back: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none"><path d="M15 6L9 12L15 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
     book: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H11C12.1 4 13 4.9 13 6V20C13 19.2 12.1 18.5 11 18.5H5.5C4.7 18.5 4 17.8 4 17V5.5Z" stroke="currentColor" stroke-width="1.7"/><path d="M20 5.5C20 4.7 19.3 4 18.5 4H13C11.9 4 11 4.9 11 6V20C11 19.2 11.9 18.5 13 18.5H18.5C19.3 18.5 20 17.8 20 17V5.5Z" stroke="currentColor" stroke-width="1.7"/></svg>`,
-    flag: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none"><path d="M5 3V21M5 4H17L14.5 8.5L17 13H5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    flag: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none"><path d="M5 3V21M5 4H17L14.5 8.5L17 13H5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
     bot: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none"><rect x="4" y="7" width="16" height="12" rx="3" stroke="currentColor" stroke-width="1.8"/><path d="M12 3V7M9 12.5H9.01M15 12.5H15.01M9.5 16H14.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
     swords: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none"><path d="M14.5 17.5L3 6V3H6L17.5 14.5M13 19L19 13M16 16L21 21M9.5 6.5L18 3H21V6L12.5 14.5M5 13L11 19M8 16L3 21" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
     crown: `<svg viewBox="0 0 64 64" width="68" height="68" fill="none"><circle cx="32" cy="32" r="29" fill="rgba(214,174,99,0.12)" stroke="#d6ae63" stroke-width="2"/><path d="M14 42L18 22L28 31L32 18L36 31L46 22L50 42H14Z" fill="#d6ae63" stroke="#fff3d1" stroke-width="1.5" stroke-linejoin="round"/><rect x="16" y="45" width="32" height="4" rx="2" fill="#f2d598"/></svg>`,
@@ -38,17 +42,10 @@
   };
 
   function getSavedBoardPref() {
-    try {
-      return localStorage.getItem(BOARD_STORAGE_KEY) || "random";
-    } catch (_) {
-      return "random";
-    }
+    try { return localStorage.getItem(BOARD_STORAGE_KEY) || "random"; } catch (_) { return "random"; }
   }
-
   function saveBoardPref(id) {
-    try {
-      localStorage.setItem(BOARD_STORAGE_KEY, id);
-    } catch (_) {}
+    try { localStorage.setItem(BOARD_STORAGE_KEY, id); } catch (_) {}
   }
 
   const store = {
@@ -58,12 +55,14 @@
     inviteLink: "",
     game: null,
     catalog: [],
+    arts: {},
     boards: {},
     boardPref: getSavedBoardPref(),
     activeBoardId: null,
     galleryFilter: "all",
     pollTimer: null,
     trashMode: false,
+    destroyMode: false,
     selectedHandUid: null,
     busy: false,
     prevSanity: { me: null, opp: null },
@@ -82,12 +81,6 @@
 
   function cleanLogText(line) {
     return String(line || "")
-      .replace(/⚡/g, " Влияние")
-      .replace(/💀/g, " Урон")
-      .replace(/🧠/g, " Рассудок")
-      .replace(/🃏/g, " Карт")
-      .replace(/🗑/g, " Очистка")
-      .replace(/🛡/g, "Защита ")
       .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, "")
       .replace(/\s+/g, " ")
       .trim();
@@ -105,6 +98,7 @@
     $("btn-rules").innerHTML = ICONS.book;
     $("btn-back-lobby").innerHTML = ICONS.back;
     $("btn-game-board").innerHTML = ICONS.board;
+    $("btn-open-log").innerHTML = ICONS.log;
     $("btn-surrender").innerHTML = ICONS.flag;
 
     document.querySelectorAll("[data-icon]").forEach((el) => {
@@ -116,12 +110,10 @@
   function applyBoard(forceNewRandom = false) {
     const bgEl = $("board-bg");
     if (!bgEl) return;
-
     const availableIds = Object.keys(store.boards || {});
     if (availableIds.length === 0) {
       bgEl.classList.remove("active");
       bgEl.style.backgroundImage = "";
-      document.body.classList.remove("has-board");
       return;
     }
 
@@ -139,7 +131,6 @@
     if (url) {
       bgEl.style.backgroundImage = `url("${url}")`;
       bgEl.classList.add("active");
-      document.body.classList.add("has-board");
     }
   }
 
@@ -150,7 +141,6 @@
       const url = b.id === "random" ? "" : store.boards[b.id] || "";
       const bgStyle = url ? `style="background-image:url('${esc(url)}')"` : "";
       const bgClass = b.id === "random" ? "board-card-bg random-bg" : "board-card-bg";
-      const missingNote = b.id !== "random" && !url ? " (файл не загружен)" : "";
       return `
         <div class="board-card ${isSelected ? "selected" : ""}" data-board-id="${esc(b.id)}">
           <div class="${bgClass}" ${bgStyle}></div>
@@ -158,7 +148,7 @@
           ${isSelected ? `<span class="board-card-badge">Выбрано</span>` : ""}
           <div class="board-card-info">
             <div class="board-card-title">${esc(b.name)}</div>
-            <div class="board-card-sub">${esc(b.sub + missingNote)}</div>
+            <div class="board-card-sub">${esc(b.sub)}</div>
           </div>
         </div>
       `;
@@ -185,7 +175,7 @@
     el.classList.toggle("error", isError);
     el.classList.remove("hidden");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.add("hidden"), 2800);
+    toastTimer = setTimeout(() => el.classList.add("hidden"), 2600);
   }
 
   function triggerFx(targetId, delta) {
@@ -236,12 +226,15 @@
   function getEffectRows(eff) {
     if (!eff) return [];
     const rows = [];
-    if (eff.influence > 0) rows.push({ icon: ICONS.influence, cls: "st-inf", num: `+${eff.influence}`, text: `+${eff.influence} Влияние`, full: `Влияние +${eff.influence} (на покупку карт)` });
+    if (eff.influence > 0) rows.push({ icon: ICONS.influence, cls: "st-inf", num: `+${eff.influence}`, text: `+${eff.influence} Влияние`, full: `Влияние +${eff.influence} (покупка карт)` });
     if (eff.madness > 0) rows.push({ icon: ICONS.madness, cls: "st-mad", num: `+${eff.madness}`, text: `+${eff.madness} Урон`, full: `Безумие +${eff.madness} (урон сопернику)` });
     if (eff.heal > 0) rows.push({ icon: ICONS.heal, cls: "st-heal", num: `+${eff.heal}`, text: `+${eff.heal} Рассудок`, full: `Восстановление +${eff.heal} рассудка` });
     if (eff.draw > 0) rows.push({ icon: ICONS.draw, cls: "st-draw", num: `+${eff.draw}`, text: `Добор +${eff.draw}`, full: `Взять карт из колоды: ${eff.draw}` });
-    if (eff.trash > 0) rows.push({ icon: ICONS.trash, cls: "st-trash", num: `${eff.trash}`, text: `Очистка ${eff.trash}`, full: `Изгнать карт из руки или сброса: ${eff.trash}` });
+    if (eff.loot > 0) rows.push({ icon: ICONS.loot, cls: "st-draw", num: `±${eff.loot}`, text: `Прокрутка +${eff.loot}/-${eff.loot}`, full: `Взять ${eff.loot}, затем сбросить ${eff.loot} на выбор` });
+    if (eff.trash > 0) rows.push({ icon: ICONS.trash, cls: "st-trash", num: `${eff.trash}`, text: `Очистка ${eff.trash}`, full: `Изгнать карту (рука, сброс или рынок ≤6)` });
     if (eff.opp_discard > 0) rows.push({ icon: ICONS.discard, cls: "st-disc", num: `-${eff.opp_discard}`, text: `Сброс врагу`, full: `Соперник сбросит карт в начале хода: ${eff.opp_discard}` });
+    if (eff.destroy_loc > 0) rows.push({ icon: ICONS.destroy, cls: "st-mad", num: `Снос`, text: `Разрушить локацию`, full: `Мгновенно разрушить любую локацию соперника` });
+    if (eff.return_exiled > 0) rows.push({ icon: ICONS.return, cls: "st-heal", num: `Возвр`, text: `Возврат изгнанной`, full: `Вернуть изгнанную в этот ход карту на верх колоды` });
     return rows;
   }
 
@@ -249,9 +242,19 @@
     return getEffectRows(eff).map((r) => r.text).join(" · ") || "—";
   }
 
+  function comboReqText(card) {
+    const req = card.combo_req || "faction";
+    if (req === "exiled") return "Если в этот ход вы изгнали карту";
+    if (req === "discarded") return "Если в этот ход был сброс карты";
+    if (req === "location") return "Если у вас на столе есть локация";
+    return `Если 2+ карты «${card.faction_name}» на столе`;
+  }
+
   function showView(name) {
-    $("lobby-view").classList.toggle("hidden", name !== "lobby");
-    $("game-view").classList.toggle("hidden", name !== "game");
+    const isGame = name === "game";
+    document.body.classList.toggle("in-game", isGame);
+    $("lobby-view").classList.toggle("hidden", isGame);
+    $("game-view").classList.toggle("hidden", !isGame);
   }
 
   function stopPolling() {
@@ -288,7 +291,8 @@
     const nextOpp = nextState.opponent ? nextState.opponent.sanity : null;
 
     store.game = nextState;
-    if (store.game.pool.trash <= 0) store.trashMode = false;
+    if ((store.game.pool.trash || 0) <= 0) store.trashMode = false;
+    if ((store.game.pool.destroy_loc || 0) <= 0) store.destroyMode = false;
     if (store.selectedHandUid && !store.game.me.hand.some((c) => c.uid === store.selectedHandUid)) {
       store.selectedHandUid = null;
     }
@@ -307,7 +311,10 @@
 
   function syncAssets(data) {
     if (!data) return;
-    if (data.arts && window.CardArt) window.CardArt.setManifest(data.arts);
+    if (data.arts) {
+      store.arts = { ...data.arts };
+      if (window.CardArt) window.CardArt.setManifest(data.arts);
+    }
     if (data.boards && typeof data.boards === "object") {
       store.boards = { ...data.boards };
       applyBoard(false);
@@ -332,6 +339,7 @@
     store.roomCode = null;
     store.game = null;
     store.trashMode = false;
+    store.destroyMode = false;
     store.selectedHandUid = null;
     store.prevSanity = { me: null, opp: null };
     showView("lobby");
@@ -447,6 +455,9 @@
   function renderTcgCard(card, opts = {}) {
     const effRows = getEffectRows(card.effect);
     const comboRows = getEffectRows(card.combo);
+    const hasChoices = Array.isArray(card.choices) && card.choices.length >= 2;
+    const hasSac = Boolean(card.has_sacrifice);
+
     const classes = ["tcg-card", `f-${card.faction}`];
     if (card.cost >= 6) classes.push("card-mythic");
     if (opts.galleryMode) classes.push("gallery-card");
@@ -454,42 +465,53 @@
     if (opts.selected) classes.push("selected");
 
     const costOrb = opts.showCost ? `<div class="tcg-cost-orb">${card.cost}</div>` : `<div></div>`;
-    const defBadge =
-      card.type === "location"
-        ? `<div class="tcg-def-badge">${card.guardian ? ICONS.shield : ICONS.pillar}<span>${card.defense}</span></div>`
-        : "";
+    const rightBadges = [];
+    if (card.type === "location") {
+      rightBadges.push(`<div class="tcg-def-badge">${card.guardian ? ICONS.shield : ICONS.pillar}<span>${card.defense}</span></div>`);
+    }
+    if (!opts.galleryMode) {
+      if (hasChoices) rightBadges.push(`<span class="tcg-micro-tag tag-or">или</span>`);
+      if (hasSac) rightBadges.push(`<span class="tcg-micro-tag tag-sac">жертва</span>`);
+    }
 
     const isComboLit = opts.comboLit || card.combo_triggered;
+
+    let statPillsHtml = "";
+    if (hasChoices) {
+      const r0 = getEffectRows(card.choices[0])[0];
+      const r1 = getEffectRows(card.choices[1])[0];
+      statPillsHtml = `
+        ${r0 ? `<span class="stat-pill ${r0.cls}">${r0.icon}<span>${esc(r0.num)}</span></span>` : ""}
+        <span class="stat-pill st-or">/</span>
+        ${r1 ? `<span class="stat-pill ${r1.cls}">${r1.icon}<span>${esc(r1.num)}</span></span>` : ""}
+      `;
+    } else {
+      statPillsHtml = effRows
+        .slice(0, 3)
+        .map((r) => `<span class="stat-pill ${r.cls}">${r.icon}<span>${esc(r.num)}</span></span>`)
+        .join("");
+    }
 
     const bottomInner = opts.galleryMode
       ? `
         <div class="tcg-title-line">
-          <span class="title-f-dot" style="background:${esc(card.faction_color)};color:${esc(card.faction_color)}"></span>
+          <span class="title-f-dot" style="background:${esc(card.faction_color)}"></span>
           <span class="tcg-title">${esc(card.name)}</span>
         </div>
         <div class="gallery-sub-tag" style="color:${esc(card.faction_color)}">${esc(card.faction_name)}</div>
       `
       : `
         <div class="tcg-title-line">
-          <span class="title-f-dot" style="background:${esc(card.faction_color)};color:${esc(card.faction_color)}"></span>
+          <span class="title-f-dot" style="background:${esc(card.faction_color)}"></span>
           <span class="tcg-title">${esc(card.name)}</span>
         </div>
-
-        <div class="tcg-stat-row">
-          ${effRows
-            .map((r) => `<span class="stat-pill ${r.cls}">${r.icon}<span>${esc(r.num)}</span></span>`)
-            .join("")}
-        </div>
-
+        <div class="tcg-stat-row">${statPillsHtml}</div>
         ${
           comboRows.length
-            ? `
-          <div class="tcg-combo ${isComboLit ? "active-combo" : ""}">
-            <span class="combo-prefix">Комбо</span>
-            ${comboRows
-              .map((r) => `<span class="combo-item">${r.icon}<span>${esc(r.num)}</span></span>`)
-              .join("")}
-          </div>`
+            ? `<div class="tcg-combo-mini ${isComboLit ? "active-combo" : ""}">
+                <span>★</span>
+                ${comboRows.slice(0, 2).map((r) => `${r.icon}<span>${esc(r.num)}</span>`).join("")}
+              </div>`
             : ""
         }
       `;
@@ -500,17 +522,89 @@
           ${renderCardArt(card.card_id, card.faction)}
         </div>
         <div class="tcg-scrim"></div>
-
         <div class="tcg-top-bar">
           ${costOrb}
-          ${defBadge}
+          <div class="tcg-badges-right">${rightBadges.join("")}</div>
         </div>
-
-        <div class="tcg-bottom">
-          ${bottomInner}
-        </div>
+        <div class="tcg-bottom">${bottomInner}</div>
       </div>
     `;
+  }
+
+  /* Выбор эффекта ИЛИ при розыгрыше карты */
+  function openChoiceModal(card) {
+    const choices = card.choices || [];
+    $("choice-modal-body").innerHTML = `
+      <div class="modal-header sticky-header">
+        <h3>${esc(card.name)}</h3>
+        <button id="btn-close-choice" class="icon-btn icon-btn-sm">✕</button>
+      </div>
+      <div class="choice-art-mini">${renderCardArt(card.card_id, card.faction)}</div>
+      <p class="gallery-hint" style="text-align:center;">Выберите эффект на этот ход:</p>
+      <div class="choice-options">
+        ${choices
+          .map((ch, idx) => {
+            const rows = getEffectRows(ch);
+            const label = rows.map((r) => `${r.icon}<span>${esc(r.text)}</span>`).join(`<span style="opacity:0.5">·</span>`);
+            return `<button class="choice-btn ${idx === 1 ? "opt-b" : ""}" data-pick-choice="${idx}">${label}</button>`;
+          })
+          .join("")}
+      </div>
+    `;
+    $("choice-modal").classList.remove("hidden");
+    $("btn-close-choice").onclick = () => $("choice-modal").classList.add("hidden");
+    $("choice-modal-body").querySelectorAll("[data-pick-choice]").forEach((btn) => {
+      btn.onclick = () => {
+        const idx = Number(btn.getAttribute("data-pick-choice"));
+        $("choice-modal").classList.add("hidden");
+        store.selectedHandUid = null;
+        haptic("medium");
+        sendAction({ action: "play", uid: card.uid, choice_idx: idx });
+      };
+    });
+  }
+
+  function triggerPlayCard(card) {
+    if (card.choices && card.choices.length >= 2) {
+      openChoiceModal(card);
+      return;
+    }
+    store.selectedHandUid = null;
+    haptic("light");
+    sendAction({ action: "play", uid: card.uid });
+  }
+
+  function openReturnExiledModal() {
+    const st = store.game;
+    if (!st) return;
+    const list = st.exiled_this_turn || [];
+    if (list.length === 0) {
+      $("return-cards-list").innerHTML = `<p style="color:var(--text-dim)">В этом ходу ещё не было изгнанных карт.</p>`;
+    } else {
+      $("return-cards-list").innerHTML = list
+        .map(
+          (c) => `
+          <div class="discard-card-row">
+            <div>
+              <div class="discard-name">${esc(c.name)}</div>
+              <div class="discard-sub">Цена ${c.cost} · ${esc(c.faction_name)}</div>
+            </div>
+            <button class="btn btn-eldritch btn-sm" data-return-uid="${esc(c.uid)}">На верх колоды</button>
+          </div>
+        `
+        )
+        .join("");
+    }
+    $("return-modal").classList.remove("hidden");
+  }
+
+  function openLogModal() {
+    const st = store.game;
+    const logs = ((st && st.log) || []).map(cleanLogText).filter(Boolean);
+    $("log-modal-list").innerHTML = logs.length
+      ? logs.slice().reverse().map((l) => `<div class="log-modal-row">${esc(l)}</div>`).join("")
+      : `<p style="color:var(--text-dim)">Событий пока нет.</p>`;
+    $("log-modal").classList.remove("hidden");
   }
 
   function getGalleryCards() {
@@ -558,29 +652,60 @@
     const st = store.game;
     const effRows = getEffectRows(card.effect);
     const comboRows = getEffectRows(card.combo);
+    const sacRows = getEffectRows(card.sacrifice);
+    const choices = card.choices || [];
 
-    let actionBtnHtml = "";
-    if (context === "market" && st && st.is_my_turn) {
-      const canBuy = st.pool.influence >= card.cost;
-      actionBtnHtml = canBuy
-        ? `<button id="btn-modal-buy" class="btn btn-eldritch btn-sm">Купить за ${card.cost} Влияния</button>`
-        : `<button class="btn btn-ghost btn-sm" disabled>Нужно ${card.cost} Влияния (есть ${st.pool.influence})</button>`;
-    } else if (context === "hand" && st && st.is_my_turn) {
-      if (store.trashMode) {
-        actionBtnHtml = `<button id="btn-modal-trash" class="btn btn-crimson btn-sm">Изгнать карту навсегда</button>`;
-      } else {
-        actionBtnHtml = `<button id="btn-modal-play" class="btn btn-eldritch btn-sm">Разыграть карту</button>`;
+    const actionBtns = [];
+    if (st && st.is_my_turn && st.me.pending_self_discard === 0) {
+      if (context === "market") {
+        if (store.trashMode && card.cost <= 6) {
+          actionBtns.push(`<button id="btn-modal-trash-market" class="btn btn-crimson btn-sm">Изгнать с рынка (очистка)</button>`);
+        } else {
+          const canBuy = st.pool.influence >= card.cost;
+          actionBtns.push(
+            canBuy
+              ? `<button id="btn-modal-buy" class="btn btn-eldritch btn-sm">Купить за ${card.cost} Влияния</button>`
+              : `<button class="btn btn-ghost btn-sm" disabled>Нужно ${card.cost} Влияния (есть ${st.pool.influence})</button>`
+          );
+        }
+      } else if (context === "hand") {
+        if (store.trashMode) {
+          actionBtns.push(`<button id="btn-modal-trash" class="btn btn-crimson btn-sm">Изгнать карту навсегда</button>`);
+        } else if (choices.length >= 2) {
+          choices.forEach((ch, idx) => {
+            actionBtns.push(
+              `<button class="btn ${idx === 0 ? "btn-eldritch" : "btn-crimson"} btn-sm" data-modal-choice="${idx}">Разыграть: ${esc(effectShortSummary(ch))}</button>`
+            );
+          });
+        } else {
+          actionBtns.push(`<button id="btn-modal-play" class="btn btn-eldritch btn-sm">Разыграть карту</button>`);
+        }
+      } else if ((context === "in_play" || context === "my_loc") && sacRows.length > 0) {
+        actionBtns.push(`<button id="btn-modal-sacrifice" class="btn btn-crimson btn-sm">Принести в жертву (${esc(effectShortSummary(card.sacrifice))})</button>`);
       }
     }
 
     const typeDesc =
       card.type === "location"
         ? card.guardian
-          ? `Локация-Страж · Прочность ${card.defense} (блокирует прямой урон по игроку)`
-          : `Локация · Прочность ${card.defense} (активируется в начале каждого хода)`
-        : "Существо / Заклинание (уходит в сброс в конце хода)";
+          ? `Локация-Страж · Прочность ${card.defense} (защищает игрока)`
+          : `Локация · Прочность ${card.defense} (работает каждый ход)`
+        : "Существо / Артефакт";
 
     const mythicClass = card.cost >= 6 ? "card-mythic" : "";
+
+    let baseHtml = "";
+    if (effRows.length) {
+      baseHtml += effRows.map((r) => `<div class="preview-eff-item">${r.icon}<span>${esc(r.full)}</span></div>`).join("");
+    }
+    if (choices.length >= 2) {
+      baseHtml += choices
+        .map((ch, i) => {
+          const txt = getEffectRows(ch).map((r) => r.text).join(" + ");
+          return `<div class="preview-eff-item"><strong style="color:#84c5ff;">${i === 0 ? "ЛИБО:" : "ИЛИ:"}</strong><span>${esc(txt)}</span></div>`;
+        })
+        .join("");
+    }
 
     $("card-modal-body").innerHTML = `
       <div class="modal-header sticky-header">
@@ -596,51 +721,58 @@
       </div>
       <div class="preview-box">
         <div class="preview-box-title">${esc(typeDesc)}</div>
-        ${effRows
-          .map((r) => `<div class="preview-eff-item">${r.icon}<span>${esc(r.full)}</span></div>`)
-          .join("")}
+        ${baseHtml || `<div class="preview-eff-item">—</div>`}
       </div>
       ${
         comboRows.length
-          ? `
-        <div class="preview-box combo-box">
-          <div class="preview-box-title">Комбо (если 2+ карты «${esc(card.faction_name)}» на столе)</div>
-          ${comboRows
-            .map((r) => `<div class="preview-eff-item">${r.icon}<span>${esc(r.full)}</span></div>`)
-            .join("")}
-        </div>`
+          ? `<div class="preview-box combo-box">
+              <div class="preview-box-title">Комбо · ${esc(comboReqText(card))}</div>
+              ${comboRows.map((r) => `<div class="preview-eff-item">${r.icon}<span>${esc(r.full)}</span></div>`).join("")}
+            </div>`
           : ""
       }
-      ${actionBtnHtml ? `<div class="preview-actions">${actionBtnHtml}</div>` : ""}
+      ${
+        sacRows.length
+          ? `<div class="preview-box sac-box">
+              <div class="preview-box-title">Жертва (изгнать со стола навсегда)</div>
+              ${sacRows.map((r) => `<div class="preview-eff-item">${r.icon}<span>${esc(r.full)}</span></div>`).join("")}
+            </div>`
+          : ""
+      }
+      ${actionBtns.length ? `<div class="preview-actions">${actionBtns.join("")}</div>` : ""}
     `;
 
     $("card-modal").classList.remove("hidden");
     $("btn-close-card-modal").onclick = () => $("card-modal").classList.add("hidden");
 
     const buyBtn = $("btn-modal-buy");
-    if (buyBtn) {
-      buyBtn.onclick = () => {
-        $("card-modal").classList.add("hidden");
-        haptic("medium");
-        sendAction({ action: "buy", uid: card.uid });
-      };
-    }
+    if (buyBtn) buyBtn.onclick = () => { $("card-modal").classList.add("hidden"); haptic("medium"); sendAction({ action: "buy", uid: card.uid }); };
+
+    const trashMarketBtn = $("btn-modal-trash-market");
+    if (trashMarketBtn) trashMarketBtn.onclick = () => { $("card-modal").classList.add("hidden"); haptic("warning"); sendAction({ action: "trash", zone: "market", uid: card.uid }); };
+
     const playBtn = $("btn-modal-play");
-    if (playBtn) {
-      playBtn.onclick = () => {
+    if (playBtn) playBtn.onclick = () => { $("card-modal").classList.add("hidden"); store.selectedHandUid = null; haptic("light"); sendAction({ action: "play", uid: card.uid }); };
+
+    $("card-modal-body").querySelectorAll("[data-modal-choice]").forEach((btn) => {
+      btn.onclick = () => {
+        const idx = Number(btn.getAttribute("data-modal-choice"));
         $("card-modal").classList.add("hidden");
         store.selectedHandUid = null;
-        haptic("light");
-        sendAction({ action: "play", uid: card.uid });
+        haptic("medium");
+        sendAction({ action: "play", uid: card.uid, choice_idx: idx });
       };
-    }
+    });
+
     const trashBtn = $("btn-modal-trash");
-    if (trashBtn) {
-      trashBtn.onclick = () => {
+    if (trashBtn) trashBtn.onclick = () => { $("card-modal").classList.add("hidden"); store.selectedHandUid = null; haptic("warning"); sendAction({ action: "trash", zone: "hand", uid: card.uid }); };
+
+    const sacBtn = $("btn-modal-sacrifice");
+    if (sacBtn) {
+      sacBtn.onclick = () => {
         $("card-modal").classList.add("hidden");
-        store.selectedHandUid = null;
-        haptic("warning");
-        sendAction({ action: "trash", zone: "hand", uid: card.uid });
+        haptic("heavy");
+        sendAction({ action: "sacrifice", zone: context === "my_loc" ? "locations" : "in_play", uid: card.uid });
       };
     }
   }
@@ -648,9 +780,9 @@
   function openDiscardModal() {
     const st = store.game;
     if (!st) return;
-    const canTrash = st.is_my_turn && st.pool.trash > 0;
+    const canTrash = st.is_my_turn && st.pool.trash > 0 && st.me.pending_self_discard === 0;
     $("discard-modal-title").textContent = canTrash
-      ? `Изгнание из сброса (осталось: ${st.pool.trash})`
+      ? `Изгнание из сброса (${st.pool.trash})`
       : `Ваш сброс (${st.me.discard.length})`;
 
     if (st.me.discard.length === 0) {
@@ -664,11 +796,7 @@
               <div class="discard-name">${esc(c.name)}</div>
               <div class="discard-sub">${esc(effectShortSummary(c.effect))}</div>
             </div>
-            ${
-              canTrash
-                ? `<button class="btn btn-crimson btn-sm" data-trash-discard-uid="${esc(c.uid)}">Изгнать</button>`
-                : ""
-            }
+            ${canTrash ? `<button class="btn btn-crimson btn-sm" data-trash-discard-uid="${esc(c.uid)}">Изгнать</button>` : ""}
           </div>
         `
         )
@@ -681,6 +809,7 @@
     const st = store.game;
     if (!st) return;
 
+    const pendingDiscard = (st.me && st.me.pending_self_discard) || 0;
     $("room-badge").textContent = st.code;
     $("my-panel").classList.toggle("is-my-turn", st.is_my_turn);
 
@@ -688,199 +817,245 @@
     $("waiting-box").classList.toggle("hidden", !isWaiting);
     if (isWaiting) $("wait-code").textContent = st.code;
 
+    // 1. Соперник
     if (st.opponent) {
       $("opp-name").textContent = st.opponent.name;
       $("opp-sanity").textContent = st.opponent.sanity;
-      const oppPct = Math.max(0, Math.min(100, (st.opponent.sanity / st.opponent.max_sanity) * 100));
+      const oppPct = Math.max(0, Math.min(100, (st.opponent.sanity / 50) * 100));
       $("opp-sanity-bar").style.width = `${oppPct}%`;
-      $("opp-counts").textContent = `Колода ${st.opponent.deck_count} · Рука ${st.opponent.hand_count} · Сброс ${st.opponent.discard_count}`;
+      $("opp-counts").textContent = `К:${st.opponent.deck_count} · Р:${st.opponent.hand_count} · С:${st.opponent.discard_count}`;
 
       const atkBtn = $("btn-attack-player");
-      if (st.is_my_turn && st.pool.madness > 0) {
+      if (st.is_my_turn && st.pool.madness > 0 && pendingDiscard === 0) {
         atkBtn.classList.remove("hidden");
         if (st.opponent.has_guardian) {
-          atkBtn.innerHTML = `${ICONS.shield}<span>Блок Стража</span>`;
+          atkBtn.innerHTML = `${ICONS.shield}<span>Страж</span>`;
           atkBtn.classList.add("guarded");
         } else {
-          atkBtn.innerHTML = `${ICONS.madness}<span>Удар -${st.pool.madness}</span>`;
+          atkBtn.innerHTML = `${ICONS.madness}<span>-${st.pool.madness}</span>`;
           atkBtn.classList.remove("guarded");
         }
       } else {
         atkBtn.classList.add("hidden");
       }
 
-      $("opp-locations").innerHTML = (st.opponent.locations || [])
+      const oppLocs = st.opponent.locations || [];
+      const oppPlay = st.opponent.in_play || [];
+      $("opp-board-lane").classList.toggle("empty-lane", oppLocs.length === 0 && oppPlay.length === 0);
+
+      $("opp-locations").innerHTML = oppLocs
         .map((loc) => {
-          const canHit =
-            st.is_my_turn &&
-            st.pool.madness > 0 &&
-            (!st.opponent.has_guardian || loc.guardian);
-          const hpPct = Math.max(0, Math.min(100, (loc.hp / loc.max_hp) * 100));
+          const canDestroy = st.is_my_turn && store.destroyMode && st.pool.destroy_loc > 0;
+          const canHit = !canDestroy && st.is_my_turn && st.pool.madness > 0 && (!st.opponent.has_guardian || loc.guardian);
+          const thumb = store.arts[loc.card_id] || "";
+          const cls = canDestroy ? "destroy-target" : canHit ? "targetable" : "";
           return `
-            <div class="loc-card ${canHit ? "targetable" : ""}" data-opp-loc="${esc(loc.uid)}" style="border-left-color:${esc(loc.faction_color)}">
-              <div class="loc-card-head">
+            <div class="loc-pill ${cls}" data-opp-loc="${esc(loc.uid)}" style="border-left-color:${esc(loc.faction_color)}">
+              ${thumb ? `<img class="loc-thumb" src="${esc(thumb)}" alt="" />` : ""}
+              <div class="loc-meta">
                 <span class="loc-name">${esc(loc.name)}</span>
-                <span class="loc-hp-badge ${loc.guardian ? "guardian" : ""}">
-                  ${loc.guardian ? ICONS.shield : ICONS.pillar}${loc.hp}/${loc.max_hp}
-                </span>
-              </div>
-              <div class="loc-hp-track"><div class="loc-hp-fill" style="width:${hpPct}%"></div></div>
-              <div class="loc-desc ${canHit ? "hit-hint" : ""}">
-                ${canHit ? "Нажмите для атаки · Удержание: инфо" : esc(effectShortSummary(loc.effect))}
+                <div class="loc-hp-row">
+                  <span class="loc-hp-num">${loc.guardian ? ICONS.shield : ICONS.pillar}${loc.hp}/${loc.max_hp}</span>
+                  ${canDestroy ? `<span style="color:#ff8080;font-weight:800;">СНЕСТИ</span>` : canHit ? `<span style="color:#ff8080;">Удар</span>` : ""}
+                </div>
               </div>
             </div>
           `;
         })
         .join("");
 
-      $("opp-inplay").innerHTML = (st.opponent.in_play || [])
+      $("opp-inplay").innerHTML = oppPlay
         .map(
-          (c) => `
-          <span class="played-chip ${c.combo_triggered ? "combo-on" : ""}">
-            <span class="f-dot" style="background:${esc(c.faction_color)}"></span>
-            <span>${esc(c.name)}</span>
-          </span>`
+          (c) => `<span class="played-pill ${c.combo_triggered ? "combo-on" : ""}" data-view-uid="${esc(c.uid)}"><span class="f-dot" style="background:${esc(c.faction_color)}"></span><span>${esc(c.name)}</span></span>`
         )
         .join("");
     } else {
-      $("opp-name").textContent = "Ожидание соперника";
+      $("opp-name").textContent = "Ожидание...";
       $("opp-sanity").textContent = "50";
-      $("opp-sanity-bar").style.width = "83%";
-      $("opp-counts").textContent = "Отправьте приглашение другу";
+      $("opp-sanity-bar").style.width = "100%";
+      $("opp-counts").textContent = "Пригласите друга";
       $("btn-attack-player").classList.add("hidden");
+      $("opp-board-lane").classList.add("empty-lane");
       $("opp-locations").innerHTML = "";
       $("opp-inplay").innerHTML = "";
     }
 
+    // Короткая последняя строка лога в шапке рынка
     const logs = (st.log || []).map(cleanLogText).filter(Boolean);
-    $("log-latest").textContent = logs.length ? logs[logs.length - 1] : "Партия началась";
-    $("log-history").innerHTML = logs
-      .slice()
-      .reverse()
-      .map((line) => `<div>— ${esc(line)}</div>`)
-      .join("");
+    $("log-latest").textContent = logs.length ? `· ${logs[logs.length - 1]}` : "";
 
+    // 2. Рынок
     $("market-deck-count").textContent = st.market_deck_count;
-    const canBuyStaple = st.is_my_turn && st.pool.influence >= st.staple.cost;
+    const canBuyStaple = st.is_my_turn && pendingDiscard === 0 && st.pool.influence >= st.staple.cost;
     $("btn-buy-staple").classList.toggle("affordable", canBuyStaple);
 
     const af = st.active_factions || {};
     $("market-cards").innerHTML = (st.market || [])
       .map((card) => {
-        const canBuy = st.is_my_turn && st.pool.influence >= card.cost;
-        return renderTcgCard(card, {
-          showCost: true,
-          extraClass: canBuy ? "affordable" : "",
-          comboLit: false,
-        });
+        let extra = "";
+        if (st.is_my_turn && pendingDiscard === 0) {
+          if (store.trashMode && card.cost <= 6) extra = "trash-target";
+          else if (st.pool.influence >= card.cost) extra = "affordable";
+        }
+        return renderTcgCard(card, { showCost: true, extraClass: extra });
       })
       .join("");
 
-    $("pool-inf").textContent = st.pool.influence;
-    $("pool-mad").textContent = st.pool.madness;
+    // 3. Мои локации и сыгранные карты (с кнопками Жертвы)
+    const myLocs = st.me.locations || [];
+    const myPlay = st.me.in_play || [];
+    $("my-board-zone").classList.toggle("empty-lane", myLocs.length === 0 && myPlay.length === 0);
 
-    const hasTrash = st.is_my_turn && st.pool.trash > 0;
-    $("pool-trash-wrap").classList.toggle("hidden", !hasTrash);
-    $("pool-trash").textContent = st.pool.trash;
-    $("btn-trash-mode").classList.toggle("hidden", !hasTrash);
-    $("btn-trash-mode").classList.toggle("active", store.trashMode);
-    $("btn-trash-discard").classList.toggle("hidden", !hasTrash);
-
-    const synMap = [
-      { key: "cult", label: "Культ", color: "#e04646" },
-      { key: "investigator", label: "Сыщ.", color: "#4897f7" },
-      { key: "elder", label: "Древ.", color: "#a86ef7" },
-    ];
-    $("faction-synergies").innerHTML = synMap
-      .filter((s) => af[s.key] > 0)
-      .map(
-        (s) => `
-        <span class="syn-chip ${af[s.key] >= 2 ? "syn-active" : ""}">
-          <span class="f-dot" style="background:${s.color}"></span>
-          <span>${s.label} ${af[s.key]}</span>
-        </span>`
-      )
-      .join("");
-
-    const canPlayAll = st.is_my_turn && st.me.hand.length > 0 && !store.trashMode;
-    $("btn-play-all").classList.toggle("hidden", !canPlayAll);
-
-    const endBtn = $("btn-end-turn");
-    endBtn.disabled = !st.is_my_turn;
-    endBtn.textContent = st.is_my_turn ? "Завершить ход" : "Ход соперника";
-
-    const hasBoard = (st.me.locations || []).length > 0 || (st.me.in_play || []).length > 0;
-    $("my-board-zone").classList.toggle("empty-board", !hasBoard);
-
-    $("my-locations").innerHTML = (st.me.locations || [])
+    $("my-locations").innerHTML = myLocs
       .map((loc) => {
-        const hpPct = Math.max(0, Math.min(100, (loc.hp / loc.max_hp) * 100));
+        const thumb = store.arts[loc.card_id] || "";
+        const canSac = st.is_my_turn && pendingDiscard === 0 && loc.has_sacrifice;
         return `
-          <div class="loc-card" data-my-loc="${esc(loc.uid)}" style="border-left-color:${esc(loc.faction_color)}">
-            <div class="loc-card-head">
+          <div class="loc-pill ${canSac ? "has-sac" : ""}" data-my-loc="${esc(loc.uid)}" style="border-left-color:${esc(loc.faction_color)}">
+            ${thumb ? `<img class="loc-thumb" src="${esc(thumb)}" alt="" />` : ""}
+            <div class="loc-meta">
               <span class="loc-name">${esc(loc.name)}</span>
-              <span class="loc-hp-badge ${loc.guardian ? "guardian" : ""}">
-                ${loc.guardian ? ICONS.shield : ICONS.pillar}${loc.hp}/${loc.max_hp}
-              </span>
+              <div class="loc-hp-row">
+                <span class="loc-hp-num">${loc.guardian ? ICONS.shield : ICONS.pillar}${loc.hp}/${loc.max_hp}</span>
+                ${canSac ? `<span class="sac-tag">Жертва</span>` : ""}
+              </div>
             </div>
-            <div class="loc-hp-track"><div class="loc-hp-fill" style="width:${hpPct}%"></div></div>
-            <div class="loc-desc">${esc(effectShortSummary(loc.effect))}</div>
           </div>`;
       })
       .join("");
 
-    $("my-inplay").innerHTML = (st.me.in_play || [])
+    $("my-inplay").innerHTML = myPlay
+      .map((c) => {
+        const canSac = st.is_my_turn && pendingDiscard === 0 && c.has_sacrifice;
+        return `
+          <span class="played-pill ${c.combo_triggered ? "combo-on" : ""} ${canSac ? "has-sac" : ""}" data-my-inplay="${esc(c.uid)}">
+            <span class="f-dot" style="background:${esc(c.faction_color)}"></span>
+            <span>${esc(c.name)}</span>
+            ${canSac ? `<span class="sac-tag">Жертва</span>` : ""}
+          </span>`;
+      })
+      .join("");
+
+    // 4. Командная полоса ресурсов
+    $("pool-inf").textContent = st.pool.influence || 0;
+    $("pool-mad").textContent = st.pool.madness || 0;
+
+    const hasTrash = st.is_my_turn && (st.pool.trash || 0) > 0;
+    $("btn-mode-trash").classList.toggle("hidden", !hasTrash);
+    $("btn-mode-trash").classList.toggle("active", store.trashMode);
+    $("pool-trash").textContent = st.pool.trash || 0;
+    $("btn-trash-discard").classList.toggle("hidden", !hasTrash);
+
+    const hasDestroy = st.is_my_turn && (st.pool.destroy_loc || 0) > 0;
+    $("btn-mode-destroy").classList.toggle("hidden", !hasDestroy);
+    $("btn-mode-destroy").classList.toggle("active", store.destroyMode);
+    $("pool-destroy").textContent = st.pool.destroy_loc || 0;
+
+    const hasReturn = st.is_my_turn && (st.pool.return_exiled || 0) > 0 && (st.exiled_this_turn || []).length > 0;
+    $("btn-mode-return").classList.toggle("hidden", !hasReturn);
+    $("pool-return").textContent = st.pool.return_exiled || 0;
+
+    const synMap = [
+      { key: "cult", color: "#e04646" },
+      { key: "investigator", color: "#4897f7" },
+      { key: "elder", color: "#a86ef7" },
+    ];
+    $("faction-synergies").innerHTML = synMap
+      .filter((s) => af[s.key] > 0)
       .map(
-        (c) => `
-        <span class="played-chip ${c.combo_triggered ? "combo-on" : ""}">
-          <span class="f-dot" style="background:${esc(c.faction_color)}"></span>
-          <span>${esc(c.name)}</span>
-        </span>`
+        (s) => `<span class="syn-dot-pill ${af[s.key] >= 2 ? "syn-active" : ""}"><span class="f-dot" style="background:${s.color}"></span>${af[s.key]}</span>`
       )
       .join("");
 
+    const hasSimpleInHand = (st.me.hand || []).some((c) => !(c.choices && c.choices.length >= 2));
+    const canPlayAll = st.is_my_turn && pendingDiscard === 0 && !store.trashMode && hasSimpleInHand;
+    $("btn-play-all").classList.toggle("hidden", !canPlayAll);
+
+    const endBtn = $("btn-end-turn");
+    endBtn.disabled = !st.is_my_turn || pendingDiscard > 0;
+    endBtn.textContent = !st.is_my_turn ? "Ход врага" : pendingDiscard > 0 ? `Сброс (${pendingDiscard})` : "Конец хода";
+
+    // 5. Баннер активного режима над рукой
+    const banner = $("mode-banner");
+    const bannerText = $("mode-banner-text");
+    const bannerActs = $("mode-banner-actions");
+    banner.classList.remove("mode-danger");
+
+    const selectedCard = store.selectedHandUid
+      ? (st.me.hand || []).find((c) => c.uid === store.selectedHandUid)
+      : null;
+
+    if (st.is_my_turn && pendingDiscard > 0) {
+      banner.classList.remove("hidden");
+      banner.classList.add("mode-danger");
+      bannerText.textContent = `Сбросьте карту из руки (осталось: ${pendingDiscard})`;
+      bannerActs.innerHTML = "";
+    } else if (st.is_my_turn && store.destroyMode) {
+      banner.classList.remove("hidden");
+      banner.classList.add("mode-danger");
+      bannerText.textContent = "Нажмите на любую локацию соперника, чтобы разрушить её";
+      bannerActs.innerHTML = `<button class="ctrl-mini" id="btn-cancel-mode">Отмена</button>`;
+    } else if (st.is_my_turn && store.trashMode) {
+      banner.classList.remove("hidden");
+      bannerText.textContent = `Очистка (${st.pool.trash}): тапните карту в руке, на рынке (≤6) или в сбросе`;
+      bannerActs.innerHTML = `<button class="ctrl-mini" id="btn-cancel-mode">Готово</button>`;
+    } else if (selectedCard && st.is_my_turn) {
+      banner.classList.remove("hidden");
+      bannerText.textContent = selectedCard.name;
+      const playLbl = selectedCard.choices && selectedCard.choices.length >= 2 ? "Выбрать" : "Сыграть";
+      bannerActs.innerHTML = `
+        <button class="ctrl-mini" id="btn-sel-info">Инфо</button>
+        <button class="ctrl-mini ctrl-green" id="btn-sel-play">${playLbl}</button>
+      `;
+    } else {
+      banner.classList.add("hidden");
+    }
+
+    const cancelBtn = $("btn-cancel-mode");
+    if (cancelBtn) {
+      cancelBtn.onclick = () => { store.trashMode = false; store.destroyMode = false; renderGame(); };
+    }
+    const selInfo = $("btn-sel-info");
+    if (selInfo && selectedCard) selInfo.onclick = () => openCardModal(selectedCard, "hand");
+    const selPlay = $("btn-sel-play");
+    if (selPlay && selectedCard) selPlay.onclick = () => triggerPlayCard(selectedCard);
+
+    // 6. Моя рука и HUD
     $("my-name").textContent = st.me.name;
     $("my-sanity").textContent = st.me.sanity;
-    const myPct = Math.max(0, Math.min(100, (st.me.sanity / st.me.max_sanity) * 100));
+    const myPct = Math.max(0, Math.min(100, (st.me.sanity / 50) * 100));
     $("my-sanity-bar").style.width = `${myPct}%`;
     $("my-deck-cnt").textContent = st.me.deck_count;
     $("my-discard-cnt").textContent = st.me.discard_count;
     $("my-exiled-cnt").textContent = st.me.exiled_count;
 
     const turnBadge = $("turn-indicator");
-    turnBadge.textContent = st.is_my_turn ? `Ход ${st.turn} · Ваш ход` : `Ход ${st.turn} · Ожидание`;
+    turnBadge.textContent = st.is_my_turn ? `Ход ${st.turn} · Ваш` : `Ход ${st.turn} · Враг`;
     turnBadge.classList.toggle("wait", !st.is_my_turn);
-
-    const selectedCard = store.selectedHandUid
-      ? (st.me.hand || []).find((c) => c.uid === store.selectedHandUid)
-      : null;
-
-    if (selectedCard && st.is_my_turn) {
-      $("hand-action-bar").classList.remove("hidden");
-      $("selected-card-label").textContent = selectedCard.name;
-      const actBtn = $("btn-selected-action");
-      actBtn.textContent = store.trashMode ? "Изгнать" : "Разыграть";
-      actBtn.className = store.trashMode ? "ctrl-btn ctrl-trash active" : "ctrl-btn ctrl-primary";
-    } else {
-      $("hand-action-bar").classList.add("hidden");
-    }
 
     $("my-hand").innerHTML = (st.me.hand || [])
       .map((card) => {
         let cls = "";
         if (st.is_my_turn) {
-          cls = store.trashMode ? "trash-target" : "playable";
+          if (pendingDiscard > 0) cls = "discard-target";
+          else if (store.trashMode) cls = "trash-target";
         }
-        const wouldCombo = card.faction !== "starter" && (af[card.faction] || 0) >= 1;
+        const wouldCombo =
+          (card.combo_req === "exiled" && st.turn_flags && st.turn_flags.exiled) ||
+          (card.combo_req === "discarded" && st.turn_flags && st.turn_flags.discarded) ||
+          (card.combo_req === "location" && myLocs.length >= 1) ||
+          (card.combo_req === "faction" && card.faction !== "starter" && (af[card.faction] || 0) >= 1);
+
         return renderTcgCard(card, {
           showCost: false,
           extraClass: cls,
-          selected: store.selectedHandUid === card.uid,
+          selected: pendingDiscard === 0 && store.selectedHandUid === card.uid,
           comboLit: wouldCombo,
         });
       })
       .join("");
 
+    // Финал партии
     if (st.status === "finished") {
       stopPolling();
       const won = Number(st.winner_id) === Number(st.me.user_id);
@@ -901,6 +1076,7 @@
       ...(store.catalog || []),
       ...((window.CardArt && window.CardArt.SHOWCASE_CARDS) || []),
       ...(st ? st.market || [] : []),
+      ...(st ? st.exiled_this_turn || [] : []),
       ...(st && st.me ? st.me.hand || [] : []),
       ...(st && st.me ? st.me.in_play || [] : []),
       ...(st && st.me ? st.me.locations || [] : []),
@@ -915,47 +1091,31 @@
     let timer = null;
     let startX = 0;
     let startY = 0;
+    const clear = () => { if (timer) { clearTimeout(timer); timer = null; } };
 
-    const clear = () => {
-      if (timer) {
-        clearTimeout(timer);
+    container.addEventListener("pointerdown", (e) => {
+      const el = e.target.closest(selector);
+      if (!el) return;
+      const uid = el.getAttribute(attrName);
+      if (!uid) return;
+      startX = e.clientX;
+      startY = e.clientY;
+      clear();
+      timer = setTimeout(() => {
         timer = null;
-      }
-    };
-
-    container.addEventListener(
-      "pointerdown",
-      (e) => {
-        const el = e.target.closest(selector);
-        if (!el) return;
-        const uid = el.getAttribute(attrName);
-        if (!uid) return;
-        startX = e.clientX;
-        startY = e.clientY;
-        clear();
-        timer = setTimeout(() => {
-          timer = null;
-          const card = findCardAnywhere(uid);
-          if (card) {
-            store.longPressBlockUntil = Date.now() + 450;
-            haptic("medium");
-            openCardModal(card, context);
-          }
-        }, 380);
-      },
-      { passive: true }
-    );
-
-    container.addEventListener(
-      "pointermove",
-      (e) => {
-        if (!timer) return;
-        if (Math.hypot(e.clientX - startX, e.clientY - startY) > 9) {
-          clear();
+        const card = findCardAnywhere(uid);
+        if (card) {
+          store.longPressBlockUntil = Date.now() + 450;
+          haptic("medium");
+          openCardModal(card, context);
         }
-      },
-      { passive: true }
-    );
+      }, 360);
+    }, { passive: true });
+
+    container.addEventListener("pointermove", (e) => {
+      if (!timer) return;
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 9) clear();
+    }, { passive: true });
 
     container.addEventListener("pointerup", clear, { passive: true });
     container.addEventListener("pointercancel", clear, { passive: true });
@@ -967,28 +1127,33 @@
   attachLongPress($("my-hand"), "[data-uid]", "data-uid", "hand");
   attachLongPress($("market-cards"), "[data-uid]", "data-uid", "market");
   attachLongPress($("opp-locations"), "[data-opp-loc]", "data-opp-loc", "view");
-  attachLongPress($("my-locations"), "[data-my-loc]", "data-my-loc", "view");
+  attachLongPress($("my-locations"), "[data-my-loc]", "data-my-loc", "my_loc");
+  attachLongPress($("my-inplay"), "[data-my-inplay]", "data-my-inplay", "in_play");
 
   /* События */
   $("btn-create-solo").onclick = () => createRoom("solo");
   $("btn-create-pvp").onclick = () => createRoom("pvp");
   $("btn-join-room").onclick = () => joinRoom($("input-room-code").value);
 
-  $("btn-gallery").onclick = () => {
-    haptic("light");
-    openGalleryModal();
-  };
+  $("btn-gallery").onclick = () => { haptic("light"); openGalleryModal(); };
   $("btn-close-gallery").onclick = () => $("gallery-modal").classList.add("hidden");
 
-  $("btn-boards").onclick = () => {
-    haptic("light");
-    openBoardsModal();
-  };
-  $("btn-game-board").onclick = () => {
-    haptic("light");
-    openBoardsModal();
-  };
+  $("btn-boards").onclick = () => { haptic("light"); openBoardsModal(); };
+  $("btn-game-board").onclick = () => { haptic("light"); openBoardsModal(); };
   $("btn-close-boards").onclick = () => $("boards-modal").classList.add("hidden");
+
+  $("btn-open-log").onclick = () => { haptic("light"); openLogModal(); };
+  $("btn-close-log").onclick = () => $("log-modal").classList.add("hidden");
+
+  $("btn-close-return").onclick = () => $("return-modal").classList.add("hidden");
+  $("return-cards-list").onclick = (e) => {
+    const btn = e.target.closest("[data-return-uid]");
+    if (!btn) return;
+    const uid = btn.getAttribute("data-return-uid");
+    $("return-modal").classList.add("hidden");
+    haptic("success");
+    sendAction({ action: "return_exiled", uid });
+  };
 
   $("boards-grid").onclick = (e) => {
     const card = e.target.closest("[data-board-id]");
@@ -1015,10 +1180,7 @@
     const cardEl = e.target.closest("[data-uid]");
     if (!cardEl) return;
     const card = findCardAnywhere(cardEl.getAttribute("data-uid"));
-    if (card) {
-      haptic("light");
-      openCardModal(card, "view");
-    }
+    if (card) { haptic("light"); openCardModal(card, "view"); }
   };
 
   $("active-rooms-list").onclick = (e) => {
@@ -1027,23 +1189,15 @@
   };
 
   $("btn-back-lobby").onclick = () => loadLobby();
-  $("btn-go-lobby").onclick = () => {
-    $("gameover-modal").classList.add("hidden");
-    loadLobby();
-  };
-
+  $("btn-go-lobby").onclick = () => { $("gameover-modal").classList.add("hidden"); loadLobby(); };
   $("btn-rules").onclick = () => $("rules-modal").classList.remove("hidden");
   $("btn-close-rules").onclick = () => $("rules-modal").classList.add("hidden");
-
-  $("log-bar").onclick = () => $("log-history").classList.toggle("hidden");
 
   $("btn-buy-staple").onclick = () => {
     const st = store.game;
     if (!st || !st.is_my_turn) return;
-    if (st.pool.influence < st.staple.cost) {
-      showToast(`Нужно ${st.staple.cost} Влияния`, true);
-      return;
-    }
+    if (st.me.pending_self_discard > 0) { showToast("Сначала сбросьте карту из руки", true); return; }
+    if (st.pool.influence < st.staple.cost) { showToast(`Нужно ${st.staple.cost} Влияния`, true); return; }
     haptic("light");
     sendAction({ action: "buy_staple" });
   };
@@ -1051,12 +1205,23 @@
   $("market-cards").onclick = (e) => {
     if (Date.now() < store.longPressBlockUntil) return;
     const cardEl = e.target.closest("[data-uid]");
-    if (!cardEl) return;
-    const card = findCardAnywhere(cardEl.getAttribute("data-uid"));
-    if (card) {
-      haptic("light");
-      openCardModal(card, "market");
+    if (!cardEl || !store.game) return;
+    const uid = cardEl.getAttribute("data-uid");
+    const card = findCardAnywhere(uid);
+    if (!card) return;
+
+    if (store.game.is_my_turn && store.trashMode && store.game.pool.trash > 0) {
+      if (card.cost > 6) {
+        showToast("С рынка можно изгонять карты ценой 6 или меньше", true);
+        return;
+      }
+      haptic("warning");
+      sendAction({ action: "trash", zone: "market", uid });
+      return;
     }
+
+    haptic("light");
+    openCardModal(card, "market");
   };
 
   $("my-hand").onclick = (e) => {
@@ -1072,40 +1237,26 @@
       return;
     }
 
+    if (store.game.me.pending_self_discard > 0) {
+      haptic("warning");
+      sendAction({ action: "discard_hand", uid });
+      return;
+    }
+
+    if (store.trashMode) {
+      haptic("warning");
+      sendAction({ action: "trash", zone: "hand", uid });
+      return;
+    }
+
     if (store.selectedHandUid === uid) {
-      store.selectedHandUid = null;
-      if (store.trashMode) {
-        haptic("warning");
-        sendAction({ action: "trash", zone: "hand", uid });
-      } else {
-        haptic("light");
-        sendAction({ action: "play", uid });
-      }
+      triggerPlayCard(card);
       return;
     }
 
     haptic("light");
     store.selectedHandUid = uid;
     renderGame();
-  };
-
-  $("btn-selected-action").onclick = () => {
-    if (!store.selectedHandUid) return;
-    const uid = store.selectedHandUid;
-    store.selectedHandUid = null;
-    if (store.trashMode) {
-      haptic("warning");
-      sendAction({ action: "trash", zone: "hand", uid });
-    } else {
-      haptic("light");
-      sendAction({ action: "play", uid });
-    }
-  };
-
-  $("btn-selected-info").onclick = () => {
-    if (!store.selectedHandUid) return;
-    const card = findCardAnywhere(store.selectedHandUid);
-    if (card) openCardModal(card, "hand");
   };
 
   $("opp-locations").onclick = (e) => {
@@ -1115,6 +1266,13 @@
     const uid = locEl.getAttribute("data-opp-loc");
     const loc = findCardAnywhere(uid);
     if (!loc) return;
+
+    if (store.game.is_my_turn && store.destroyMode && store.game.pool.destroy_loc > 0) {
+      haptic("heavy");
+      store.destroyMode = false;
+      sendAction({ action: "destroy_location", uid });
+      return;
+    }
 
     if (!store.game.is_my_turn || store.game.pool.madness <= 0) {
       openCardModal(loc, "view");
@@ -1129,32 +1287,53 @@
     const locEl = e.target.closest("[data-my-loc]");
     if (!locEl) return;
     const loc = findCardAnywhere(locEl.getAttribute("data-my-loc"));
-    if (loc) openCardModal(loc, "view");
+    if (loc) openCardModal(loc, "my_loc");
   };
 
-  $("btn-attack-player").onclick = () => {
-    haptic("heavy");
-    sendAction({ action: "attack_player" });
+  $("my-inplay").onclick = (e) => {
+    if (Date.now() < store.longPressBlockUntil) return;
+    const el = e.target.closest("[data-my-inplay]");
+    if (!el) return;
+    const card = findCardAnywhere(el.getAttribute("data-my-inplay"));
+    if (card) openCardModal(card, "in_play");
   };
 
-  $("btn-play-all").onclick = () => {
-    store.selectedHandUid = null;
-    haptic("medium");
-    sendAction({ action: "play_all" });
+  $("opp-inplay").onclick = (e) => {
+    const el = e.target.closest("[data-view-uid]");
+    if (!el) return;
+    const card = findCardAnywhere(el.getAttribute("data-view-uid"));
+    if (card) openCardModal(card, "view");
   };
 
-  $("btn-end-turn").onclick = () => {
-    store.selectedHandUid = null;
-    store.trashMode = false;
-    haptic("medium");
-    sendAction({ action: "end_turn" });
-  };
-
-  $("btn-trash-mode").onclick = () => {
+  $("btn-mode-trash").onclick = () => {
     store.trashMode = !store.trashMode;
+    store.destroyMode = false;
     store.selectedHandUid = null;
+    haptic("light");
     renderGame();
   };
+
+  $("btn-mode-destroy").onclick = () => {
+    const st = store.game;
+    if (!st || !st.opponent || !(st.opponent.locations || []).length) {
+      showToast("У соперника сейчас нет локаций на столе");
+      return;
+    }
+    store.destroyMode = !store.destroyMode;
+    store.trashMode = false;
+    store.selectedHandUid = null;
+    haptic("light");
+    renderGame();
+  };
+
+  $("btn-mode-return").onclick = () => {
+    haptic("light");
+    openReturnExiledModal();
+  };
+
+  $("btn-attack-player").onclick = () => { haptic("heavy"); sendAction({ action: "attack_player" }); };
+  $("btn-play-all").onclick = () => { store.selectedHandUid = null; haptic("medium"); sendAction({ action: "play_all" }); };
+  $("btn-end-turn").onclick = () => { store.selectedHandUid = null; store.trashMode = false; store.destroyMode = false; haptic("medium"); sendAction({ action: "end_turn" }); };
 
   $("btn-trash-discard").onclick = () => openDiscardModal();
   $("btn-open-discard").onclick = () => openDiscardModal();
@@ -1171,49 +1350,30 @@
 
   $("btn-share-invite").onclick = () => {
     const link = store.inviteLink;
-    if (!link) {
-      showToast("Ссылка приглашения пока недоступна", true);
-      return;
-    }
+    if (!link) { showToast("Ссылка приглашения пока недоступна", true); return; }
     const text = encodeURIComponent(`Вызываю тебя на дуэль в «Миры Безумия»! Комната: ${store.roomCode}`);
     const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${text}`;
-    if (tg && tg.openTelegramLink) {
-      tg.openTelegramLink(shareUrl);
-    } else {
-      window.open(shareUrl, "_blank");
-    }
+    if (tg && tg.openTelegramLink) tg.openTelegramLink(shareUrl);
+    else window.open(shareUrl, "_blank");
   };
 
   $("btn-copy-link").onclick = async () => {
     const link = store.inviteLink || store.roomCode;
-    try {
-      await navigator.clipboard.writeText(link);
-      haptic("success");
-      showToast("Ссылка скопирована");
-    } catch (_) {
-      showToast(`Код комнаты: ${store.roomCode}`);
-    }
+    try { await navigator.clipboard.writeText(link); haptic("success"); showToast("Ссылка скопирована"); }
+    catch (_) { showToast(`Код комнаты: ${store.roomCode}`); }
   };
 
   $("btn-cancel-wait").onclick = async () => {
     if (!store.roomCode) return;
-    try {
-      await api(`/api/rooms/${store.roomCode}/surrender`, { method: "POST" });
-      loadLobby();
-    } catch (err) {
-      showToast(err.message, true);
-    }
+    try { await api(`/api/rooms/${store.roomCode}/surrender`, { method: "POST" }); loadLobby(); }
+    catch (err) { showToast(err.message, true); }
   };
 
   $("btn-surrender").onclick = async () => {
     if (!store.roomCode) return;
     if (!confirm("Точно сдаться в этой партии?")) return;
-    try {
-      const data = await api(`/api/rooms/${store.roomCode}/surrender`, { method: "POST" });
-      applyNewState(data.state);
-    } catch (err) {
-      showToast(err.message, true);
-    }
+    try { const data = await api(`/api/rooms/${store.roomCode}/surrender`, { method: "POST" }); applyNewState(data.state); }
+    catch (err) { showToast(err.message, true); }
   };
 
   document.querySelectorAll(".modal-backdrop").forEach((bg) => {
@@ -1227,16 +1387,11 @@
     const urlParams = new URLSearchParams(window.location.search);
     let initialRoom = (urlParams.get("room") || "").trim().toUpperCase();
     if (!initialRoom && tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) {
-      initialRoom = String(tg.initDataUnsafe.start_param)
-        .replace(/^join_/i, "")
-        .trim()
-        .toUpperCase();
+      initialRoom = String(tg.initDataUnsafe.start_param).replace(/^join_/i, "").trim().toUpperCase();
     }
 
     await loadLobby();
-    if (initialRoom) {
-      await joinRoom(initialRoom);
-    }
+    if (initialRoom) await joinRoom(initialRoom);
   }
 
   boot();
