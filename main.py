@@ -71,6 +71,7 @@ last_notify_ts: dict[str, float] = {}
 bot_info: dict[str, Any] = {"username": "", "first_name": "Миры Безумия"}
 art_manifest: dict[str, str] = {}
 board_manifest: dict[str, str] = {}
+ambient_audio_url: str = ""
 catalog_cards: list[dict[str, Any]] = []
 
 
@@ -199,6 +200,24 @@ def optimize_assets() -> tuple[dict[str, str], dict[str, str]]:
 
     logger.info("Загружено артов карт: %d | полей боя: %d", len(cards_map), len(boards_map))
     return cards_map, boards_map
+
+
+
+def find_ambient_audio() -> str:
+    """Если пользователь загрузит свой ambient.mp3 / .ogg в web/ или web/art/, сервер отдаст его."""
+    audio_exts = (".mp3", ".ogg", ".m4a", ".wav")
+    search_dirs = [WEB_DIR, ART_SRC_DIR]
+    for folder in search_dirs:
+        if not folder.exists():
+            continue
+        for ext in audio_exts:
+            cand = folder / f"ambient{ext}"
+            if cand.exists() and cand.is_file():
+                rel = cand.relative_to(WEB_DIR).as_posix()
+                ver = int(cand.stat().st_mtime)
+                logger.info("Найден пользовательский саундтрек: %s", rel)
+                return f"/static/{quote(rel)}?v={ver}"
+    return ""
 
 
 def get_room_lock(code: str) -> asyncio.Lock:
@@ -428,6 +447,7 @@ async def handle_art_manifest(request: web.Request) -> web.Response:
             "arts": art_manifest,
             "boards": board_manifest,
             "catalog": catalog_cards,
+            "ambient_url": ambient_audio_url,
         }
     )
 
@@ -449,7 +469,7 @@ async def handle_index(request: web.Request) -> web.StreamResponse:
 async def handle_bootstrap(request: web.Request) -> web.Response:
     user = authenticate_request(request)
     stats = db.get_player_stats(user["user_id"])
-    active_rooms = db.get_user_active_rooms(user["user_id"], limit=6)
+    active_rooms = db.get_user_active_rooms(user["user_id"], limit=15)
     return json_ok(
         {
             "user": user,
@@ -459,6 +479,7 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
             "arts": art_manifest,
             "boards": board_manifest,
             "catalog": catalog_cards,
+            "ambient_url": ambient_audio_url,
         }
     )
 
@@ -692,6 +713,56 @@ async def handle_surrender(request: web.Request) -> web.Response:
         return json_ok({"code": code, "state": get_public_state(state, user["user_id"])})
 
 
+
+
+async def handle_dismiss_room(request: web.Request) -> web.Response:
+    user = authenticate_request(request)
+    code = request.match_info["code"].strip().upper()
+
+    async with get_room_lock(code):
+        room = db.get_room(code)
+        if not room:
+            return json_err("Комната не найдена.", status=404)
+
+        state = room["state"]
+        me = next((p for p in state["players"] if p["user_id"] == user["user_id"]), None)
+        if not me:
+            return json_err("Вы не участвуете в этой партии.", status=403)
+
+        if state.get("status") in ("waiting", "active"):
+            state["status"] = "cancelled"
+            state.setdefault("log", []).append(f"{me['name']} удалил(а) партию из списка.")
+            db.update_room(code, state)
+
+    return json_ok({"dismissed": code})
+
+
+async def handle_clear_rooms(request: web.Request) -> web.Response:
+    user = authenticate_request(request)
+    rooms = db.get_user_active_rooms(user["user_id"], limit=50)
+    cleared = 0
+
+    for r in rooms:
+        code = str(r.get("code") or "").strip().upper()
+        if not code:
+            continue
+        async with get_room_lock(code):
+            room = db.get_room(code)
+            if not room:
+                continue
+            state = room["state"]
+            me = next((p for p in state["players"] if p["user_id"] == user["user_id"]), None)
+            if not me:
+                continue
+            if state.get("status") in ("waiting", "active"):
+                state["status"] = "cancelled"
+                state.setdefault("log", []).append(f"{me['name']} очистил(а) список партий.")
+                db.update_room(code, state)
+                cleared += 1
+
+    return json_ok({"cleared_count": cleared})
+
+
 # --- Telegram Bot Long Polling ---
 
 
@@ -864,9 +935,10 @@ async def on_cleanup(app: web.Application) -> None:
 
 
 def create_app() -> web.Application:
-    global art_manifest, board_manifest, catalog_cards
+    global art_manifest, board_manifest, catalog_cards, ambient_audio_url
     art_manifest, board_manifest = optimize_assets()
     catalog_cards = load_catalog_cards()
+    ambient_audio_url = find_ambient_audio()
 
     app = web.Application()
     app.on_startup.append(on_startup)
@@ -881,6 +953,8 @@ def create_app() -> web.Application:
     app.router.add_get("/api/rooms/{code}/state", handle_get_room_state)
     app.router.add_post("/api/rooms/{code}/action", handle_room_action)
     app.router.add_post("/api/rooms/{code}/surrender", handle_surrender)
+    app.router.add_post("/api/rooms/{code}/dismiss", handle_dismiss_room)
+    app.router.add_post("/api/rooms/clear", handle_clear_rooms)
 
     if WEB_DIR.exists():
         app.router.add_static("/static/", path=str(WEB_DIR), name="static")
