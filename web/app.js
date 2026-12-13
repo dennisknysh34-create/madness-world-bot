@@ -34,6 +34,8 @@
     roomCode: null,
     inviteLink: "",
     game: null,
+    catalog: [],
+    galleryFilter: "all",
     pollTimer: null,
     trashMode: false,
     selectedHandUid: null,
@@ -223,12 +225,21 @@
     store.prevSanity.opp = nextOpp;
   }
 
+  function updateCatalog(catalog) {
+    if (Array.isArray(catalog) && catalog.length > 0) {
+      store.catalog = catalog;
+      const lbl = $("btn-gallery-label");
+      if (lbl) lbl.textContent = `Галерея всех карт (${catalog.length})`;
+    }
+  }
+
   async function loadArtManifest() {
     try {
       const res = await fetch("/api/art-manifest");
       const data = await res.json();
-      if (data && data.ok && data.arts && window.CardArt) {
-        window.CardArt.setManifest(data.arts);
+      if (data && data.ok) {
+        if (data.arts && window.CardArt) window.CardArt.setManifest(data.arts);
+        updateCatalog(data.catalog);
       }
     } catch (_) {}
   }
@@ -247,6 +258,7 @@
       if (data.arts && window.CardArt) {
         window.CardArt.setManifest(data.arts);
       }
+      updateCatalog(data.catalog);
       store.user = data.user;
       store.botUsername = data.bot_username || "";
       $("player-name").textContent = data.user.name;
@@ -350,9 +362,6 @@
     }
   }
 
-  /* Вертикальная Full-Art 2:3 карта:
-     - В галерее (galleryMode: true): чистый арт + только название в самом низу (~16% высоты)
-     - На игровом столе: компактные однострочные значки [иконка + цифра] (~30% высоты), подробности по удержанию */
   function renderTcgCard(card, opts = {}) {
     const effRows = getEffectRows(card.effect);
     const comboRows = getEffectRows(card.combo);
@@ -422,11 +431,44 @@
     `;
   }
 
-  function openGalleryModal() {
-    const cards = (window.CardArt && window.CardArt.SHOWCASE_CARDS) || [];
-    $("gallery-grid").innerHTML = cards
+  function getGalleryCards() {
+    if (store.catalog && store.catalog.length > 0) return store.catalog;
+    return (window.CardArt && window.CardArt.SHOWCASE_CARDS) || [];
+  }
+
+  function renderGalleryContent() {
+    const allCards = getGalleryCards();
+    const matchFaction = (card, filter) => {
+      if (filter === "all") return true;
+      if (filter === "starter") return card.faction === "starter" || card.faction === "neutral";
+      return card.faction === filter;
+    };
+
+    const tabs = [
+      { id: "all", label: "Все" },
+      { id: "starter", label: "Базовые" },
+      { id: "cult", label: "Культисты" },
+      { id: "investigator", label: "Сыщики" },
+      { id: "elder", label: "Древние" },
+    ];
+
+    $("gallery-title").textContent = `Галерея карт (${allCards.length})`;
+    $("gallery-tabs").innerHTML = tabs
+      .map((t) => {
+        const cnt = allCards.filter((c) => matchFaction(c, t.id)).length;
+        const active = store.galleryFilter === t.id ? "active" : "";
+        return `<button class="gal-tab ${active}" data-gal-filter="${t.id}">${t.label} (${cnt})</button>`;
+      })
+      .join("");
+
+    const filtered = allCards.filter((c) => matchFaction(c, store.galleryFilter));
+    $("gallery-grid").innerHTML = filtered
       .map((card) => renderTcgCard(card, { showCost: card.cost > 0, galleryMode: true }))
       .join("");
+  }
+
+  function openGalleryModal() {
+    renderGalleryContent();
     $("gallery-modal").classList.remove("hidden");
   }
 
@@ -774,6 +816,7 @@
   function findCardAnywhere(uid) {
     const st = store.game;
     const pools = [
+      ...(store.catalog || []),
       ...((window.CardArt && window.CardArt.SHOWCASE_CARDS) || []),
       ...(st ? st.market || [] : []),
       ...(st && st.me ? st.me.hand || [] : []),
@@ -786,7 +829,6 @@
     return pools.find((c) => c.uid === uid) || null;
   }
 
-  /* Универсальный обработчик удержания (Long-Press 380ms) с отменой при скролле */
   function attachLongPress(container, selector, attrName, context) {
     let timer = null;
     let startX = 0;
@@ -855,6 +897,14 @@
     openGalleryModal();
   };
   $("btn-close-gallery").onclick = () => $("gallery-modal").classList.add("hidden");
+
+  $("gallery-tabs").onclick = (e) => {
+    const tab = e.target.closest("[data-gal-filter]");
+    if (!tab) return;
+    store.galleryFilter = tab.getAttribute("data-gal-filter") || "all";
+    haptic("light");
+    renderGalleryContent();
+  };
 
   $("gallery-grid").onclick = (e) => {
     const cardEl = e.target.closest("[data-uid]");
