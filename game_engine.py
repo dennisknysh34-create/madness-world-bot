@@ -1,903 +1,904 @@
 from __future__ import annotations
 
+import asyncio
+import hashlib
+import hmac
+import json
+import logging
+import os
 import random
+import time
+from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qsl, quote
 
-from cards_db import (
-    FACTIONS,
-    MAX_EXILE_COST,
-    MAX_SANITY,
-    STAPLE_CARD_ID,
-    STARTING_SANITY,
-    build_market_deck_ids,
-    build_starter_deck_ids,
-    get_card,
+import aiohttp
+from aiohttp import web
+
+try:
+    from PIL import Image, ImageOps
+except ImportError:
+    Image = None  # type: ignore[assignment]
+    ImageOps = None  # type: ignore[assignment]
+
+import cards_db
+from database import Database
+from game_engine import (
+    GameError,
+    attack_location,
+    attack_player,
+    buy_market_card,
+    buy_staple_card,
+    create_game_state,
+    destroy_location_effect,
+    discard_from_hand,
+    end_turn,
+    get_public_state,
+    join_game_state,
+    play_all_cards,
+    play_card,
+    retrieve_exiled_card,
+    sacrifice_card,
+    trash_card,
 )
 
-BOT_USER_ID = -1
-BOT_NAME = "Древний (ИИ)"
-MARKET_SIZE = 5
-MAX_LOG_ITEMS = 30
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+logger = logging.getLogger("cthulhu-deck")
+
+BASE_DIR = Path(__file__).resolve().parent
+WEB_DIR = BASE_DIR / "web"
+ART_SRC_DIR = WEB_DIR / "art"
+ART_OPT_DIR = WEB_DIR / "art_opt"
+
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
+RAW_WEBAPP_URL = os.environ.get("WEBAPP_URL", "").strip().rstrip("/")
+INIT_DATA_MAX_AGE_SEC = 86400
+
+FACTION_META: dict[str, tuple[str, str, int]] = {
+    "starter": ("Базовая", "#8b949e", 0),
+    "neutral": ("Базовая", "#8b949e", 0),
+    "cult": ("Культисты", "#e04646", 1),
+    "investigator": ("Сыщики", "#4897f7", 2),
+    "elder": ("Древние", "#a86ef7", 3),
+}
+
+db = Database()
+room_locks: dict[str, asyncio.Lock] = {}
+last_notify_ts: dict[str, float] = {}
+bot_info: dict[str, Any] = {"username": "", "first_name": "Миры Безумия"}
+art_manifest: dict[str, str] = {}
+board_manifest: dict[str, str] = {}
+catalog_cards: list[dict[str, Any]] = []
 
 
-class GameError(Exception):
-    pass
+def _extract_card_dict(raw: Any, fallback_id: str = "") -> dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        return None
+    if not ("name" in raw and "faction" in raw and "effect" in raw):
+        return None
 
+    cid = str(raw.get("card_id") or raw.get("id") or fallback_id).strip().lower()
+    if not cid:
+        return None
 
-def _empty_pool() -> dict[str, int]:
+    faction = str(raw.get("faction") or "starter").strip().lower()
+    f_name, f_color, _ = FACTION_META.get(faction, ("Базовая", "#8b949e", 0))
+    sac = dict(raw.get("sacrifice") or {})
     return {
-        "influence": 0,
-        "madness": 0,
-        "trash": 0,
-        "destroy_loc": 0,
-        "retrieve": 0,
+        "uid": f"cat_{cid}",
+        "card_id": cid,
+        "name": str(raw.get("name") or cid),
+        "faction": faction,
+        "faction_name": str(raw.get("faction_name") or f_name),
+        "faction_color": str(raw.get("faction_color") or f_color),
+        "type": str(raw.get("type") or "entity"),
+        "cost": int(raw.get("cost") or 0),
+        "defense": int(raw.get("defense") or 0),
+        "guardian": bool(raw.get("guardian", False)),
+        "effect": dict(raw.get("effect") or {}),
+        "choices": list(raw.get("choices") or []),
+        "combo_req": str(raw.get("combo_req") or "faction"),
+        "combo": dict(raw.get("combo") or {}),
+        "sacrifice": sac,
+        "has_sacrifice": any(v > 0 for v in sac.values()),
     }
 
 
-def _ensure_compat(state: dict[str, Any]) -> None:
-    """Гарантирует совместимость со старыми партиями из базы SQLite."""
-    pool = state.setdefault("pool", _empty_pool())
-    for k in ("influence", "madness", "trash", "destroy_loc", "retrieve"):
-        pool.setdefault(k, 0)
-    state.setdefault("exiled_this_turn", [])
-    state.setdefault("exiled_happened_this_turn", False)
-    state.setdefault("discarded_this_turn", False)
-    for p in state.get("players", []):
-        p.setdefault("pending_discard", 0)
-        p.setdefault("pending_self_discard", 0)
-        p.setdefault("exiled_count", 0)
+def load_catalog_cards() -> list[dict[str, Any]]:
+    found: dict[str, dict[str, Any]] = {}
+    for elem in getattr(cards_db, "ALL_CARDS", []):
+        item = _extract_card_dict(elem)
+        if item:
+            found[item["card_id"]] = item
 
-
-def _next_uid(state: dict[str, Any]) -> str:
-    state["uid_seq"] += 1
-    return f"c{state['uid_seq']}"
-
-
-def _make_instance(state: dict[str, Any], card_id: str) -> dict[str, Any]:
-    card = get_card(card_id)
-    inst: dict[str, Any] = {
-        "uid": _next_uid(state),
-        "card_id": card["id"],
-        "combo_triggered": False,
-    }
-    if card["type"] == "location":
-        inst["hp"] = int(card["defense"])
-        inst["max_hp"] = int(card["defense"])
-    return inst
-
-
-def _add_log(state: dict[str, Any], text: str) -> None:
-    state["log"].append(text)
-    if len(state["log"]) > MAX_LOG_ITEMS:
-        state["log"] = state["log"][-MAX_LOG_ITEMS:]
-
-
-def _make_player(state: dict[str, Any], user_id: int, name: str, is_bot: bool = False) -> dict[str, Any]:
-    deck_ids = build_starter_deck_ids()
-    random.shuffle(deck_ids)
-    deck = [_make_instance(state, cid) for cid in deck_ids]
-    return {
-        "user_id": user_id,
-        "name": (name or "Игрок").strip()[:30],
-        "is_bot": is_bot,
-        "sanity": STARTING_SANITY,
-        "deck": deck,
-        "hand": [],
-        "in_play": [],
-        "locations": [],
-        "discard": [],
-        "pending_discard": 0,
-        "pending_self_discard": 0,
-        "exiled_count": 0,
-    }
-
-
-def _draw_cards(player: dict[str, Any], count: int) -> list[dict[str, Any]]:
-    drawn: list[dict[str, Any]] = []
-    for _ in range(count):
-        if not player["deck"]:
-            if not player["discard"]:
-                break
-            player["deck"] = player["discard"]
-            player["discard"] = []
-            random.shuffle(player["deck"])
-        card_inst = player["deck"].pop()
-        card_inst["combo_triggered"] = False
-        player["hand"].append(card_inst)
-        drawn.append(card_inst)
-    return drawn
-
-
-def _refill_market(state: dict[str, Any]) -> None:
-    while len(state["market"]) < MARKET_SIZE and state["market_deck"]:
-        cid = state["market_deck"].pop()
-        state["market"].append(_make_instance(state, cid))
-
-
-def _reset_turn_state(state: dict[str, Any]) -> None:
-    state["pool"] = _empty_pool()
-    state["exiled_this_turn"] = []
-    state["exiled_happened_this_turn"] = False
-    state["discarded_this_turn"] = False
-
-
-def _has_eff(eff: dict[str, int] | None) -> bool:
-    return bool(eff and any(v > 0 for v in eff.values()))
-
-
-def create_game_state(code: str, mode: str, host_id: int, host_name: str) -> dict[str, Any]:
-    market_deck = build_market_deck_ids()
-    random.shuffle(market_deck)
-
-    state: dict[str, Any] = {
-        "code": code.upper(),
-        "mode": mode,
-        "status": "waiting",
-        "turn": 1,
-        "active_idx": 0,
-        "winner_id": None,
-        "stats_recorded": False,
-        "uid_seq": 0,
-        "market_deck": market_deck,
-        "market": [],
-        "pool": _empty_pool(),
-        "exiled_this_turn": [],
-        "exiled_happened_this_turn": False,
-        "discarded_this_turn": False,
-        "players": [],
-        "log": [],
-    }
-    _refill_market(state)
-
-    host = _make_player(state, host_id, host_name, is_bot=False)
-    state["players"].append(host)
-
-    if mode == "solo":
-        bot = _make_player(state, BOT_USER_ID, BOT_NAME, is_bot=True)
-        state["players"].append(bot)
-        state["status"] = "active"
-        state["active_idx"] = 0
-        _draw_cards(state["players"][0], 3)
-        _draw_cards(state["players"][1], 5)
-        _add_log(state, f"Партия против ИИ началась! {host['name']} ходит первым (3 карты).")
-    else:
-        _add_log(state, f"{host['name']} создал(а) комнату {code.upper()}. Ждём соперника...")
-
-    return state
-
-
-def join_game_state(state: dict[str, Any], guest_id: int, guest_name: str) -> dict[str, Any]:
-    _ensure_compat(state)
-    if state["status"] != "waiting":
-        for p in state["players"]:
-            if p["user_id"] == guest_id:
-                return state
-        raise GameError("Комната уже занята или партия завершена.")
-
-    if state["players"][0]["user_id"] == guest_id:
-        return state
-
-    guest = _make_player(state, guest_id, guest_name, is_bot=False)
-    state["players"].append(guest)
-    state["status"] = "active"
-    state["active_idx"] = random.choice([0, 1])
-
-    first = state["players"][state["active_idx"]]
-    second = state["players"][1 - state["active_idx"]]
-    _draw_cards(first, 3)
-    _draw_cards(second, 5)
-    _add_log(state, f"{guest['name']} присоединился(ась)! Первым ходит {first['name']} (3 карты).")
-    return state
-
-
-def _get_active_and_opp(
-    state: dict[str, Any], user_id: int, allow_during_discard: bool = False
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    _ensure_compat(state)
-    if state["status"] != "active":
-        raise GameError("Партия сейчас не активна.")
-    active = state["players"][state["active_idx"]]
-    if active["user_id"] != user_id:
-        raise GameError("Сейчас ход соперника.")
-    if not active["hand"] and active["pending_self_discard"] > 0:
-        active["pending_self_discard"] = 0
-    if not allow_during_discard and active["pending_self_discard"] > 0:
-        raise GameError(
-            f"Сначала выберите карту из руки для сброса (осталось: {active['pending_self_discard']})."
+    cards = list(found.values())
+    cards.sort(
+        key=lambda c: (
+            FACTION_META.get(c["faction"], ("", "", 9))[2],
+            c["cost"],
+            c["name"],
         )
-    opp = state["players"][1 - state["active_idx"]]
-    return active, opp
-
-
-def _apply_effect(
-    state: dict[str, Any],
-    player: dict[str, Any],
-    opp: dict[str, Any],
-    eff: dict[str, int],
-    source_label: str,
-    prefix: str = "",
-) -> None:
-    parts: list[str] = []
-    if eff.get("influence", 0) > 0:
-        state["pool"]["influence"] += eff["influence"]
-        parts.append(f"+{eff['influence']} Влияние")
-    if eff.get("madness", 0) > 0:
-        state["pool"]["madness"] += eff["madness"]
-        parts.append(f"+{eff['madness']} Урон")
-    if eff.get("heal", 0) > 0:
-        old_s = player["sanity"]
-        player["sanity"] = min(MAX_SANITY, player["sanity"] + eff["heal"])
-        gained = player["sanity"] - old_s
-        if gained > 0:
-            parts.append(f"+{gained} Рассудок")
-    if eff.get("draw", 0) > 0:
-        drawn = _draw_cards(player, eff["draw"])
-        if drawn:
-            parts.append(f"добор +{len(drawn)}")
-    if eff.get("self_discard", 0) > 0:
-        need = min(eff["self_discard"], len(player["hand"]))
-        if need > 0:
-            player["pending_self_discard"] += need
-            parts.append(f"сброс {need}")
-    if eff.get("trash", 0) > 0:
-        state["pool"]["trash"] += eff["trash"]
-        parts.append(f"отречение {eff['trash']}")
-    if eff.get("opp_discard", 0) > 0:
-        opp["pending_discard"] = min(2, opp["pending_discard"] + eff["opp_discard"])
-        state["discarded_this_turn"] = True
-        parts.append(f"сброс врагу ({eff['opp_discard']})")
-    if eff.get("destroy_loc", 0) > 0:
-        state["pool"]["destroy_loc"] += eff["destroy_loc"]
-        parts.append("разрушить локацию")
-    if eff.get("retrieve", 0) > 0:
-        state["pool"]["retrieve"] += eff["retrieve"]
-        parts.append("вернуть карту")
-
-    if parts and prefix:
-        _add_log(state, f"{prefix} «{source_label}»: {', '.join(parts)}.")
-
-
-def _check_triggers(state: dict[str, Any], player: dict[str, Any], opp: dict[str, Any]) -> None:
-    for _ in range(5):
-        fired_any = False
-        board_cards = player["in_play"] + player["locations"]
-        f_counts: dict[str, int] = {}
-        for inst in board_cards:
-            f = get_card(inst["card_id"])["faction"]
-            if f != "starter":
-                f_counts[f] = f_counts.get(f, 0) + 1
-        loc_count = len(player["locations"])
-
-        for inst in board_cards:
-            if inst.get("combo_triggered"):
-                continue
-            card = get_card(inst["card_id"])
-            if not _has_eff(card.get("combo")):
-                continue
-
-            req = card.get("combo_req", "faction")
-            met = False
-            if req == "faction":
-                met = card["faction"] != "starter" and f_counts.get(card["faction"], 0) >= 2
-            elif req == "location":
-                met = (loc_count >= 2) if card["type"] == "location" else (loc_count >= 1)
-            elif req == "exiled":
-                met = bool(state.get("exiled_happened_this_turn"))
-            elif req == "discarded":
-                met = bool(state.get("discarded_this_turn"))
-
-            if met:
-                inst["combo_triggered"] = True
-                fired_any = True
-                _apply_effect(state, player, opp, card["combo"], card["name"], prefix="Комбо")
-
-        if not fired_any:
-            break
-
-
-def discard_from_hand(state: dict[str, Any], user_id: int, uid: str) -> dict[str, Any]:
-    player, opp = _get_active_and_opp(state, user_id, allow_during_discard=True)
-    if player["pending_self_discard"] <= 0:
-        raise GameError("Сейчас не требуется сбрасывать карты.")
-
-    idx = next((i for i, c in enumerate(player["hand"]) if c["uid"] == uid), None)
-    if idx is None:
-        raise GameError("Карта не найдена в вашей руке.")
-
-    dropped = player["hand"].pop(idx)
-    dropped["combo_triggered"] = False
-    player["discard"].append(dropped)
-    player["pending_self_discard"] = max(0, player["pending_self_discard"] - 1)
-    if not player["hand"]:
-        player["pending_self_discard"] = 0
-
-    state["discarded_this_turn"] = True
-    _add_log(state, f"{player['name']} сбрасывает «{get_card(dropped['card_id'])['name']}».")
-    _check_triggers(state, player, opp)
-    return state
-
-
-def play_card(state: dict[str, Any], user_id: int, uid: str, choice: int | None = None) -> dict[str, Any]:
-    player, opp = _get_active_and_opp(state, user_id)
-    idx = next((i for i, c in enumerate(player["hand"]) if c["uid"] == uid), None)
-    if idx is None:
-        raise GameError("Эта карта не найдена в вашей руке.")
-
-    inst = player["hand"][idx]
-    card = get_card(inst["card_id"])
-    choices = card.get("choices") or []
-
-    chosen_eff: dict[str, int] | None = None
-    if choices:
-        if choice not in (0, 1):
-            raise GameError("Выберите один из двух эффектов карты.")
-        chosen_eff = choices[choice]
-
-    player["hand"].pop(idx)
-    inst["combo_triggered"] = False
-
-    if card["type"] == "location":
-        inst["hp"] = int(card["defense"])
-        inst["max_hp"] = int(card["defense"])
-        player["locations"].append(inst)
-        _add_log(state, f"{player['name']} выставляет локацию «{card['name']}» ({card['defense']}).")
-    else:
-        player["in_play"].append(inst)
-
-    if _has_eff(card.get("effect")):
-        _apply_effect(state, player, opp, card["effect"], card["name"])
-    if chosen_eff and _has_eff(chosen_eff):
-        _apply_effect(state, player, opp, chosen_eff, card["name"], prefix="Выбор")
-
-    _check_triggers(state, player, opp)
-    return state
-
-
-def play_all_cards(state: dict[str, Any], user_id: int) -> dict[str, Any]:
-    """Разыгрывает только простые карты без выбора «ИЛИ» и без обязательного сброса."""
-    player, _ = _get_active_and_opp(state, user_id)
-    if not player["hand"]:
-        raise GameError("В руке нет карт для розыгрыша.")
-
-    played_any = False
-    for _ in range(20):
-        if player["pending_self_discard"] > 0:
-            break
-        nxt = next(
-            (
-                c
-                for c in player["hand"]
-                if not get_card(c["card_id"]).get("choices")
-                and get_card(c["card_id"])["effect"].get("self_discard", 0) == 0
-            ),
-            None,
-        )
-        if not nxt:
-            break
-        play_card(state, user_id, nxt["uid"])
-        played_any = True
-
-    if not played_any:
-        raise GameError("Оставшиеся карты в руке требуют вашего выбора.")
-    return state
-
-
-def sacrifice_card(state: dict[str, Any], user_id: int, uid: str) -> dict[str, Any]:
-    player, opp = _get_active_and_opp(state, user_id)
-    zone_name = None
-    idx = None
-    for z in ("in_play", "locations"):
-        found = next((i for i, c in enumerate(player[z]) if c["uid"] == uid), None)
-        if found is not None:
-            zone_name = z
-            idx = found
-            break
-
-    if zone_name is None or idx is None:
-        raise GameError("Карта для жертвы не найдена на вашем столе.")
-
-    inst = player[zone_name][idx]
-    card = get_card(inst["card_id"])
-    sac_eff = card.get("sacrifice") or {}
-    if not _has_eff(sac_eff):
-        raise GameError("У этой карты нет способности Жертвы.")
-
-    removed = player[zone_name].pop(idx)
-    removed["combo_triggered"] = False
-    if card["type"] == "location":
-        removed["hp"] = int(card["defense"])
-        removed["max_hp"] = int(card["defense"])
-
-    player["exiled_count"] += 1
-    state["exiled_this_turn"].append(removed)
-    state["exiled_happened_this_turn"] = True
-
-    _apply_effect(state, player, opp, sac_eff, card["name"], prefix="Жертва")
-    _check_triggers(state, player, opp)
-    return state
-
-
-def buy_market_card(state: dict[str, Any], user_id: int, uid: str) -> dict[str, Any]:
-    player, _ = _get_active_and_opp(state, user_id)
-    idx = next((i for i, c in enumerate(state["market"]) if c["uid"] == uid), None)
-    if idx is None:
-        raise GameError("Карта на рынке не найдена.")
-
-    inst = state["market"][idx]
-    card = get_card(inst["card_id"])
-    if state["pool"]["influence"] < card["cost"]:
-        raise GameError(f"Не хватает влияния: нужно {card['cost']}, есть {state['pool']['influence']}.")
-
-    state["pool"]["influence"] -= card["cost"]
-    bought = state["market"].pop(idx)
-    bought["combo_triggered"] = False
-    player["discard"].append(bought)
-    _refill_market(state)
-    _add_log(state, f"{player['name']} покупает «{card['name']}» за {card['cost']} Влияния.")
-    return state
-
-
-def buy_staple_card(state: dict[str, Any], user_id: int) -> dict[str, Any]:
-    player, _ = _get_active_and_opp(state, user_id)
-    card = get_card(STAPLE_CARD_ID)
-    if state["pool"]["influence"] < card["cost"]:
-        raise GameError(f"Не хватает влияния: нужно {card['cost']}, есть {state['pool']['influence']}.")
-
-    state["pool"]["influence"] -= card["cost"]
-    player["discard"].append(_make_instance(state, STAPLE_CARD_ID))
-    _add_log(state, f"{player['name']} нанимает «{card['name']}» за {card['cost']} Влияния.")
-    return state
-
-
-def trash_card(state: dict[str, Any], user_id: int, zone: str, uid: str) -> dict[str, Any]:
-    player, opp = _get_active_and_opp(state, user_id)
-    if state["pool"]["trash"] <= 0:
-        raise GameError("Нет доступных зарядов отречения в этом ходу.")
-    if zone not in ("hand", "discard", "market"):
-        raise GameError("Отрекаться можно от карт из руки, сброса или рынка.")
-
-    pile = state["market"] if zone == "market" else player[zone]
-    idx = next((i for i, c in enumerate(pile) if c["uid"] == uid), None)
-    if idx is None:
-        raise GameError("Карта для отречения не найдена.")
-
-    card = get_card(pile[idx]["card_id"])
-    if card["cost"] > MAX_EXILE_COST:
-        raise GameError(f"Отречься можно только от карты ценой {MAX_EXILE_COST} или меньше.")
-
-    removed = pile.pop(idx)
-    removed["combo_triggered"] = False
-    state["pool"]["trash"] -= 1
-    player["exiled_count"] += 1
-    state["exiled_this_turn"].append(removed)
-    state["exiled_happened_this_turn"] = True
-
-    if zone == "market":
-        _refill_market(state)
-        zone_ru = "рынка"
-    elif zone == "hand":
-        zone_ru = "руки"
-    else:
-        zone_ru = "сброса"
-
-    _add_log(state, f"{player['name']} отрекается от «{card['name']}» ({zone_ru}).")
-    _check_triggers(state, player, opp)
-    return state
-
-
-def retrieve_exiled_card(state: dict[str, Any], user_id: int, uid: str) -> dict[str, Any]:
-    player, _ = _get_active_and_opp(state, user_id)
-    if state["pool"]["retrieve"] <= 0:
-        raise GameError("Нет доступных зарядов возврата карты.")
-
-    idx = next((i for i, c in enumerate(state["exiled_this_turn"]) if c["uid"] == uid), None)
-    if idx is None:
-        raise GameError("Эта карта не найдена среди изгнанных в текущем ходу.")
-
-    restored = state["exiled_this_turn"].pop(idx)
-    restored["combo_triggered"] = False
-    card = get_card(restored["card_id"])
-    if card["type"] == "location":
-        restored["hp"] = int(card["defense"])
-        restored["max_hp"] = int(card["defense"])
-
-    # Конец списка deck — верх колоды (pop берет с конца)
-    player["deck"].append(restored)
-    state["pool"]["retrieve"] -= 1
-    _add_log(state, f"{player['name']} возвращает «{card['name']}» на верх колоды.")
-    return state
-
-
-def destroy_location_effect(state: dict[str, Any], user_id: int, uid: str) -> dict[str, Any]:
-    player, opp = _get_active_and_opp(state, user_id)
-    if state["pool"]["destroy_loc"] <= 0:
-        raise GameError("Нет эффекта мгновенного разрушения локации.")
-
-    idx = next((i for i, loc in enumerate(opp["locations"]) if loc["uid"] == uid), None)
-    if idx is None:
-        raise GameError("Локация соперника не найдена.")
-
-    destroyed = opp["locations"].pop(idx)
-    card = get_card(destroyed["card_id"])
-    destroyed["hp"] = destroyed["max_hp"]
-    destroyed["combo_triggered"] = False
-    opp["discard"].append(destroyed)
-    state["pool"]["destroy_loc"] -= 1
-    _add_log(state, f"{player['name']} мгновенно разрушает локацию «{card['name']}»!")
-    return state
-
-
-def _has_guardian(opp: dict[str, Any]) -> bool:
-    return any(get_card(loc["card_id"]).get("guardian") for loc in opp["locations"])
-
-
-def attack_location(state: dict[str, Any], user_id: int, uid: str) -> dict[str, Any]:
-    player, opp = _get_active_and_opp(state, user_id)
-    if state["pool"]["madness"] <= 0:
-        raise GameError("Нет очков Урона для атаки.")
-
-    idx = next((i for i, loc in enumerate(opp["locations"]) if loc["uid"] == uid), None)
-    if idx is None:
-        raise GameError("Локация соперника не найдена.")
-
-    loc = opp["locations"][idx]
-    card = get_card(loc["card_id"])
-    if _has_guardian(opp) and not card.get("guardian"):
-        raise GameError("Сначала нужно уничтожить локацию со Стражем.")
-
-    dmg = min(state["pool"]["madness"], loc["hp"])
-    state["pool"]["madness"] -= dmg
-    loc["hp"] -= dmg
-
-    if loc["hp"] <= 0:
-        destroyed = opp["locations"].pop(idx)
-        destroyed["hp"] = destroyed["max_hp"]
-        destroyed["combo_triggered"] = False
-        opp["discard"].append(destroyed)
-        _add_log(state, f"{player['name']} разрушает локацию «{card['name']}» ({dmg} урона).")
-    else:
-        _add_log(
-            state,
-            f"{player['name']} наносит {dmg} урона по «{card['name']}» ({loc['hp']}/{loc['max_hp']}).",
-        )
-    return state
-
-
-def attack_player(state: dict[str, Any], user_id: int) -> dict[str, Any]:
-    player, opp = _get_active_and_opp(state, user_id)
-    if state["pool"]["madness"] <= 0:
-        raise GameError("Нет очков Урона для атаки.")
-    if _has_guardian(opp):
-        raise GameError("Путь перекрыт! Сначала разрушьте локацию со Стражем.")
-
-    dmg = state["pool"]["madness"]
-    state["pool"]["madness"] = 0
-    opp["sanity"] = max(0, opp["sanity"] - dmg)
-    _add_log(state, f"{player['name']} наносит {dmg} урона! Рассудок {opp['name']}: {opp['sanity']}.")
-
-    if opp["sanity"] <= 0:
-        state["status"] = "finished"
-        state["winner_id"] = player["user_id"]
-        _add_log(state, f"{player['name']} сводит соперника с ума и побеждает!")
-
-    return state
-
-
-def _check_market_depletion_winner(state: dict[str, Any]) -> bool:
-    if state["market_deck"]:
-        return False
-    p0, p1 = state["players"][0], state["players"][1]
-    if p0["sanity"] != p1["sanity"]:
-        winner = p0 if p0["sanity"] > p1["sanity"] else p1
-    else:
-        c0 = len(p0["deck"]) + len(p0["hand"]) + len(p0["discard"]) + len(p0["locations"])
-        c1 = len(p1["deck"]) + len(p1["hand"]) + len(p1["discard"]) + len(p1["locations"])
-        winner = p0 if c0 >= c1 else p1
-    state["status"] = "finished"
-    state["winner_id"] = winner["user_id"]
-    _add_log(
-        state,
-        f"Колода рынка иссякла! Побеждает {winner['name']} ({winner['sanity']} рассудка).",
     )
-    return True
+    logger.info("Собран каталог карт для галереи: %d", len(cards))
+    return cards
 
 
-def _begin_next_turn(state: dict[str, Any]) -> None:
-    player = state["players"][state["active_idx"]]
-    opp = state["players"][1 - state["active_idx"]]
+def optimize_assets() -> tuple[dict[str, str], dict[str, str]]:
+    cards_map: dict[str, str] = {}
+    boards_map: dict[str, str] = {}
+    if not ART_SRC_DIR.exists():
+        return cards_map, boards_map
 
-    _reset_turn_state(state)
+    valid_exts = {".jpg", ".jpeg", ".png", ".webp"}
+    files = sorted(
+        (p for p in ART_SRC_DIR.iterdir() if p.is_file() and p.suffix.lower() in valid_exts),
+        key=lambda p: p.name.lower(),
+    )
+    if not files:
+        return cards_map, boards_map
 
-    if player["pending_discard"] > 0 and player["hand"]:
-        need = min(player["pending_discard"], len(player["hand"]))
-        player["pending_self_discard"] += need
-        _add_log(state, f"{player['name']} должен сбросить карт из руки: {need}.")
-    player["pending_discard"] = 0
+    if Image is not None and ImageOps is not None:
+        ART_OPT_DIR.mkdir(parents=True, exist_ok=True)
 
-    for loc in player["locations"]:
-        loc["combo_triggered"] = False
-        card = get_card(loc["card_id"])
-        if _has_eff(card.get("effect")):
-            _apply_effect(state, player, opp, card["effect"], card["name"])
-    _check_triggers(state, player, opp)
+    for src in files:
+        asset_id = src.stem.lower()
+        is_board = asset_id.startswith("board_")
+        target_size = (720, 1280) if is_board else (420, 630)
+        target_dict = boards_map if is_board else cards_map
+        src_mtime = int(src.stat().st_mtime)
+
+        if Image is not None and ImageOps is not None:
+            dst = ART_OPT_DIR / f"{asset_id}.webp"
+            try:
+                need_build = (not dst.exists()) or (dst.stat().st_mtime < src.stat().st_mtime)
+                if need_build:
+                    with Image.open(src) as img:
+                        img = ImageOps.exif_transpose(img)
+                        if img.mode not in ("RGB", "RGBA"):
+                            img = img.convert("RGB")
+                        elif img.mode == "RGBA":
+                            bg = Image.new("RGB", img.size, (8, 12, 16))
+                            bg.paste(img, mask=img.split()[3])
+                            img = bg
+                        fitted = ImageOps.fit(img, target_size, method=Image.Resampling.LANCZOS)
+                        fitted.save(dst, format="WEBP", quality=82, method=4)
+                ver = int(dst.stat().st_mtime)
+                target_dict[asset_id] = f"/static/art_opt/{asset_id}.webp?v={ver}"
+                continue
+            except Exception as exc:
+                logger.warning("Не удалось сжать %s: %s (отдаю оригинал)", src.name, exc)
+
+        target_dict[asset_id] = f"/static/art/{quote(src.name)}?v={src_mtime}"
+
+    logger.info("Загружено артов карт: %d | полей боя: %d", len(cards_map), len(boards_map))
+    return cards_map, boards_map
 
 
-def _finish_turn_cycle(state: dict[str, Any]) -> None:
-    player = state["players"][state["active_idx"]]
-    opp = state["players"][1 - state["active_idx"]]
+def get_room_lock(code: str) -> asyncio.Lock:
+    key = code.upper()
+    lock = room_locks.get(key)
+    if lock is None:
+        lock = asyncio.Lock()
+        room_locks[key] = lock
+    return lock
 
-    for loc in opp["locations"]:
-        loc["hp"] = loc["max_hp"]
 
-    for inst in player["in_play"] + player["hand"]:
-        inst["combo_triggered"] = False
-        player["discard"].append(inst)
-    player["in_play"] = []
-    player["hand"] = []
-    player["pending_self_discard"] = 0
+def generate_room_code(length: int = 5) -> str:
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    for _ in range(30):
+        code = "".join(random.choices(alphabet, k=length))
+        if db.get_room(code) is None:
+            return code
+    return "".join(random.choices(alphabet, k=length + 2))
 
-    _draw_cards(player, 5)
 
-    if _check_market_depletion_winner(state):
+def get_webapp_base_url(request: web.Request | None = None) -> str:
+    if RAW_WEBAPP_URL:
+        return RAW_WEBAPP_URL
+    if request is not None:
+        proto = request.headers.get("X-Forwarded-Proto", request.scheme or "https")
+        host = request.headers.get("X-Forwarded-Host", request.host)
+        if host:
+            return f"{proto}://{host}".rstrip("/")
+    return ""
+
+
+def build_room_webapp_url(base_url: str, room_code: str = "") -> str:
+    if not base_url:
+        return ""
+    if not room_code:
+        return base_url
+    sep = "&" if "?" in base_url else "?"
+    return f"{base_url}{sep}room={quote(room_code.upper())}"
+
+
+def build_invite_link(room_code: str) -> str:
+    username = bot_info.get("username", "")
+    if not username:
+        return ""
+    return f"https://t.me/{username}?start=join_{room_code.upper()}"
+
+
+def verify_telegram_init_data(init_data: str) -> dict[str, Any]:
+    if not BOT_TOKEN:
+        raise web.HTTPInternalServerError(
+            text=json.dumps({"ok": False, "error": "На сервере не задан BOT_TOKEN."}, ensure_ascii=False),
+            content_type="application/json",
+        )
+    if not init_data:
+        raise web.HTTPUnauthorized(
+            text=json.dumps(
+                {"ok": False, "error": "Откройте игру через кнопку в Telegram-боте."},
+                ensure_ascii=False,
+            ),
+            content_type="application/json",
+        )
+
+    pairs = dict(parse_qsl(init_data, keep_blank_values=True))
+    received_hash = pairs.pop("hash", None)
+    if not received_hash:
+        raise web.HTTPUnauthorized(
+            text=json.dumps({"ok": False, "error": "Отсутствует подпись Telegram."}, ensure_ascii=False),
+            content_type="application/json",
+        )
+
+    data_check_string = "\n".join(f"{k}={v}" for k, v in sorted(pairs.items()))
+    secret_key = hmac.new(b"WebAppData", BOT_TOKEN.encode("utf-8"), hashlib.sha256).digest()
+    calc_hash = hmac.new(secret_key, data_check_string.encode("utf-8"), hashlib.sha256).hexdigest()
+
+    if not hmac.compare_digest(calc_hash, received_hash):
+        raise web.HTTPUnauthorized(
+            text=json.dumps({"ok": False, "error": "Недействительная подпись Telegram."}, ensure_ascii=False),
+            content_type="application/json",
+        )
+
+    auth_date = int(pairs.get("auth_date", "0") or 0)
+    if auth_date <= 0 or (time.time() - auth_date) > INIT_DATA_MAX_AGE_SEC:
+        raise web.HTTPUnauthorized(
+            text=json.dumps(
+                {"ok": False, "error": "Сессия устарела. Закройте и откройте окно заново."},
+                ensure_ascii=False,
+            ),
+            content_type="application/json",
+        )
+
+    raw_user = pairs.get("user")
+    if not raw_user:
+        raise web.HTTPUnauthorized(
+            text=json.dumps({"ok": False, "error": "Не переданы данные пользователя."}, ensure_ascii=False),
+            content_type="application/json",
+        )
+
+    user_obj = json.loads(raw_user)
+    first_name = (user_obj.get("first_name") or "").strip()
+    last_name = (user_obj.get("last_name") or "").strip()
+    full_name = f"{first_name} {last_name}".strip() or user_obj.get("username") or "Игрок"
+
+    return {
+        "user_id": int(user_obj["id"]),
+        "name": full_name[:35],
+        "username": (user_obj.get("username") or "").strip(),
+    }
+
+
+def authenticate_request(request: web.Request) -> dict[str, Any]:
+    init_data = request.headers.get("X-Telegram-Init-Data", "").strip()
+    user = verify_telegram_init_data(init_data)
+    db.upsert_player(user["user_id"], user["name"], user["username"])
+    return user
+
+
+def json_ok(payload: dict[str, Any]) -> web.Response:
+    body = {"ok": True, **payload}
+    return web.Response(text=json.dumps(body, ensure_ascii=False), content_type="application/json")
+
+
+def json_err(message: str, status: int = 400) -> web.Response:
+    body = {"ok": False, "error": message}
+    return web.Response(
+        text=json.dumps(body, ensure_ascii=False),
+        status=status,
+        content_type="application/json",
+    )
+
+
+async def tg_api_call(
+    session: aiohttp.ClientSession,
+    method: str,
+    payload: dict[str, Any] | None = None,
+    timeout_sec: int = 15,
+) -> dict[str, Any] | None:
+    if not BOT_TOKEN:
+        return None
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/{method}"
+    try:
+        async with session.post(
+            url,
+            json=payload or {},
+            timeout=aiohttp.ClientTimeout(total=timeout_sec),
+        ) as resp:
+            data = await resp.json(content_type=None)
+            if not data.get("ok"):
+                logger.warning("Telegram API %s error: %s", method, data.get("description"))
+                return None
+            return data.get("result")
+    except Exception as exc:
+        logger.warning("Telegram API %s exception: %s", method, exc)
+        return None
+
+
+async def notify_player_turn(
+    app: web.Application,
+    target_user_id: int,
+    room_code: str,
+    text: str,
+    force: bool = False,
+) -> None:
+    if target_user_id <= 0 or not BOT_TOKEN:
+        return
+    base_url = get_webapp_base_url()
+    if not base_url:
         return
 
-    state["active_idx"] = 1 - state["active_idx"]
-    if state["active_idx"] == 0:
-        state["turn"] += 1
+    throttle_key = f"{room_code}:{target_user_id}"
+    now = time.time()
+    if not force and (now - last_notify_ts.get(throttle_key, 0.0)) < 25.0:
+        return
+    last_notify_ts[throttle_key] = now
 
-    _begin_next_turn(state)
+    session: aiohttp.ClientSession | None = app.get("http_session")
+    if session is None or session.closed:
+        return
 
-
-def end_turn(state: dict[str, Any], user_id: int) -> dict[str, Any]:
-    _get_active_and_opp(state, user_id)
-    _finish_turn_cycle(state)
-
-    if state["status"] == "active" and state["players"][state["active_idx"]]["is_bot"]:
-        _run_bot_turn(state)
-
-    return state
-
-
-def _bot_faction_counts(bot: dict[str, Any]) -> dict[str, int]:
-    counts: dict[str, int] = {}
-    all_owned = bot["deck"] + bot["hand"] + bot["in_play"] + bot["locations"] + bot["discard"]
-    for inst in all_owned:
-        f = get_card(inst["card_id"])["faction"]
-        if f != "starter":
-            counts[f] = counts.get(f, 0) + 1
-    return counts
-
-
-def _bot_resolve_discards(state: dict[str, Any], bot: dict[str, Any]) -> None:
-    while bot["pending_self_discard"] > 0 and bot["hand"]:
-        worst = min(bot["hand"], key=lambda c: get_card(c["card_id"])["cost"])
-        discard_from_hand(state, bot["user_id"], worst["uid"])
-
-
-def _run_bot_turn(state: dict[str, Any]) -> None:
-    bot = state["players"][state["active_idx"]]
-    human = state["players"][1 - state["active_idx"]]
-    uid = bot["user_id"]
-
-    # 1. Решаем стартовый сброс
-    _bot_resolve_discards(state, bot)
-
-    # 2. Разыгрываем всю руку (с умным выбором ИЛИ)
-    safety = 0
-    while bot["hand"] and safety < 25:
-        safety += 1
-        _bot_resolve_discards(state, bot)
-        if not bot["hand"]:
-            break
-        inst = bot["hand"][0]
-        card = get_card(inst["card_id"])
-        choice = None
-        if card.get("choices"):
-            # Если мало HP у соперника или поздняя игра — берём урон (1), иначе влияние (0)
-            if human["sanity"] <= 15 or state["turn"] >= 9:
-                choice = 1
-            else:
-                choice = 0
-        play_card(state, uid, inst["uid"], choice=choice)
-        _bot_resolve_discards(state, bot)
-
-    # 3. Мгновенное разрушение локаций соперника
-    while state["pool"]["destroy_loc"] > 0 and human["locations"]:
-        target = max(
-            human["locations"],
-            key=lambda l: (1 if get_card(l["card_id"]).get("guardian") else 0, l["max_hp"]),
-        )
-        destroy_location_effect(state, uid, target["uid"])
-
-    # 4. Отречение: сначала чистим свой стартовый мусор, иначе сжигаем дорогую карту рынка (<=6)
-    while state["pool"]["trash"] > 0:
-        target_zone = None
-        target_uid = None
-        for zone in ("discard", "hand"):
-            for inst in bot[zone]:
-                if inst["card_id"] in ("starter_follower", "starter_whisper"):
-                    target_zone = zone
-                    target_uid = inst["uid"]
-                    break
-            if target_uid:
-                break
-        if not target_uid:
-            exilable_market = [
-                c
-                for c in state["market"]
-                if get_card(c["card_id"])["cost"] <= MAX_EXILE_COST
-                and get_card(c["card_id"])["cost"] > state["pool"]["influence"]
+    open_url = build_room_webapp_url(base_url, room_code)
+    payload = {
+        "chat_id": target_user_id,
+        "text": text,
+        "reply_markup": {
+            "inline_keyboard": [
+                [{"text": f"Открыть стол ({room_code})", "web_app": {"url": open_url}}]
             ]
-            if exilable_market:
-                best_m = max(exilable_market, key=lambda c: get_card(c["card_id"])["cost"])
-                target_zone = "market"
-                target_uid = best_m["uid"]
-        if not target_uid or not target_zone:
-            break
-        trash_card(state, uid, target_zone, target_uid)
-
-    # 5. Жертва Послушника/Фанатика в поздней игре ради добивания или чистки
-    if state["turn"] >= 6:
-        for inst in list(bot["in_play"]):
-            c = get_card(inst["card_id"])
-            if c["id"] == STAPLE_CARD_ID and _has_eff(c.get("sacrifice")):
-                sacrifice_card(state, uid, inst["uid"])
-
-    # 6. Возврат лучшей изгнанной карты (ценой >= 2) на верх колоды
-    while state["pool"]["retrieve"] > 0 and state["exiled_this_turn"]:
-        good = [c for c in state["exiled_this_turn"] if get_card(c["card_id"])["cost"] >= 2]
-        if not good:
-            break
-        best = max(good, key=lambda c: get_card(c["card_id"])["cost"])
-        retrieve_exiled_card(state, uid, best["uid"])
-
-    # 7. Покупки на рынке
-    buy_safety = 0
-    while state["pool"]["influence"] > 0 and buy_safety < 6:
-        buy_safety += 1
-        factions = _bot_faction_counts(bot)
-        affordable = [
-            inst
-            for inst in state["market"]
-            if get_card(inst["card_id"])["cost"] <= state["pool"]["influence"]
-        ]
-        if affordable:
-            def score(inst: dict[str, Any]) -> float:
-                c = get_card(inst["card_id"])
-                synergy = min(factions.get(c["faction"], 0), 4) * 0.75
-                loc_bonus = 1.25 if c["type"] == "location" else 0.0
-                return c["cost"] * 2.0 + synergy + loc_bonus
-
-            best = max(affordable, key=score)
-            buy_market_card(state, uid, best["uid"])
-        elif state["pool"]["influence"] >= get_card(STAPLE_CARD_ID)["cost"]:
-            buy_staple_card(state, uid)
-        else:
-            break
-
-    # 8. Атаки по локациям и игроку
-    while state["pool"]["madness"] > 0 and state["status"] == "active":
-        guardians = [loc for loc in human["locations"] if get_card(loc["card_id"]).get("guardian")]
-        if guardians:
-            killable = [loc for loc in guardians if loc["hp"] <= state["pool"]["madness"]]
-            if killable:
-                target = max(killable, key=lambda l: l["hp"])
-                attack_location(state, uid, target["uid"])
-                continue
-            break
-
-        non_guardians = [loc for loc in human["locations"] if not get_card(loc["card_id"]).get("guardian")]
-        killable_ng = [loc for loc in non_guardians if loc["hp"] <= state["pool"]["madness"]]
-        if killable_ng and human["sanity"] > state["pool"]["madness"]:
-            target = max(killable_ng, key=lambda l: l["hp"])
-            attack_location(state, uid, target["uid"])
-            continue
-
-        attack_player(state, uid)
-        break
-
-    if state["status"] == "active":
-        _finish_turn_cycle(state)
-
-
-def _serialize_card(inst: dict[str, Any]) -> dict[str, Any]:
-    card = get_card(inst["card_id"])
-    f_info = FACTIONS[card["faction"]]
-    data = {
-        "uid": inst["uid"],
-        "card_id": card["id"],
-        "name": card["name"],
-        "faction": card["faction"],
-        "faction_name": f_info["name"],
-        "faction_color": f_info["color"],
-        "type": card["type"],
-        "cost": card["cost"],
-        "guardian": card["guardian"],
-        "defense": card["defense"],
-        "effect": card["effect"],
-        "choices": card.get("choices") or [],
-        "combo_req": card.get("combo_req", "faction"),
-        "combo": card["combo"],
-        "sacrifice": card.get("sacrifice") or {},
-        "has_sacrifice": _has_eff(card.get("sacrifice")),
-        "combo_triggered": bool(inst.get("combo_triggered", False)),
+        },
     }
-    if card["type"] == "location":
-        data["hp"] = inst.get("hp", card["defense"])
-        data["max_hp"] = inst.get("max_hp", card["defense"])
-    return data
+    await tg_api_call(session, "sendMessage", payload, timeout_sec=10)
 
 
-def get_public_state(state: dict[str, Any], viewer_id: int) -> dict[str, Any]:
-    _ensure_compat(state)
-    me_idx = next((i for i, p in enumerate(state["players"]) if p["user_id"] == viewer_id), None)
-    if me_idx is None:
-        raise GameError("Вы не участвуете в этой партии.")
+def finalize_if_finished(state: dict[str, Any]) -> None:
+    if state.get("status") != "finished" or state.get("stats_recorded"):
+        return
+    state["stats_recorded"] = True
+    winner_id = int(state.get("winner_id") or 0)
+    loser_id = 0
+    for p in state.get("players", []):
+        if int(p["user_id"]) != winner_id:
+            loser_id = int(p["user_id"])
+            break
+    is_solo = state.get("mode") == "solo"
+    db.record_game_result(winner_id, loser_id, is_solo)
 
-    me = state["players"][me_idx]
-    opp = state["players"][1 - me_idx] if len(state["players"]) > 1 else None
-    is_my_turn = state["status"] == "active" and state["active_idx"] == me_idx
 
-    active_factions: dict[str, int] = {}
-    if is_my_turn:
-        for inst in me["in_play"] + me["locations"]:
-            f = get_card(inst["card_id"])["faction"]
-            if f != "starter":
-                active_factions[f] = active_factions.get(f, 0) + 1
+# --- HTTP Endpoints ---
 
-    staple = get_card(STAPLE_CARD_ID)
 
-    return {
-        "code": state["code"],
-        "mode": state["mode"],
-        "status": state["status"],
-        "turn": state["turn"],
-        "is_my_turn": is_my_turn,
-        "winner_id": state.get("winner_id"),
-        "pool": state["pool"] if is_my_turn else _empty_pool(),
-        "active_factions": active_factions,
-        "exiled_happened": bool(state.get("exiled_happened_this_turn")) if is_my_turn else False,
-        "discarded_happened": bool(state.get("discarded_this_turn")) if is_my_turn else False,
-        "exiled_this_turn": [_serialize_card(c) for c in state.get("exiled_this_turn", [])] if is_my_turn else [],
-        "market_deck_count": len(state["market_deck"]),
-        "market": [_serialize_card(c) for c in state["market"]],
-        "staple": {
-            "card_id": staple["id"],
-            "name": staple["name"],
-            "cost": staple["cost"],
-            "choices": staple.get("choices") or [],
-            "sacrifice": staple.get("sacrifice") or {},
-        },
-        "me": {
-            "user_id": me["user_id"],
-            "name": me["name"],
-            "sanity": me["sanity"],
-            "max_sanity": STARTING_SANITY,
-            "deck_count": len(me["deck"]),
-            "discard_count": len(me["discard"]),
-            "exiled_count": me["exiled_count"],
-            "pending_self_discard": me["pending_self_discard"] if is_my_turn else 0,
-            "hand": [_serialize_card(c) for c in me["hand"]],
-            "in_play": [_serialize_card(c) for c in me["in_play"]],
-            "locations": [_serialize_card(c) for c in me["locations"]],
-            "discard": [_serialize_card(c) for c in me["discard"]],
-        },
-        "opponent": (
+async def handle_health(request: web.Request) -> web.Response:
+    return json_ok(
+        {
+            "status": "running",
+            "bot": bot_info.get("username", ""),
+            "arts_loaded": len(art_manifest),
+            "boards_loaded": len(board_manifest),
+            "catalog_cards": len(catalog_cards),
+            "missing_arts": [
+                c["card_id"] for c in catalog_cards if c["card_id"] not in art_manifest
+            ],
+        }
+    )
+
+
+async def handle_art_manifest(request: web.Request) -> web.Response:
+    return json_ok(
+        {
+            "arts": art_manifest,
+            "boards": board_manifest,
+            "catalog": catalog_cards,
+        }
+    )
+
+
+async def handle_index(request: web.Request) -> web.StreamResponse:
+    index_file = WEB_DIR / "index.html"
+    if not index_file.exists():
+        return web.Response(
+            text="Файл web/index.html ещё не загружен в репозиторий.",
+            status=404,
+            content_type="text/plain",
+        )
+    return web.FileResponse(
+        index_file,
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+    )
+
+
+async def handle_bootstrap(request: web.Request) -> web.Response:
+    user = authenticate_request(request)
+    stats = db.get_player_stats(user["user_id"])
+    active_rooms = db.get_user_active_rooms(user["user_id"], limit=6)
+    return json_ok(
+        {
+            "user": user,
+            "stats": stats,
+            "active_rooms": active_rooms,
+            "bot_username": bot_info.get("username", ""),
+            "arts": art_manifest,
+            "boards": board_manifest,
+            "catalog": catalog_cards,
+        }
+    )
+
+
+async def handle_create_room(request: web.Request) -> web.Response:
+    user = authenticate_request(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    mode = str(body.get("mode", "solo")).strip().lower()
+    if mode not in ("solo", "pvp"):
+        return json_err("Неверный режим игры.")
+
+    code = generate_room_code()
+    state = create_game_state(code, mode, user["user_id"], user["name"])
+    db.create_room(code, mode, user["user_id"], state)
+
+    public_state = get_public_state(state, user["user_id"])
+    return json_ok(
+        {
+            "code": code,
+            "invite_link": build_invite_link(code) if mode == "pvp" else "",
+            "state": public_state,
+        }
+    )
+
+
+async def handle_join_room(request: web.Request) -> web.Response:
+    user = authenticate_request(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    code = str(body.get("code", "")).strip().upper()
+    if not code:
+        return json_err("Введите код комнаты.")
+
+    async with get_room_lock(code):
+        room = db.get_room(code)
+        if not room:
+            return json_err("Комната с таким кодом не найдена.", status=404)
+
+        state = room["state"]
+        prev_status = state["status"]
+        try:
+            state = join_game_state(state, user["user_id"], user["name"])
+        except GameError as exc:
+            return json_err(str(exc))
+
+        db.update_room(code, state)
+        public_state = get_public_state(state, user["user_id"])
+
+        if prev_status == "waiting" and state["status"] == "active":
+            host_id = int(state["players"][0]["user_id"])
+            if host_id != user["user_id"]:
+                active_p = state["players"][state["active_idx"]]
+                turn_hint = (
+                    "Твой первый ход!"
+                    if active_p["user_id"] == host_id
+                    else f"Первым ходит {active_p['name']}."
+                )
+                asyncio.create_task(
+                    notify_player_turn(
+                        request.app,
+                        host_id,
+                        code,
+                        f"{user['name']} вошёл(ла) в комнату {code}! {turn_hint}",
+                        force=True,
+                    )
+                )
+
+        return json_ok(
             {
-                "user_id": opp["user_id"],
-                "name": opp["name"],
-                "is_bot": opp["is_bot"],
-                "sanity": opp["sanity"],
-                "max_sanity": STARTING_SANITY,
-                "deck_count": len(opp["deck"]),
-                "hand_count": len(opp["hand"]),
-                "discard_count": len(opp["discard"]),
-                "has_guardian": _has_guardian(opp),
-                "locations": [_serialize_card(c) for c in opp["locations"]],
-                "in_play": [_serialize_card(c) for c in opp["in_play"]],
+                "code": code,
+                "invite_link": build_invite_link(code) if state["mode"] == "pvp" else "",
+                "state": public_state,
             }
-            if opp
-            else None
-        ),
-        "log": state["log"][-14:],
-    }
+        )
+
+
+async def handle_get_room_state(request: web.Request) -> web.Response:
+    user = authenticate_request(request)
+    code = request.match_info["code"].strip().upper()
+
+    room = db.get_room(code)
+    if not room:
+        return json_err("Комната не найдена.", status=404)
+
+    state = room["state"]
+    try:
+        public_state = get_public_state(state, user["user_id"])
+    except GameError as exc:
+        return json_err(str(exc), status=403)
+
+    return json_ok(
+        {
+            "code": code,
+            "invite_link": build_invite_link(code) if state["mode"] == "pvp" else "",
+            "state": public_state,
+        }
+    )
+
+
+async def handle_room_action(request: web.Request) -> web.Response:
+    user = authenticate_request(request)
+    code = request.match_info["code"].strip().upper()
+    try:
+        body = await request.json()
+    except Exception:
+        return json_err("Некорректный JSON в запросе.")
+
+    action = str(body.get("action", "")).strip()
+    uid = str(body.get("uid", "")).strip()
+    zone = str(body.get("zone", "")).strip()
+    raw_choice = body.get("choice", None)
+    choice = int(raw_choice) if isinstance(raw_choice, int) else None
+
+    async with get_room_lock(code):
+        room = db.get_room(code)
+        if not room:
+            return json_err("Комната не найдена.", status=404)
+
+        state = room["state"]
+        try:
+            if action == "play":
+                play_card(state, user["user_id"], uid, choice=choice)
+            elif action == "play_all":
+                play_all_cards(state, user["user_id"])
+            elif action == "discard_hand":
+                discard_from_hand(state, user["user_id"], uid)
+            elif action == "sacrifice":
+                sacrifice_card(state, user["user_id"], uid)
+            elif action == "buy":
+                buy_market_card(state, user["user_id"], uid)
+            elif action == "buy_staple":
+                buy_staple_card(state, user["user_id"])
+            elif action == "trash":
+                trash_card(state, user["user_id"], zone, uid)
+            elif action == "retrieve":
+                retrieve_exiled_card(state, user["user_id"], uid)
+            elif action == "destroy_location":
+                destroy_location_effect(state, user["user_id"], uid)
+            elif action == "attack_location":
+                attack_location(state, user["user_id"], uid)
+            elif action == "attack_player":
+                attack_player(state, user["user_id"])
+            elif action == "end_turn":
+                end_turn(state, user["user_id"])
+            else:
+                return json_err(f"Неизвестное действие: {action}")
+        except GameError as exc:
+            return json_err(str(exc))
+
+        finalize_if_finished(state)
+        db.update_room(code, state)
+        public_state = get_public_state(state, user["user_id"])
+
+        if state["mode"] == "pvp" and len(state["players"]) == 2:
+            opp = next((p for p in state["players"] if p["user_id"] != user["user_id"]), None)
+            if opp and opp["user_id"] > 0:
+                if state["status"] == "finished":
+                    asyncio.create_task(
+                        notify_player_turn(
+                            request.app,
+                            opp["user_id"],
+                            code,
+                            f"Партия {code} завершена! Победитель: {user['name']}.",
+                            force=True,
+                        )
+                    )
+                elif action == "end_turn" and state["status"] == "active":
+                    active_p = state["players"][state["active_idx"]]
+                    if active_p["user_id"] == opp["user_id"]:
+                        asyncio.create_task(
+                            notify_player_turn(
+                                request.app,
+                                opp["user_id"],
+                                code,
+                                f"Твой ход в партии {code}! ({user['name']} завершил ход)",
+                                force=False,
+                            )
+                        )
+
+        return json_ok(
+            {
+                "code": code,
+                "invite_link": build_invite_link(code) if state["mode"] == "pvp" else "",
+                "state": public_state,
+            }
+        )
+
+
+async def handle_surrender(request: web.Request) -> web.Response:
+    user = authenticate_request(request)
+    code = request.match_info["code"].strip().upper()
+
+    async with get_room_lock(code):
+        room = db.get_room(code)
+        if not room:
+            return json_err("Комната не найдена.", status=404)
+
+        state = room["state"]
+        me = next((p for p in state["players"] if p["user_id"] == user["user_id"]), None)
+        if not me:
+            return json_err("Вы не участвуете в этой партии.", status=403)
+
+        if state["status"] == "waiting":
+            state["status"] = "cancelled"
+            state["log"].append(f"{me['name']} отменил(а) ожидание в комнате.")
+        elif state["status"] == "active":
+            opp = next((p for p in state["players"] if p["user_id"] != user["user_id"]), None)
+            state["status"] = "finished"
+            state["winner_id"] = opp["user_id"] if opp else None
+            state["log"].append(f"{me['name']} сдаётся!")
+            finalize_if_finished(state)
+            if state["mode"] == "pvp" and opp and opp["user_id"] > 0:
+                asyncio.create_task(
+                    notify_player_turn(
+                        request.app,
+                        opp["user_id"],
+                        code,
+                        f"Соперник ({me['name']}) сдался в партии {code}. Победа за тобой!",
+                        force=True,
+                    )
+                )
+
+        db.update_room(code, state)
+        return json_ok({"code": code, "state": get_public_state(state, user["user_id"])})
+
+
+# --- Telegram Bot Long Polling ---
+
+
+async def process_tg_update(session: aiohttp.ClientSession, update: dict[str, Any]) -> None:
+    msg = update.get("message")
+    if not msg:
+        return
+    chat = msg.get("chat") or {}
+    if chat.get("type") != "private":
+        return
+
+    chat_id = chat.get("id")
+    text = (msg.get("text") or "").strip()
+    user_obj = msg.get("from") or {}
+    if user_obj.get("id"):
+        first = (user_obj.get("first_name") or "").strip()
+        last = (user_obj.get("last_name") or "").strip()
+        full = f"{first} {last}".strip() or user_obj.get("username") or "Игрок"
+        db.upsert_player(int(user_obj["id"]), full, user_obj.get("username") or "")
+
+    base_url = get_webapp_base_url()
+    if not base_url:
+        await tg_api_call(
+            session,
+            "sendMessage",
+            {
+                "chat_id": chat_id,
+                "text": "На сервере ещё не настроена переменная WEBAPP_URL с HTTPS-доменом бота.",
+            },
+        )
+        return
+
+    join_code = ""
+    if text.startswith("/start"):
+        parts = text.split(maxsplit=1)
+        if len(parts) > 1:
+            arg = parts[1].strip()
+            if arg.lower().startswith("join_"):
+                join_code = arg[5:].strip().upper()
+            elif arg.isalnum() and 4 <= len(arg) <= 8:
+                join_code = arg.upper()
+
+    if join_code:
+        room = db.get_room(join_code)
+        if not room:
+            await tg_api_call(
+                session,
+                "sendMessage",
+                {
+                    "chat_id": chat_id,
+                    "text": f"Комната {join_code} не найдена или уже закрыта.",
+                    "reply_markup": {
+                        "inline_keyboard": [
+                            [{"text": "Открыть игровой стол", "web_app": {"url": base_url}}]
+                        ]
+                    },
+                },
+            )
+            return
+
+        open_url = build_room_webapp_url(base_url, join_code)
+        await tg_api_call(
+            session,
+            "sendMessage",
+            {
+                "chat_id": chat_id,
+                "text": (
+                    f"Приглашение в дуэль (комната {join_code})\n\n"
+                    "Нажми кнопку ниже, чтобы сесть за карточный стол:"
+                ),
+                "reply_markup": {
+                    "inline_keyboard": [
+                        [{"text": f"Войти в комнату {join_code}", "web_app": {"url": open_url}}]
+                    ]
+                },
+            },
+        )
+        return
+
+    await tg_api_call(
+        session,
+        "sendMessage",
+        {
+            "chat_id": chat_id,
+            "text": (
+                "Миры Безумия — тёмный карточный колодострой\n\n"
+                "• 3 фракции, развилки «ИЛИ», жертвы карт и комбо-триггеры\n"
+                "• Отречение от карт из руки, сброса или прямо с Рынка\n"
+                "• Дуэли 1 на 1 с друзьями и партии против ИИ:"
+            ),
+            "reply_markup": {
+                "inline_keyboard": [
+                    [{"text": "Играть", "web_app": {"url": base_url}}]
+                ]
+            },
+        },
+    )
+
+
+async def telegram_polling_worker(app: web.Application) -> None:
+    if not BOT_TOKEN:
+        logger.warning("BOT_TOKEN не задан — Telegram polling отключён.")
+        return
+
+    session: aiohttp.ClientSession = app["http_session"]
+    me = await tg_api_call(session, "getMe", timeout_sec=10)
+    if me:
+        bot_info["username"] = me.get("username", "")
+        bot_info["first_name"] = me.get("first_name", "Миры Безумия")
+        logger.info("Telegram бот авторизован: @%s", bot_info["username"])
+
+    base_url = get_webapp_base_url()
+    if base_url:
+        await tg_api_call(
+            session,
+            "setChatMenuButton",
+            {
+                "menu_button": {
+                    "type": "web_app",
+                    "text": "Играть",
+                    "web_app": {"url": base_url},
+                }
+            },
+        )
+
+    offset = 0
+    cleanup_counter = 0
+    while True:
+        try:
+            updates = await tg_api_call(
+                session,
+                "getUpdates",
+                {"offset": offset, "timeout": 25, "allowed_updates": ["message"]},
+                timeout_sec=35,
+            )
+            if updates:
+                for upd in updates:
+                    offset = max(offset, int(upd["update_id"]) + 1)
+                    await process_tg_update(session, upd)
+
+            cleanup_counter += 1
+            if cleanup_counter >= 120:
+                cleanup_counter = 0
+                deleted = db.cleanup_old_rooms(72)
+                if deleted:
+                    logger.info("Очищено старых партий: %s", deleted)
+        except asyncio.CancelledError:
+            break
+        except Exception as exc:
+            logger.error("Ошибка в цикле polling: %s", exc)
+            await asyncio.sleep(3)
+
+
+async def on_startup(app: web.Application) -> None:
+    app["http_session"] = aiohttp.ClientSession()
+    app["polling_task"] = asyncio.create_task(telegram_polling_worker(app))
+
+
+async def on_cleanup(app: web.Application) -> None:
+    task: asyncio.Task | None = app.get("polling_task")
+    if task:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+    session: aiohttp.ClientSession | None = app.get("http_session")
+    if session and not session.closed:
+        await session.close()
+
+
+def create_app() -> web.Application:
+    global art_manifest, board_manifest, catalog_cards
+    art_manifest, board_manifest = optimize_assets()
+    catalog_cards = load_catalog_cards()
+
+    app = web.Application()
+    app.on_startup.append(on_startup)
+    app.on_cleanup.append(on_cleanup)
+
+    app.router.add_get("/health", handle_health)
+    app.router.add_get("/api/art-manifest", handle_art_manifest)
+    app.router.add_get("/", handle_index)
+    app.router.add_get("/api/bootstrap", handle_bootstrap)
+    app.router.add_post("/api/rooms/create", handle_create_room)
+    app.router.add_post("/api/rooms/join", handle_join_room)
+    app.router.add_get("/api/rooms/{code}/state", handle_get_room_state)
+    app.router.add_post("/api/rooms/{code}/action", handle_room_action)
+    app.router.add_post("/api/rooms/{code}/surrender", handle_surrender)
+
+    if WEB_DIR.exists():
+        app.router.add_static("/static/", path=str(WEB_DIR), name="static")
+
+    return app
+
+
+async def main() -> None:
+    app = create_app()
+    runner = web.AppRunner(app)
+    await runner.setup()
+
+    env_port = os.environ.get("PORT", "").strip()
+    if env_port.isdigit():
+        ports = [int(env_port)]
+    else:
+        ports = [8080, 8000]
+
+    started_ports: list[int] = []
+    for port in ports:
+        try:
+            site = web.TCPSite(runner, host="0.0.0.0", port=port)
+            await site.start()
+            started_ports.append(port)
+        except OSError as exc:
+            logger.warning("Не удалось занять порт %s: %s", port, exc)
+
+    if not started_ports:
+        raise RuntimeError("Не удалось запустить HTTP-сервер ни на одном порту.")
+
+    logger.info("Сервер запущен на портах: %s", started_ports)
+    try:
+        while True:
+            await asyncio.sleep(3600)
+    except asyncio.CancelledError:
+        pass
+    finally:
+        await runner.cleanup()
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass
