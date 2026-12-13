@@ -72,6 +72,7 @@ bot_info: dict[str, Any] = {"username": "", "first_name": "Миры Безуми
 art_manifest: dict[str, str] = {}
 board_manifest: dict[str, str] = {}
 ambient_audio_url: str = ""
+sfx_manifest: dict[str, str] = {}
 catalog_cards: list[dict[str, Any]] = []
 
 
@@ -218,6 +219,24 @@ def find_ambient_audio() -> str:
                 logger.info("Найден пользовательский саундтрек: %s", rel)
                 return f"/static/{quote(rel)}?v={ver}"
     return ""
+
+
+
+def find_sfx_files() -> dict[str, str]:
+    """Сканирует web/sfx/ на наличие реальных аудиофайлов (play, buy, hit, combo, heal)."""
+    sfx_dir = WEB_DIR / "sfx"
+    result: dict[str, str] = {}
+    if not sfx_dir.exists():
+        return result
+    valid_exts = {".mp3", ".ogg", ".wav", ".m4a"}
+    for p in sorted(sfx_dir.iterdir(), key=lambda x: x.name.lower()):
+        if p.is_file() and p.suffix.lower() in valid_exts:
+            key = p.stem.lower()
+            ver = int(p.stat().st_mtime)
+            result[key] = f"/static/sfx/{quote(p.name)}?v={ver}"
+    if result:
+        logger.info("Загружено пользовательских SFX: %s", list(result.keys()))
+    return result
 
 
 def get_room_lock(code: str) -> asyncio.Lock:
@@ -448,6 +467,7 @@ async def handle_art_manifest(request: web.Request) -> web.Response:
             "boards": board_manifest,
             "catalog": catalog_cards,
             "ambient_url": ambient_audio_url,
+            "sfx_urls": sfx_manifest,
         }
     )
 
@@ -480,6 +500,7 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
             "boards": board_manifest,
             "catalog": catalog_cards,
             "ambient_url": ambient_audio_url,
+            "sfx_urls": sfx_manifest,
         }
     )
 
@@ -935,10 +956,11 @@ async def on_cleanup(app: web.Application) -> None:
 
 
 def create_app() -> web.Application:
-    global art_manifest, board_manifest, catalog_cards, ambient_audio_url
+    global art_manifest, board_manifest, catalog_cards, ambient_audio_url, sfx_manifest
     art_manifest, board_manifest = optimize_assets()
     catalog_cards = load_catalog_cards()
     ambient_audio_url = find_ambient_audio()
+    sfx_manifest = find_sfx_files()
 
     app = web.Application()
     app.on_startup.append(on_startup)
