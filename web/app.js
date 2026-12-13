@@ -39,6 +39,7 @@
     selectedHandUid: null,
     busy: false,
     prevSanity: { me: null, opp: null },
+    longPressBlockUntil: 0,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -153,12 +154,12 @@
   function getEffectRows(eff) {
     if (!eff) return [];
     const rows = [];
-    if (eff.influence > 0) rows.push({ icon: ICONS.influence, short: `+${eff.influence} Вл.`, text: `+${eff.influence} Влияние`, full: `Влияние +${eff.influence} (на покупку карт)` });
-    if (eff.madness > 0) rows.push({ icon: ICONS.madness, short: `+${eff.madness} Урон`, text: `+${eff.madness} Урон`, full: `Безумие +${eff.madness} (урон сопернику)` });
-    if (eff.heal > 0) rows.push({ icon: ICONS.heal, short: `+${eff.heal} Расс.`, text: `+${eff.heal} Рассудок`, full: `Восстановление +${eff.heal} рассудка` });
-    if (eff.draw > 0) rows.push({ icon: ICONS.draw, short: `Добор +${eff.draw}`, text: `Добор +${eff.draw}`, full: `Взять карт из колоды: ${eff.draw}` });
-    if (eff.trash > 0) rows.push({ icon: ICONS.trash, short: `Очистка ${eff.trash}`, text: `Очистка ${eff.trash}`, full: `Изгнать карт из руки или сброса: ${eff.trash}` });
-    if (eff.opp_discard > 0) rows.push({ icon: ICONS.discard, short: `Сброс врагу`, text: `Сброс врагу`, full: `Соперник сбросит карт в начале хода: ${eff.opp_discard}` });
+    if (eff.influence > 0) rows.push({ icon: ICONS.influence, cls: "st-inf", num: `+${eff.influence}`, text: `+${eff.influence} Влияние`, full: `Влияние +${eff.influence} (на покупку карт)` });
+    if (eff.madness > 0) rows.push({ icon: ICONS.madness, cls: "st-mad", num: `+${eff.madness}`, text: `+${eff.madness} Урон`, full: `Безумие +${eff.madness} (урон сопернику)` });
+    if (eff.heal > 0) rows.push({ icon: ICONS.heal, cls: "st-heal", num: `+${eff.heal}`, text: `+${eff.heal} Рассудок`, full: `Восстановление +${eff.heal} рассудка` });
+    if (eff.draw > 0) rows.push({ icon: ICONS.draw, cls: "st-draw", num: `+${eff.draw}`, text: `Добор +${eff.draw}`, full: `Взять карт из колоды: ${eff.draw}` });
+    if (eff.trash > 0) rows.push({ icon: ICONS.trash, cls: "st-trash", num: `${eff.trash}`, text: `Очистка ${eff.trash}`, full: `Изгнать карт из руки или сброса: ${eff.trash}` });
+    if (eff.opp_discard > 0) rows.push({ icon: ICONS.discard, cls: "st-disc", num: `-${eff.opp_discard}`, text: `Сброс врагу`, full: `Соперник сбросит карт в начале хода: ${eff.opp_discard}` });
     return rows;
   }
 
@@ -349,12 +350,15 @@
     }
   }
 
-  /* Вертикальная Full-Art 2:3 карта */
+  /* Вертикальная Full-Art 2:3 карта:
+     - В галерее (galleryMode: true): чистый арт + только название в самом низу (~16% высоты)
+     - На игровом столе: компактные однострочные значки [иконка + цифра] (~30% высоты), подробности по удержанию */
   function renderTcgCard(card, opts = {}) {
     const effRows = getEffectRows(card.effect);
     const comboRows = getEffectRows(card.combo);
     const classes = ["tcg-card", `f-${card.faction}`];
     if (card.cost >= 6) classes.push("card-mythic");
+    if (opts.galleryMode) classes.push("gallery-card");
     if (opts.extraClass) classes.push(opts.extraClass);
     if (opts.selected) classes.push("selected");
 
@@ -364,9 +368,40 @@
         ? `<div class="tcg-def-badge">${card.guardian ? ICONS.shield : ICONS.pillar}<span>${card.defense}</span></div>`
         : "";
 
-    const factionTag = card.type === "location" ? (card.guardian ? "Страж" : "Локация") : card.faction_name;
     const isComboLit = opts.comboLit || card.combo_triggered;
-    const useShort = effRows.length >= 2;
+
+    const bottomInner = opts.galleryMode
+      ? `
+        <div class="tcg-title-line">
+          <span class="title-f-dot" style="background:${esc(card.faction_color)};color:${esc(card.faction_color)}"></span>
+          <span class="tcg-title">${esc(card.name)}</span>
+        </div>
+        <div class="gallery-sub-tag" style="color:${esc(card.faction_color)}">${esc(card.faction_name)}</div>
+      `
+      : `
+        <div class="tcg-title-line">
+          <span class="title-f-dot" style="background:${esc(card.faction_color)};color:${esc(card.faction_color)}"></span>
+          <span class="tcg-title">${esc(card.name)}</span>
+        </div>
+
+        <div class="tcg-stat-row">
+          ${effRows
+            .map((r) => `<span class="stat-pill ${r.cls}">${r.icon}<span>${esc(r.num)}</span></span>`)
+            .join("")}
+        </div>
+
+        ${
+          comboRows.length
+            ? `
+          <div class="tcg-combo ${isComboLit ? "active-combo" : ""}">
+            <span class="combo-prefix">Комбо</span>
+            ${comboRows
+              .map((r) => `<span class="combo-item">${r.icon}<span>${esc(r.num)}</span></span>`)
+              .join("")}
+          </div>`
+            : ""
+        }
+      `;
 
     return `
       <div class="${classes.join(" ")}" data-uid="${esc(card.uid)}">
@@ -381,30 +416,7 @@
         </div>
 
         <div class="tcg-bottom">
-          <div class="tcg-title-wrap">
-            <span class="tcg-faction-label">${esc(factionTag)}</span>
-            <div class="tcg-title">${esc(card.name)}</div>
-          </div>
-
-          <div class="tcg-chips">
-            ${effRows
-              .map((r) => `<span class="eff-chip">${r.icon}<span>${esc(useShort ? r.short : r.text)}</span></span>`)
-              .join("")}
-          </div>
-
-          ${
-            comboRows.length
-              ? `
-            <div class="tcg-combo ${isComboLit ? "active-combo" : ""}">
-              <span class="combo-prefix">Комбо</span>
-              <span class="combo-vals">
-                ${comboRows
-                  .map((r) => `<span class="combo-item">${r.icon}<span>${esc(comboRows.length > 1 ? r.short : r.text)}</span></span>`)
-                  .join("")}
-              </span>
-            </div>`
-              : ""
-          }
+          ${bottomInner}
         </div>
       </div>
     `;
@@ -413,7 +425,7 @@
   function openGalleryModal() {
     const cards = (window.CardArt && window.CardArt.SHOWCASE_CARDS) || [];
     $("gallery-grid").innerHTML = cards
-      .map((card) => renderTcgCard(card, { showCost: card.cost > 0 }))
+      .map((card) => renderTcgCard(card, { showCost: card.cost > 0, galleryMode: true }))
       .join("");
     $("gallery-modal").classList.remove("hidden");
   }
@@ -444,12 +456,14 @@
           : `Локация · Прочность ${card.defense} (активируется в начале каждого хода)`
         : "Существо / Заклинание (уходит в сброс в конце хода)";
 
+    const mythicClass = card.cost >= 6 ? "card-mythic" : "";
+
     $("card-modal-body").innerHTML = `
-      <div class="modal-header">
+      <div class="modal-header sticky-header">
         <h3>${esc(card.name)}</h3>
         <button id="btn-close-card-modal" class="icon-btn icon-btn-sm">✕</button>
       </div>
-      <div class="preview-art-wrap">
+      <div class="preview-art-wrap ${mythicClass}">
         ${renderCardArt(card.card_id, card.faction)}
       </div>
       <div class="preview-meta-row">
@@ -588,7 +602,7 @@
               </div>
               <div class="loc-hp-track"><div class="loc-hp-fill" style="width:${hpPct}%"></div></div>
               <div class="loc-desc ${canHit ? "hit-hint" : ""}">
-                ${canHit ? "Нажмите, чтобы атаковать" : esc(effectShortSummary(loc.effect))}
+                ${canHit ? "Нажмите для атаки · Удержание: инфо" : esc(effectShortSummary(loc.effect))}
               </div>
             </div>
           `;
@@ -772,6 +786,65 @@
     return pools.find((c) => c.uid === uid) || null;
   }
 
+  /* Универсальный обработчик удержания (Long-Press 380ms) с отменой при скролле */
+  function attachLongPress(container, selector, attrName, context) {
+    let timer = null;
+    let startX = 0;
+    let startY = 0;
+
+    const clear = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+
+    container.addEventListener(
+      "pointerdown",
+      (e) => {
+        const el = e.target.closest(selector);
+        if (!el) return;
+        const uid = el.getAttribute(attrName);
+        if (!uid) return;
+        startX = e.clientX;
+        startY = e.clientY;
+        clear();
+        timer = setTimeout(() => {
+          timer = null;
+          const card = findCardAnywhere(uid);
+          if (card) {
+            store.longPressBlockUntil = Date.now() + 450;
+            haptic("medium");
+            openCardModal(card, context);
+          }
+        }, 380);
+      },
+      { passive: true }
+    );
+
+    container.addEventListener(
+      "pointermove",
+      (e) => {
+        if (!timer) return;
+        if (Math.hypot(e.clientX - startX, e.clientY - startY) > 9) {
+          clear();
+        }
+      },
+      { passive: true }
+    );
+
+    container.addEventListener("pointerup", clear, { passive: true });
+    container.addEventListener("pointercancel", clear, { passive: true });
+    container.addEventListener("contextmenu", (e) => {
+      if (e.target.closest(selector)) e.preventDefault();
+    });
+  }
+
+  attachLongPress($("my-hand"), "[data-uid]", "data-uid", "hand");
+  attachLongPress($("market-cards"), "[data-uid]", "data-uid", "market");
+  attachLongPress($("opp-locations"), "[data-opp-loc]", "data-opp-loc", "view");
+  attachLongPress($("my-locations"), "[data-my-loc]", "data-my-loc", "view");
+
   /* События */
   $("btn-create-solo").onclick = () => createRoom("solo");
   $("btn-create-pvp").onclick = () => createRoom("pvp");
@@ -821,6 +894,7 @@
   };
 
   $("market-cards").onclick = (e) => {
+    if (Date.now() < store.longPressBlockUntil) return;
     const cardEl = e.target.closest("[data-uid]");
     if (!cardEl) return;
     const card = findCardAnywhere(cardEl.getAttribute("data-uid"));
@@ -831,6 +905,7 @@
   };
 
   $("my-hand").onclick = (e) => {
+    if (Date.now() < store.longPressBlockUntil) return;
     const cardEl = e.target.closest("[data-uid]");
     if (!cardEl || !store.game) return;
     const uid = cardEl.getAttribute("data-uid");
@@ -879,6 +954,7 @@
   };
 
   $("opp-locations").onclick = (e) => {
+    if (Date.now() < store.longPressBlockUntil) return;
     const locEl = e.target.closest("[data-opp-loc]");
     if (!locEl || !store.game) return;
     const uid = locEl.getAttribute("data-opp-loc");
@@ -894,6 +970,7 @@
   };
 
   $("my-locations").onclick = (e) => {
+    if (Date.now() < store.longPressBlockUntil) return;
     const locEl = e.target.closest("[data-my-loc]");
     if (!locEl) return;
     const loc = findCardAnywhere(locEl.getAttribute("data-my-loc"));
