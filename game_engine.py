@@ -1,3 +1,4 @@
+"""Игровой движок «Миры Безумия»."""
 from __future__ import annotations
 
 import random
@@ -111,6 +112,7 @@ def _ensure_state_compat(state: dict[str, Any]) -> None:
     state.setdefault("exiled_this_turn", [])
     state.setdefault("event_seq", 0)
     state.setdefault("events", [])
+    state.setdefault("first_idx", 0)
     if state.get("bot_difficulty") not in VALID_BOT_DIFFICULTIES:
         state["bot_difficulty"] = "normal"
     for p in state.get("players", []):
@@ -202,6 +204,7 @@ def create_game_state(
         "bot_difficulty": diff,
         "status": "waiting",
         "turn": 1,
+        "first_idx": 0,
         "active_idx": 0,
         "winner_id": None,
         "stats_recorded": False,
@@ -226,10 +229,21 @@ def create_game_state(
         bot = _make_player(state, BOT_USER_ID, bot_name, is_bot=True)
         state["players"].append(bot)
         state["status"] = "active"
-        state["active_idx"] = 0
-        _draw_cards(state["players"][0], 3)
-        _draw_cards(state["players"][1], 5)
-        _add_log(state, f"Партия против {bot_name} началась! {host['name']} ходит первым (3 карты).")
+
+        # Честная жеребьёвка первого хода (50/50)
+        first_idx = random.choice([0, 1])
+        state["first_idx"] = first_idx
+        state["active_idx"] = first_idx
+
+        first = state["players"][first_idx]
+        second = state["players"][1 - first_idx]
+        _draw_cards(first, 3)
+        _draw_cards(second, 5)
+        _add_log(state, f"Партия против {bot_name} началась! Жеребьёвка: первым ходит {first['name']} (3 карты).")
+
+        # Если жребий выпал на ИИ — он сразу совершает свой первый ход на 3 картах
+        if first["is_bot"]:
+            _run_bot_turn(state)
     else:
         _add_log(state, f"{host['name']} создал(а) комнату {code.upper()}. Ждём соперника...")
 
@@ -250,10 +264,12 @@ def join_game_state(state: dict[str, Any], guest_id: int, guest_name: str) -> di
     guest = _make_player(state, guest_id, guest_name, is_bot=False)
     state["players"].append(guest)
     state["status"] = "active"
-    state["active_idx"] = random.choice([0, 1])
+    first_idx = random.choice([0, 1])
+    state["first_idx"] = first_idx
+    state["active_idx"] = first_idx
 
-    first = state["players"][state["active_idx"]]
-    second = state["players"][1 - state["active_idx"]]
+    first = state["players"][first_idx]
+    second = state["players"][1 - first_idx]
     _draw_cards(first, 3)
     _draw_cards(second, 5)
     _add_log(state, f"{guest['name']} присоединился(ась)! Первым ходит {first['name']} (3 карты).")
@@ -765,7 +781,8 @@ def _finish_turn_cycle(state: dict[str, Any]) -> None:
     _draw_cards(player, 5)
 
     state["active_idx"] = 1 - state["active_idx"]
-    if state["active_idx"] == 0:
+    first_idx = int(state.get("first_idx", 0))
+    if state["active_idx"] == first_idx:
         state["turn"] += 1
 
     _begin_next_turn(state)
@@ -816,12 +833,158 @@ def _bot_faction_counts(bot: dict[str, Any]) -> dict[str, int]:
 
 
 def _bot_resolve_self_discards(state: dict[str, Any], bot: dict[str, Any], diff: str) -> None:
-    while bot.get("pending_self_discard", 0) > 0 and bot["hand"]:
+    while state["status"] == "active" and bot.get("pending_self_discard", 0) > 0 and bot["hand"]:
         if diff == "easy":
             target = random.choice(bot["hand"])
         else:
-            target = min(bot["hand"], key=lambda c: get_card(c["card_id"])["cost"])
+            target = min(
+                bot["hand"],
+                key=lambda c: (get_card(c["card_id"])["cost"], c["card_id"] != "starter_whisper"),
+            )
         discard_hand_card(state, bot["user_id"], target["uid"])
+
+
+def _bot_play_and_utilities(state: dict[str, Any], bot: dict[str, Any], human: dict[str, Any], diff: str) -> None:
+    """Циклически разыгрывает руку, применяет очистку/возврат/снос локаций и доигрывает добранные комбо-карты."""
+    uid = bot["user_id"]
+    normal_trashed_once = False
+
+    for _cycle in range(8):
+        if state["status"] != "active":
+            break
+        progress = False
+
+        # 1. Разыгрываем все карты в руке
+        safety = 0
+        while bot["hand"] and safety < 25 and state["status"] == "active":
+            safety += 1
+            _bot_resolve_self_discards(state, bot, diff)
+            if not bot["hand"] or state["status"] != "active":
+                break
+
+            if diff in ("easy", "normal"):
+                inst = bot["hand"][0]
+            else:
+                def play_priority(item: dict[str, Any]) -> int:
+                    c = get_card(item["card_id"])
+                    if c["type"] == "location":
+                        return 0
+                    if c.get("effect", {}).get("trash", 0) > 0 or c.get("effect", {}).get("loot", 0) > 0:
+                        return 1
+                    if c.get("choices"):
+                        return 2
+                    return 3
+
+                inst = min(bot["hand"], key=play_priority)
+
+            card = get_card(inst["card_id"])
+            choices = card.get("choices") or []
+            choice_idx = None
+            if choices:
+                if diff == "easy":
+                    if random.random() < 0.45:
+                        choice_idx = random.randrange(len(choices))
+                    else:
+                        prefer_dmg = (state["turn"] >= 8) or (human["sanity"] <= 12)
+                        if prefer_dmg:
+                            choice_idx = max(range(len(choices)), key=lambda i: choices[i].get("madness", 0))
+                        else:
+                            choice_idx = max(range(len(choices)), key=lambda i: choices[i].get("influence", 0))
+                elif diff == "normal":
+                    if random.random() < 0.2:
+                        choice_idx = random.randrange(len(choices))
+                    else:
+                        prefer_dmg = (state["turn"] >= 7) or (human["sanity"] <= 16) or _has_guardian(human)
+                        if prefer_dmg:
+                            choice_idx = max(range(len(choices)), key=lambda i: choices[i].get("madness", 0) * 2 + choices[i].get("heal", 0))
+                        else:
+                            choice_idx = max(range(len(choices)), key=lambda i: choices[i].get("influence", 0) * 2 + choices[i].get("draw", 0) * 2)
+                else:
+                    prefer_dmg = (state["turn"] >= 6) or (human["sanity"] <= 18) or _has_guardian(human)
+                    if prefer_dmg:
+                        choice_idx = max(
+                            range(len(choices)),
+                            key=lambda i: choices[i].get("madness", 0) * 2.2 + choices[i].get("heal", 0) * 0.8 + choices[i].get("loot", 0) * 1.5,
+                        )
+                    else:
+                        choice_idx = max(
+                            range(len(choices)),
+                            key=lambda i: choices[i].get("influence", 0) * 2.2 + choices[i].get("draw", 0) * 3.0 + choices[i].get("heal", 0) * 0.7,
+                        )
+            play_card(state, uid, inst["uid"], choice_idx=choice_idx)
+            _bot_resolve_self_discards(state, bot, diff)
+            progress = True
+
+        # 2. Очистка колоды и рынка (зависит от сложности)
+        if diff == "normal" and not normal_trashed_once:
+            if state["pool"]["trash"] > 0 and state["status"] == "active":
+                normal_trashed_once = True
+                if random.random() < 0.45:
+                    target_zone = None
+                    target_uid = None
+                    for zone in ("discard", "hand"):
+                        for inst in bot[zone]:
+                            if inst["card_id"] in ("starter_follower", "starter_whisper"):
+                                target_zone = zone
+                                target_uid = inst["uid"]
+                                break
+                        if target_uid:
+                            break
+                    if target_uid and target_zone:
+                        trash_card(state, uid, target_zone, target_uid)
+                        _bot_resolve_self_discards(state, bot, diff)
+                        progress = True
+        elif diff == "hard":
+            while state["pool"]["trash"] > 0 and state["status"] == "active":
+                target_zone = None
+                target_uid = None
+                for zone in ("discard", "hand"):
+                    for inst in bot[zone]:
+                        if inst["card_id"] in ("starter_follower", "starter_whisper"):
+                            target_zone = zone
+                            target_uid = inst["uid"]
+                            break
+                    if target_uid:
+                        break
+                if not target_uid:
+                    exilable_market = [
+                        inst for inst in state["market"] if get_card(inst["card_id"])["cost"] <= MAX_EXILE_MARKET_COST
+                    ]
+                    if exilable_market:
+                        best_deny = max(exilable_market, key=lambda c: get_card(c["card_id"])["cost"])
+                        target_zone = "market"
+                        target_uid = best_deny["uid"]
+                if not target_uid or not target_zone:
+                    break
+                trash_card(state, uid, target_zone, target_uid)
+                _bot_resolve_self_discards(state, bot, diff)
+                progress = True
+
+        # 3. Возврат лучшей изгнанной карты (Обычный и Мастер)
+        if diff in ("normal", "hard"):
+            while state["pool"]["return_exiled"] > 0 and state["exiled_this_turn"] and state["status"] == "active":
+                best_ex = max(state["exiled_this_turn"], key=lambda c: get_card(c["card_id"])["cost"])
+                if get_card(best_ex["card_id"])["cost"] >= 2:
+                    return_exiled_card(state, uid, best_ex["uid"])
+                    progress = True
+                else:
+                    break
+
+        # 4. Мгновенное разрушение локаций игрока
+        while state["pool"]["destroy_loc"] > 0 and human["locations"] and state["status"] == "active":
+            if diff == "easy":
+                target = random.choice(human["locations"])
+            else:
+                target = max(
+                    human["locations"],
+                    key=lambda l: (1 if get_card(l["card_id"]).get("guardian") else 0, l["max_hp"]),
+                )
+            destroy_opponent_location(state, uid, target["uid"])
+            progress = True
+
+        # Если очистка/возврат активировали комбо с добором — повторяем цикл, чтобы бот разыграл новые карты!
+        if not bot["hand"] or not progress:
+            break
 
 
 def _run_bot_turn(state: dict[str, Any]) -> None:
@@ -831,127 +994,8 @@ def _run_bot_turn(state: dict[str, Any]) -> None:
     human = state["players"][1 - state["active_idx"]]
     uid = bot["user_id"]
 
-    # 1. Разыгрываем карты с руки
-    safety = 0
-    while bot["hand"] and safety < 25 and state["status"] == "active":
-        safety += 1
-        _bot_resolve_self_discards(state, bot, diff)
-        if not bot["hand"]:
-            break
-
-        if diff in ("easy", "normal"):
-            inst = bot["hand"][0]
-        else:
-            def play_priority(item: dict[str, Any]) -> int:
-                c = get_card(item["card_id"])
-                if c["type"] == "location":
-                    return 0
-                if c.get("effect", {}).get("trash", 0) > 0 or c.get("effect", {}).get("loot", 0) > 0:
-                    return 1
-                if c.get("choices"):
-                    return 2
-                return 3
-
-            inst = min(bot["hand"], key=play_priority)
-
-        card = get_card(inst["card_id"])
-        choices = card.get("choices") or []
-        choice_idx = None
-        if choices:
-            if diff == "easy":
-                if random.random() < 0.45:
-                    choice_idx = random.randrange(len(choices))
-                else:
-                    prefer_dmg = (state["turn"] >= 8) or (human["sanity"] <= 12)
-                    if prefer_dmg:
-                        choice_idx = max(range(len(choices)), key=lambda i: choices[i].get("madness", 0))
-                    else:
-                        choice_idx = max(range(len(choices)), key=lambda i: choices[i].get("influence", 0))
-            elif diff == "normal":
-                if random.random() < 0.2:
-                    choice_idx = random.randrange(len(choices))
-                else:
-                    prefer_dmg = (state["turn"] >= 7) or (human["sanity"] <= 16) or _has_guardian(human)
-                    if prefer_dmg:
-                        choice_idx = max(range(len(choices)), key=lambda i: choices[i].get("madness", 0) * 2 + choices[i].get("heal", 0))
-                    else:
-                        choice_idx = max(range(len(choices)), key=lambda i: choices[i].get("influence", 0) * 2 + choices[i].get("draw", 0) * 2)
-            else:
-                prefer_dmg = (state["turn"] >= 6) or (human["sanity"] <= 18) or _has_guardian(human)
-                if prefer_dmg:
-                    choice_idx = max(
-                        range(len(choices)),
-                        key=lambda i: choices[i].get("madness", 0) * 2.2 + choices[i].get("heal", 0) * 0.8 + choices[i].get("loot", 0) * 1.5,
-                    )
-                else:
-                    choice_idx = max(
-                        range(len(choices)),
-                        key=lambda i: choices[i].get("influence", 0) * 2.2 + choices[i].get("draw", 0) * 3.0 + choices[i].get("heal", 0) * 0.7,
-                    )
-        play_card(state, uid, inst["uid"], choice_idx=choice_idx)
-        _bot_resolve_self_discards(state, bot, diff)
-
-    # 2. Очистка колоды и рынка (зависит от сложности)
-    if diff == "normal":
-        # Обычный бот изредка подчищает стартовый мусор (не более 1 раза за ход и не трогает рынок)
-        if state["pool"]["trash"] > 0 and state["status"] == "active" and random.random() < 0.45:
-            target_zone = None
-            target_uid = None
-            for zone in ("discard", "hand"):
-                for inst in bot[zone]:
-                    if inst["card_id"] in ("starter_follower", "starter_whisper"):
-                        target_zone = zone
-                        target_uid = inst["uid"]
-                        break
-                if target_uid:
-                    break
-            if target_uid and target_zone:
-                trash_card(state, uid, target_zone, target_uid)
-                _bot_resolve_self_discards(state, bot, diff)
-    elif diff == "hard":
-        while state["pool"]["trash"] > 0 and state["status"] == "active":
-            target_zone = None
-            target_uid = None
-            for zone in ("discard", "hand"):
-                for inst in bot[zone]:
-                    if inst["card_id"] in ("starter_follower", "starter_whisper"):
-                        target_zone = zone
-                        target_uid = inst["uid"]
-                        break
-                if target_uid:
-                    break
-            if not target_uid:
-                exilable_market = [
-                    inst for inst in state["market"] if get_card(inst["card_id"])["cost"] <= MAX_EXILE_MARKET_COST
-                ]
-                if exilable_market:
-                    best_deny = max(exilable_market, key=lambda c: get_card(c["card_id"])["cost"])
-                    target_zone = "market"
-                    target_uid = best_deny["uid"]
-            if not target_uid or not target_zone:
-                break
-            trash_card(state, uid, target_zone, target_uid)
-            _bot_resolve_self_discards(state, bot, diff)
-
-    # 3. Возврат лучшей изгнанной карты (Обычный и Мастер)
-    if diff in ("normal", "hard"):
-        while state["pool"]["return_exiled"] > 0 and state["exiled_this_turn"] and state["status"] == "active":
-            best_ex = max(state["exiled_this_turn"], key=lambda c: get_card(c["card_id"])["cost"])
-            if get_card(best_ex["card_id"])["cost"] >= 2:
-                return_exiled_card(state, uid, best_ex["uid"])
-            else:
-                break
-
-    # 4. Мгновенное разрушение локаций игрока
-    while state["pool"]["destroy_loc"] > 0 and human["locations"] and state["status"] == "active":
-        if diff == "easy":
-            target = random.choice(human["locations"])
-        else:
-            target = max(
-                human["locations"],
-                key=lambda l: (1 if get_card(l["card_id"]).get("guardian") else 0, l["max_hp"]),
-            )
-        destroy_opponent_location(state, uid, target["uid"])
+    # 1–4. Розыгрыш руки + очистка/возврат/разрушение (с доигрыванием добранных комбо-карт)
+    _bot_play_and_utilities(state, bot, human, diff)
 
     # 5. Покупка карт с рынка
     max_buys = 2 if diff == "easy" else (3 if diff == "normal" else 6)
@@ -995,13 +1039,17 @@ def _run_bot_turn(state: dict[str, Any]) -> None:
 
     # 6. Жертвы со стола
     if state["status"] == "active":
+        sac_happened = False
         if diff == "hard" and state["turn"] >= 6:
             for inst in list(bot["in_play"]):
-                if inst["card_id"] == STAPLE_CARD_ID:
+                if state["status"] != "active":
+                    break
+                if inst["card_id"] == STAPLE_CARD_ID and any(x["uid"] == inst["uid"] for x in bot["in_play"]):
                     sacrifice_card(state, uid, "in_play", inst["uid"])
                     _bot_resolve_self_discards(state, bot, diff)
+                    sac_happened = True
 
-        if diff in ("normal", "hard") and not _has_guardian(human):
+        if diff in ("normal", "hard") and state["status"] == "active" and not _has_guardian(human):
             sac_dmg_cards = [
                 ("in_play", inst) for inst in bot["in_play"]
                 if get_card(inst["card_id"]).get("sacrifice", {}).get("madness", 0) > 0
@@ -1012,11 +1060,16 @@ def _run_bot_turn(state: dict[str, Any]) -> None:
             potential = sum(get_card(i["card_id"])["sacrifice"]["madness"] for _, i in sac_dmg_cards)
             if state["pool"]["madness"] < human["sanity"] <= state["pool"]["madness"] + potential:
                 for z, inst in sac_dmg_cards:
-                    if state["pool"]["madness"] >= human["sanity"]:
+                    if state["status"] != "active" or state["pool"]["madness"] >= human["sanity"]:
                         break
                     if any(x["uid"] == inst["uid"] for x in bot[z]):
                         sacrifice_card(state, uid, z, inst["uid"])
                         _bot_resolve_self_discards(state, bot, diff)
+                        sac_happened = True
+
+        # Если жертва активировала комбо с добором — доигрываем полученные карты
+        if sac_happened and bot["hand"] and state["status"] == "active":
+            _bot_play_and_utilities(state, bot, human, diff)
 
     # 7. Атака Стражей, локаций и игрока
     while state["pool"]["madness"] > 0 and state["status"] == "active":
@@ -1099,6 +1152,7 @@ def get_public_state(state: dict[str, Any], viewer_id: int) -> dict[str, Any]:
         "bot_difficulty": state.get("bot_difficulty", "normal"),
         "status": state["status"],
         "turn": state["turn"],
+        "first_player_id": state["players"][int(state.get("first_idx", 0))]["user_id"] if state["players"] else None,
         "is_my_turn": is_my_turn,
         "winner_id": state.get("winner_id"),
         "pool": state["pool"] if is_my_turn else _empty_pool(),
