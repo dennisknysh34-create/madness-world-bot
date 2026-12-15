@@ -754,7 +754,19 @@
       store.prevSanity = { me: null, opp: null };
       if (store.boardPref === "random") applyBoard(true);
       showView("game");
-      await applyNewState(data.state, data.invite_link, true);
+      const botWentFirst = mode === "solo" && data.state && Array.isArray(data.state.events) && data.state.events.length > 0;
+      if (botWentFirst) {
+        store.game = data.state;
+        renderGame();
+        store.prevSanity = { me: 50, opp: 50 };
+        showToast("Жеребьёвка: первым ходит ИИ (3 карты)");
+        await applyNewState(data.state, data.invite_link, false);
+      } else {
+        await applyNewState(data.state, data.invite_link, true);
+        if (mode === "solo") {
+          showToast("Жеребьёвка: вы ходите первым (3 карты)");
+        }
+      }
       startPolling();
     } catch (err) {
       haptic("error");
