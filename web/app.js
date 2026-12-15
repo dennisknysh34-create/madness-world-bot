@@ -312,6 +312,8 @@
       ) {
         prev._count = (prev._count || 1) + 1;
         prev.sanities = ev.sanities;
+        if (ev.pool) prev.pool = ev.pool;
+        if (ev.turn_totals) prev.turn_totals = ev.turn_totals;
         if (ev.card_id === "starter_follower") prev.summary = `+${prev._count} Влияние`;
         else if (ev.card_id === "starter_whisper") prev.summary = `+${prev._count} Урон`;
       } else {
@@ -416,6 +418,30 @@
     updateSanityMeter("me", curMe);
     if (finalState.opponent) updateSanityMeter("opp", curOpp);
 
+    const rcMad = $("rc-mad");
+    const rcInf = $("rc-inf");
+    const rcHeal = $("rc-heal");
+    const rcMadWrap = $("rc-mad-wrap");
+    const rcInfWrap = $("rc-inf-wrap");
+    const rcHealWrap = $("rc-heal-wrap");
+
+    let curTotals = { influence: 0, madness: 0, heal: 0 };
+    let lastTurnKey = "";
+    const bumpRc = (el) => {
+      if (!el) return;
+      el.classList.remove("rc-pop");
+      void el.offsetWidth;
+      el.classList.add("rc-pop");
+    };
+    const resetReplayCounters = () => {
+      curTotals = { influence: 0, madness: 0, heal: 0 };
+      if (rcMad) rcMad.textContent = "0";
+      if (rcInf) rcInf.textContent = "0";
+      if (rcHeal) rcHeal.textContent = "+0";
+      if (rcHealWrap) rcHealWrap.classList.add("hidden");
+    };
+    resetReplayCounters();
+
     actorLabel.textContent = `Ход: ${collapsed[0].actor_name || "Соперник"}`;
     replayBar.classList.remove("hidden");
     stage.classList.add("blocking");
@@ -423,6 +449,39 @@
 
     for (const ev of collapsed) {
       if (store.skipReplayFlag) break;
+
+      const turnKey = `${ev.turn || 0}:${ev.actor_id}`;
+      if (lastTurnKey && turnKey !== lastTurnKey) {
+        resetReplayCounters();
+      }
+      lastTurnKey = turnKey;
+      actorLabel.textContent = ev.turn
+        ? `Ход ${ev.turn} · ${ev.actor_name || "Соперник"}`
+        : `Ход: ${ev.actor_name || "Соперник"}`;
+
+      if (ev.turn_totals) {
+        const nextMad = Number(ev.turn_totals.madness || 0);
+        const nextInf = Number(ev.turn_totals.influence || 0);
+        const nextHeal = Number(ev.turn_totals.heal || 0);
+        if (rcMad) {
+          rcMad.textContent = String(nextMad);
+          if (nextMad > curTotals.madness) bumpRc(rcMadWrap);
+        }
+        if (rcInf) {
+          rcInf.textContent = String(nextInf);
+          if (nextInf > curTotals.influence) bumpRc(rcInfWrap);
+        }
+        if (rcHeal && rcHealWrap) {
+          if (nextHeal > 0) {
+            rcHealWrap.classList.remove("hidden");
+            rcHeal.textContent = `+${nextHeal}`;
+            if (nextHeal > curTotals.heal) bumpRc(rcHealWrap);
+          } else {
+            rcHealWrap.classList.add("hidden");
+          }
+        }
+        curTotals = { influence: nextInf, madness: nextMad, heal: nextHeal };
+      }
 
       const meta = eventBadgeMeta(ev.type);
       const countBadge = ev._count > 1 ? `<span class="stage-count-badge">×${ev._count}</span>` : "";
@@ -982,12 +1041,56 @@
     $("return-modal").classList.remove("hidden");
   }
 
+  function logRowClass(line) {
+    if (/^Комбо /i.test(line)) return "log-combo";
+    if (/^Жертва /i.test(line)) return "log-sac";
+    if (/(наносит \d+ урона|разрушает локацию|сводит соперника с ума)/i.test(line)) return "log-dmg";
+    if (/(покупает|нанимает) /i.test(line)) return "log-buy";
+    return "";
+  }
+
   function openLogModal() {
     const st = store.game;
     const logs = ((st && st.log) || []).map(cleanLogText).filter(Boolean);
-    $("log-modal-list").innerHTML = logs.length
-      ? logs.slice().reverse().map((l) => `<div class="log-modal-row">${esc(l)}</div>`).join("")
-      : `<p style="color:var(--text-dim)">Событий пока нет.</p>`;
+    if (!logs.length) {
+      $("log-modal-list").innerHTML = `<p style="color:var(--text-dim)">Событий пока нет.</p>`;
+      $("log-modal").classList.remove("hidden");
+      return;
+    }
+
+    const groups = [];
+    let curGroup = null;
+    for (const line of logs) {
+      const m = line.match(/^===\s*(.+?)\s*===$/);
+      if (m) {
+        curGroup = { title: m[1], items: [] };
+        groups.push(curGroup);
+      } else {
+        if (!curGroup) {
+          curGroup = { title: "Начало партии", items: [] };
+          groups.push(curGroup);
+        }
+        curGroup.items.push(line);
+      }
+    }
+
+    const html = groups
+      .filter((g) => g.items.length > 0)
+      .reverse()
+      .map(
+        (g) => `
+        <div class="log-turn-group">
+          <div class="log-turn-head">${esc(g.title)}</div>
+          <div class="log-turn-items">
+            ${g.items
+              .map((item) => `<div class="log-modal-row ${logRowClass(item)}">${esc(item)}</div>`)
+              .join("")}
+          </div>
+        </div>`
+      )
+      .join("");
+
+    $("log-modal-list").innerHTML = html || `<p style="color:var(--text-dim)">Событий пока нет.</p>`;
     $("log-modal").classList.remove("hidden");
   }
 
@@ -1246,9 +1349,22 @@
         })
         .join("");
 
-      $("opp-inplay").innerHTML = oppPlay
+      const oppGroups = [];
+      const oppByCid = new Map();
+      for (const c of oppPlay) {
+        const existing = oppByCid.get(c.card_id);
+        if (existing) {
+          existing.count += 1;
+          existing.combo_triggered = existing.combo_triggered || Boolean(c.combo_triggered);
+        } else {
+          const entry = { card: c, count: 1, combo_triggered: Boolean(c.combo_triggered) };
+          oppByCid.set(c.card_id, entry);
+          oppGroups.push(entry);
+        }
+      }
+      $("opp-inplay").innerHTML = oppGroups
         .map(
-          (c) => `<span class="played-pill ${c.combo_triggered ? "combo-on" : ""}" data-view-uid="${esc(c.uid)}"><span class="f-dot" style="background:${esc(c.faction_color)}"></span><span>${esc(c.name)}</span></span>`
+          (g) => `<span class="played-pill ${g.combo_triggered ? "combo-on" : ""}" data-view-uid="${esc(g.card.uid)}"><span class="f-dot" style="background:${esc(g.card.faction_color)}"></span><span>${esc(g.card.name)}</span>${g.count > 1 ? `<span class="pill-cnt">×${g.count}</span>` : ""}</span>`
         )
         .join("");
     } else {
@@ -1261,7 +1377,7 @@
       $("opp-inplay").innerHTML = "";
     }
 
-    const logs = (st.log || []).map(cleanLogText).filter(Boolean);
+    const logs = (st.log || []).map(cleanLogText).filter((l) => l && !/^===\s*.+\s*===$/.test(l));
     $("log-latest").textContent = logs.length ? `· ${logs[logs.length - 1]}` : "";
 
     // 2. Рынок
@@ -1304,17 +1420,49 @@
       })
       .join("");
 
-    $("my-inplay").innerHTML = myPlay
-      .map((c) => {
-        const canSac = st.is_my_turn && pendingDiscard === 0 && c.has_sacrifice;
-        return `
-          <span class="played-pill ${c.combo_triggered ? "combo-on" : ""} ${canSac ? "has-sac" : ""}" data-my-inplay="${esc(c.uid)}">
+    const mySacItems = [];
+    const myPlainGroups = [];
+    const myPlainByCid = new Map();
+    for (const c of myPlay) {
+      const canSac = st.is_my_turn && pendingDiscard === 0 && c.has_sacrifice;
+      if (canSac) {
+        mySacItems.push(c);
+      } else {
+        const existing = myPlainByCid.get(c.card_id);
+        if (existing) {
+          existing.count += 1;
+          existing.combo_triggered = existing.combo_triggered || Boolean(c.combo_triggered);
+        } else {
+          const entry = { card: c, count: 1, combo_triggered: Boolean(c.combo_triggered) };
+          myPlainByCid.set(c.card_id, entry);
+          myPlainGroups.push(entry);
+        }
+      }
+    }
+
+    const mySacHtml = mySacItems
+      .map(
+        (c) => `
+          <span class="played-pill ${c.combo_triggered ? "combo-on" : ""} has-sac" data-my-inplay="${esc(c.uid)}">
             <span class="f-dot" style="background:${esc(c.faction_color)}"></span>
             <span>${esc(c.name)}</span>
-            ${canSac ? `<span class="sac-tag">Жертва</span>` : ""}
-          </span>`;
-      })
+            <span class="sac-tag">Жертва</span>
+          </span>`
+      )
       .join("");
+
+    const myPlainHtml = myPlainGroups
+      .map(
+        (g) => `
+          <span class="played-pill ${g.combo_triggered ? "combo-on" : ""}" data-my-inplay="${esc(g.card.uid)}">
+            <span class="f-dot" style="background:${esc(g.card.faction_color)}"></span>
+            <span>${esc(g.card.name)}</span>
+            ${g.count > 1 ? `<span class="pill-cnt">×${g.count}</span>` : ""}
+          </span>`
+      )
+      .join("");
+
+    $("my-inplay").innerHTML = mySacHtml + myPlainHtml;
 
     // 4. Командная полоса ресурсов
     $("pool-inf").textContent = st.pool.influence || 0;
