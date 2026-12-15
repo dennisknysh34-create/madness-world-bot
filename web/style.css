@@ -256,7 +256,27 @@ body.in-game #app {
    ========================= */
 .lobby-hero { position: relative; text-align: center; padding: 14px 12px 12px; margin-bottom: 10px; }
 .hero-rules-btn { position: absolute; top: 8px; right: 4px; }
-.hero-sigil { width: 74px; height: 74px; margin: 0 auto 8px; filter: drop-shadow(0 0 18px rgba(46, 196, 134, 0.32)); }
+.hero-sigil {
+  width: 88px;
+  height: 88px;
+  margin: 0 auto 10px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #080c10;
+  border: 1.5px solid rgba(214, 174, 99, 0.65);
+  box-shadow:
+    0 0 18px rgba(46, 196, 134, 0.28),
+    0 0 28px rgba(214, 174, 99, 0.22),
+    0 8px 20px rgba(0, 0, 0, 0.72);
+}
+.hero-sigil img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transform: scale(1.06);
+  transform-origin: center center;
+}
 .hero-title {
   font-family: var(--font-display);
   font-size: 27px;
@@ -264,8 +284,35 @@ body.in-game #app {
   background: linear-gradient(180deg, #fff5dc 0%, #d6ae63 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.9));
 }
-.hero-sub { font-size: 12px; color: var(--text-dim); letter-spacing: 1.2px; text-transform: uppercase; margin-top: 2px; }
+.hero-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: min(220px, 68%);
+  margin: 7px auto 0;
+  filter: drop-shadow(0 1px 6px rgba(0, 0, 0, 0.85));
+}
+.hero-divider::before,
+.hero-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent 0%, rgba(214, 174, 99, 0.72) 100%);
+}
+.hero-divider::after {
+  background: linear-gradient(90deg, rgba(214, 174, 99, 0.72) 0%, transparent 100%);
+}
+.hero-divider span {
+  width: 6px;
+  height: 6px;
+  background: #f0cf88;
+  border: 1px solid rgba(255, 240, 198, 0.75);
+  transform: rotate(45deg);
+  flex-shrink: 0;
+}
 
 .glass-panel {
   background: rgba(11, 17, 23, 0.78);
