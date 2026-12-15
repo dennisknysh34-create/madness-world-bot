@@ -6,13 +6,16 @@ from collections import Counter
 from typing import Any
 
 from cards_db import (
+    DEFAULT_RULESET,
     FACTIONS,
     MAX_SANITY,
+    RULESETS,
     STAPLE_CARD_ID,
     STARTING_SANITY,
     build_market_deck_ids,
     build_starter_deck_ids,
     get_card,
+    normalize_ruleset,
 )
 
 BOT_USER_ID = -1
@@ -38,8 +41,16 @@ def _next_uid(state: dict[str, Any]) -> str:
     return f"c{state['uid_seq']}"
 
 
+def _ruleset(state: dict[str, Any]) -> str:
+    return normalize_ruleset(state.get("ruleset"))
+
+
+def _card(state: dict[str, Any], card_id: str) -> dict[str, Any]:
+    return get_card(card_id, _ruleset(state))
+
+
 def _make_instance(state: dict[str, Any], card_id: str) -> dict[str, Any]:
-    card = get_card(card_id)
+    card = _card(state, card_id)
     inst: dict[str, Any] = {
         "uid": _next_uid(state),
         "card_id": card["id"],
@@ -141,6 +152,7 @@ def _ensure_state_compat(state: dict[str, Any]) -> None:
     state.setdefault("event_seq", 0)
     state.setdefault("events", [])
     state.setdefault("first_idx", 0)
+    state["ruleset"] = normalize_ruleset(state.get("ruleset"))
     if state.get("bot_difficulty") not in VALID_BOT_DIFFICULTIES:
         state["bot_difficulty"] = "normal"
     for p in state.get("players", []):
@@ -222,14 +234,17 @@ def create_game_state(
     host_id: int,
     host_name: str,
     bot_difficulty: str = "normal",
+    ruleset: str = DEFAULT_RULESET,
 ) -> dict[str, Any]:
     diff = bot_difficulty if bot_difficulty in VALID_BOT_DIFFICULTIES else "normal"
-    market_deck = build_market_deck_ids()
+    rs = normalize_ruleset(ruleset)
+    market_deck = build_market_deck_ids(rs)
     random.shuffle(market_deck)
 
     state: dict[str, Any] = {
         "code": code.upper(),
         "mode": mode,
+        "ruleset": rs,
         "bot_difficulty": diff,
         "status": "waiting",
         "turn": 1,
@@ -269,14 +284,16 @@ def create_game_state(
         second = state["players"][1 - first_idx]
         _draw_cards(first, 3)
         _draw_cards(second, 5)
-        _add_log(state, f"Партия против {bot_name} началась! Жеребьёвка: первым ходит {first['name']} (3 карты).")
+        rs_label = RULESETS[rs]["name"]
+        _add_log(state, f"Партия [{rs_label}] против {bot_name} началась! Жеребьёвка: первым ходит {first['name']} (3 карты).")
         _add_turn_header(state, first)
 
         # Если жребий выпал на ИИ — он сразу совершает свой первый ход на 3 картах
         if first["is_bot"]:
             _run_bot_turn(state)
     else:
-        _add_log(state, f"{host['name']} создал(а) комнату {code.upper()}. Ждём соперника...")
+        rs_label = RULESETS[rs]["name"]
+        _add_log(state, f"{host['name']} создал(а) комнату {code.upper()} [{rs_label}]. Ждём соперника...")
 
     return state
 
@@ -406,14 +423,14 @@ def _check_triggers(state: dict[str, Any], player: dict[str, Any], opp: dict[str
     board_cards = player["in_play"] + player["locations"]
     counts: dict[str, int] = {}
     for inst in board_cards:
-        faction = get_card(inst["card_id"])["faction"]
+        faction = _card(state, inst["card_id"])["faction"]
         if faction != "starter":
             counts[faction] = counts.get(faction, 0) + 1
 
     for inst in board_cards:
         if inst.get("combo_triggered"):
             continue
-        card = get_card(inst["card_id"])
+        card = _card(state, inst["card_id"])
         if not _has_any_effect(card.get("combo")):
             continue
         if _combo_requirement_met(state, player, inst, card, counts):
@@ -448,7 +465,7 @@ def play_card(
     if idx is None:
         raise GameError("Эта карта не найдена в вашей руке.")
 
-    card = get_card(player["hand"][idx]["card_id"])
+    card = _card(state, player["hand"][idx]["card_id"])
     choices = card.get("choices") or []
     if choices:
         if choice_idx is None or choice_idx not in range(len(choices)):
@@ -515,7 +532,7 @@ def play_all_cards(state: dict[str, Any], user_id: int) -> dict[str, Any]:
         inst = next((c for c in player["hand"] if c["uid"] == uid), None)
         if not inst:
             continue
-        card = get_card(inst["card_id"])
+        card = _card(state, inst["card_id"])
         if card.get("choices"):
             continue
         play_card(state, user_id, uid)
@@ -537,7 +554,7 @@ def discard_hand_card(state: dict[str, Any], user_id: int, uid: str) -> dict[str
 
     dropped = player["hand"].pop(idx)
     dropped["combo_triggered"] = False
-    card = get_card(dropped["card_id"])
+    card = _card(state, dropped["card_id"])
     player["discard"].append(dropped)
     player["pending_self_discard"] = max(0, player["pending_self_discard"] - 1)
     state["turn_flags"]["discarded"] = True
@@ -558,7 +575,7 @@ def sacrifice_card(state: dict[str, Any], user_id: int, zone: str, uid: str) -> 
         raise GameError("Карта на столе не найдена.")
 
     inst = pile[idx]
-    card = get_card(inst["card_id"])
+    card = _card(state, inst["card_id"])
     sac = card.get("sacrifice")
     if not _has_any_effect(sac):
         raise GameError("У этой карты нет свойства жертвы.")
@@ -585,7 +602,7 @@ def buy_market_card(state: dict[str, Any], user_id: int, uid: str) -> dict[str, 
         raise GameError("Карта на рынке не найдена.")
 
     inst = state["market"][idx]
-    card = get_card(inst["card_id"])
+    card = _card(state, inst["card_id"])
     if state["pool"]["influence"] < card["cost"]:
         raise GameError(f"Не хватает влияния: нужно {card['cost']}, есть {state['pool']['influence']}.")
 
@@ -602,7 +619,7 @@ def buy_market_card(state: dict[str, Any], user_id: int, uid: str) -> dict[str, 
 
 def buy_staple_card(state: dict[str, Any], user_id: int) -> dict[str, Any]:
     player, _ = _get_active_and_opp(state, user_id)
-    card = get_card(STAPLE_CARD_ID)
+    card = _card(state, STAPLE_CARD_ID)
     if state["pool"]["influence"] < card["cost"]:
         raise GameError(f"Не хватает влияния: нужно {card['cost']}, есть {state['pool']['influence']}.")
 
@@ -624,7 +641,7 @@ def trash_card(state: dict[str, Any], user_id: int, zone: str, uid: str) -> dict
         idx = next((i for i, c in enumerate(state["market"]) if c["uid"] == uid), None)
         if idx is None:
             raise GameError("Карта на рынке не найдена.")
-        card = get_card(state["market"][idx]["card_id"])
+        card = _card(state, state["market"][idx]["card_id"])
         if card["cost"] > MAX_EXILE_MARKET_COST:
             raise GameError(f"С рынка можно изгонять карты ценой {MAX_EXILE_MARKET_COST} или меньше.")
         removed = state["market"].pop(idx)
@@ -643,7 +660,7 @@ def trash_card(state: dict[str, Any], user_id: int, zone: str, uid: str) -> dict
         raise GameError("Карта для очистки не найдена.")
 
     removed = pile.pop(idx)
-    card = get_card(removed["card_id"])
+    card = _card(state, removed["card_id"])
     state["pool"]["trash"] -= 1
     _record_exile(state, player, removed)
     zone_ru = "руки" if zone == "hand" else "сброса"
@@ -663,7 +680,7 @@ def return_exiled_card(state: dict[str, Any], user_id: int, uid: str) -> dict[st
         raise GameError("Эта карта не была изгнана в текущем ходу.")
 
     rec = state["exiled_this_turn"].pop(idx)
-    card = get_card(rec["card_id"])
+    card = _card(state, rec["card_id"])
     restored = _make_instance(state, rec["card_id"])
     player["deck"].append(restored)
     state["pool"]["return_exiled"] -= 1
@@ -683,7 +700,7 @@ def destroy_opponent_location(state: dict[str, Any], user_id: int, uid: str) -> 
         raise GameError("Локация соперника не найдена.")
 
     destroyed = opp["locations"].pop(idx)
-    card = get_card(destroyed["card_id"])
+    card = _card(state, destroyed["card_id"])
     destroyed["hp"] = destroyed["max_hp"]
     destroyed["combo_triggered"] = False
     opp["discard"].append(destroyed)
@@ -693,8 +710,8 @@ def destroy_opponent_location(state: dict[str, Any], user_id: int, uid: str) -> 
     return state
 
 
-def _has_guardian(opp: dict[str, Any]) -> bool:
-    return any(get_card(loc["card_id"]).get("guardian") for loc in opp["locations"])
+def _has_guardian(state: dict[str, Any], opp: dict[str, Any]) -> bool:
+    return any(_card(state, loc["card_id"]).get("guardian") for loc in opp["locations"])
 
 
 def attack_location(state: dict[str, Any], user_id: int, uid: str) -> dict[str, Any]:
@@ -707,8 +724,8 @@ def attack_location(state: dict[str, Any], user_id: int, uid: str) -> dict[str, 
         raise GameError("Локация соперника не найдена.")
 
     loc = opp["locations"][idx]
-    card = get_card(loc["card_id"])
-    if _has_guardian(opp) and not card.get("guardian"):
+    card = _card(state, loc["card_id"])
+    if _has_guardian(state, opp) and not card.get("guardian"):
         raise GameError("Сначала нужно уничтожить локацию со Стражем.")
 
     dmg = min(state["pool"]["madness"], loc["hp"])
@@ -745,7 +762,7 @@ def attack_player(state: dict[str, Any], user_id: int) -> dict[str, Any]:
     player, opp = _get_active_and_opp(state, user_id)
     if state["pool"]["madness"] <= 0:
         raise GameError("Нет очков Урона для атаки.")
-    if _has_guardian(opp):
+    if _has_guardian(state, opp):
         raise GameError("Путь перекрыт! Сначала разрушьте локацию со Стражем.")
 
     dmg = state["pool"]["madness"]
@@ -785,10 +802,10 @@ def _begin_next_turn(state: dict[str, Any]) -> None:
                 if diff in ("normal", "hard"):
                     worst = _master_pick_discard_target(state, player, opp)
                 else:
-                    worst = min(player["hand"], key=lambda c: get_card(c["card_id"])["cost"] + random.uniform(0.0, 2.5))
+                    worst = min(player["hand"], key=lambda c: _card(state, c["card_id"])["cost"] + random.uniform(0.0, 2.5))
                 player["hand"].remove(worst)
                 player["discard"].append(worst)
-                c_obj = get_card(worst["card_id"])
+                c_obj = _card(state, worst["card_id"])
                 dropped_names.append(c_obj["name"])
                 _emit_event(state, "discard", player, card=c_obj, summary="Сброс из-за безумия")
             state["turn_flags"]["discarded"] = True
@@ -800,7 +817,7 @@ def _begin_next_turn(state: dict[str, Any]) -> None:
 
     for loc in player["locations"]:
         loc["combo_triggered"] = False
-        card = get_card(loc["card_id"])
+        card = _card(state, loc["card_id"])
         if _has_any_effect(card.get("effect")):
             parts, healed = _apply_effect(state, player, opp, card["effect"], card["name"], prefix="Локация")
             if parts:
@@ -843,7 +860,7 @@ def _auto_spend_remaining_madness(state: dict[str, Any], user_id: int) -> None:
     """Перед завершением хода автоматически наносит оставшийся урон (пробивая добиваемых Стражей, затем соперника)."""
     _, opp = _get_active_and_opp(state, user_id)
     while state["status"] == "active" and state["pool"]["madness"] > 0:
-        guardians = [loc for loc in opp["locations"] if get_card(loc["card_id"]).get("guardian")]
+        guardians = [loc for loc in opp["locations"] if _card(state, loc["card_id"]).get("guardian")]
         if guardians:
             killable = [loc for loc in guardians if loc["hp"] <= state["pool"]["madness"]]
             if killable:
@@ -882,23 +899,23 @@ def _all_player_cards(player: dict[str, Any]) -> list[dict[str, Any]]:
     return player["deck"] + player["hand"] + player["in_play"] + player["locations"] + player["discard"]
 
 
-def _bot_faction_counts(player: dict[str, Any]) -> dict[str, int]:
+def _bot_faction_counts(state: dict[str, Any], player: dict[str, Any]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for inst in _all_player_cards(player):
-        f = get_card(inst["card_id"])["faction"]
+        f = _card(state, inst["card_id"])["faction"]
         if f != "starter":
             counts[f] = counts.get(f, 0) + 1
     return counts
 
 
-def _estimate_aggro_pressure(opp: dict[str, Any]) -> float:
+def _estimate_aggro_pressure(state: dict[str, Any], opp: dict[str, Any]) -> float:
     """Оценка средней плотности урона в колоде соперника (выявляет агрессивный раш)."""
     all_c = _all_player_cards(opp)
     if not all_c:
         return 0.0
     dmg_sum = 0.0
     for inst in all_c:
-        c = get_card(inst["card_id"])
+        c = _card(state, inst["card_id"])
         d = float(c.get("effect", {}).get("madness", 0))
         ch = c.get("choices") or []
         if ch:
@@ -908,9 +925,9 @@ def _estimate_aggro_pressure(opp: dict[str, Any]) -> float:
     return (dmg_sum / len(all_c)) * 5.0
 
 
-def _location_threat(loc: dict[str, Any]) -> float:
+def _location_threat(state: dict[str, Any], loc: dict[str, Any]) -> float:
     """Оценивает тактическую угрозу локации на столе соперника."""
-    c = get_card(loc["card_id"])
+    c = _card(state, loc["card_id"])
     e = c.get("effect", {})
     cb = c.get("combo", {})
     return (
@@ -938,7 +955,7 @@ def _master_card_score(
     turn = state["turn"]
     my_san = me["sanity"]
     opp_san = opp["sanity"]
-    opp_dps = _estimate_aggro_pressure(opp)
+    opp_dps = _estimate_aggro_pressure(state, opp)
     under_aggro = (my_san <= 34 and opp_dps >= 6.2) or (my_san <= 26) or (my_san + 8 <= opp_san)
     late = (turn >= 7) or (opp_san <= 22) or (my_san <= 22)
 
@@ -1017,15 +1034,15 @@ def _master_eval_multi_buy(
     slot_cost = 4.2 if turn <= 6 else 5.8
 
     for _ in range(3):
-        aff = [m for m in state["market"] if m["uid"] not in used and get_card(m["card_id"])["cost"] <= rem]
+        aff = [m for m in state["market"] if m["uid"] not in used and _card(state, m["card_id"])["cost"] <= rem]
         if not aff:
             break
-        best = max(aff, key=lambda it: _master_card_score(get_card(it["card_id"]), state, me, opp, my_fac, opp_fac))
-        sc = _master_card_score(get_card(best["card_id"]), state, me, opp, my_fac, opp_fac)
+        best = max(aff, key=lambda it: _master_card_score(_card(state, it["card_id"]), state, me, opp, my_fac, opp_fac))
+        sc = _master_card_score(_card(state, best["card_id"]), state, me, opp, my_fac, opp_fac)
         if sc <= slot_cost and turn >= 7:
             break
         total += max(0.0, sc - slot_cost * 0.5)
-        rem -= get_card(best["card_id"])["cost"]
+        rem -= _card(state, best["card_id"])["cost"]
         used.add(best["uid"])
     if rem >= 2 and turn <= 5:
         total += 1.2
@@ -1035,13 +1052,13 @@ def _master_eval_multi_buy(
 def _master_pick_discard_target(state: dict[str, Any], bot: dict[str, Any], human: dict[str, Any]) -> dict[str, Any]:
     """Выбирает наименее полезную карту в руке для сброса, сохраняя комбо и нужные на этом ходу ресурсы."""
     turn = state["turn"]
-    opp_dps = _estimate_aggro_pressure(human)
+    opp_dps = _estimate_aggro_pressure(state, human)
     under_aggro = (bot["sanity"] <= 34 and opp_dps >= 6.2) or (bot["sanity"] <= 26) or (bot["sanity"] + 8 <= human["sanity"])
-    bf = Counter(get_card(x["card_id"])["faction"] for x in (bot["in_play"] + bot["locations"]))
-    hf = Counter(get_card(x["card_id"])["faction"] for x in bot["hand"])
+    bf = Counter(_card(state, x["card_id"])["faction"] for x in (bot["in_play"] + bot["locations"]))
+    hf = Counter(_card(state, x["card_id"])["faction"] for x in bot["hand"])
 
     def keep_val(inst: dict[str, Any]) -> float:
-        c = get_card(inst["card_id"])
+        c = _card(state, inst["card_id"])
         e = c.get("effect", {})
         v = (
             c["cost"] * 1.75
@@ -1065,7 +1082,7 @@ def _master_pick_discard_target(state: dict[str, Any], bot: dict[str, Any], huma
 def _bot_resolve_self_discards(state: dict[str, Any], bot: dict[str, Any], human: dict[str, Any], diff: str) -> None:
     while state["status"] == "active" and bot.get("pending_self_discard", 0) > 0 and bot["hand"]:
         if diff == "easy":
-            target = min(bot["hand"], key=lambda c: get_card(c["card_id"])["cost"] + random.uniform(0.0, 2.5))
+            target = min(bot["hand"], key=lambda c: _card(state, c["card_id"])["cost"] + random.uniform(0.0, 2.5))
         else:
             target = _master_pick_discard_target(state, bot, human)
         discard_hand_card(state, bot["user_id"], target["uid"])
@@ -1077,7 +1094,7 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
     human = state["players"][1 - state["active_idx"]]
     uid = bot["user_id"]
     turn = state["turn"]
-    opp_dps = _estimate_aggro_pressure(human)
+    opp_dps = _estimate_aggro_pressure(state, human)
     under_aggro = (bot["sanity"] <= 34 and opp_dps >= 6.2) or (bot["sanity"] <= 26) or (bot["sanity"] + 8 <= human["sanity"])
 
     def play_and_utils() -> None:
@@ -1096,11 +1113,11 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
 
                 # Про-комбо: при наличии очистки + возврата + добора в руке сначала крадём карту с рынка на верх колоды!
                 if state["pool"]["trash"] > 0 and state["pool"]["return_exiled"] > 0:
-                    if any(get_card(x["card_id"]).get("effect", {}).get("draw", 0) > 0 for x in bot["hand"]):
+                    if any(_card(state, x["card_id"]).get("effect", {}).get("draw", 0) > 0 for x in bot["hand"]):
                         break
 
                 def prio(item: dict[str, Any]) -> int:
-                    c = get_card(item["card_id"])
+                    c = _card(state, item["card_id"])
                     if c["type"] == "location":
                         return 0
                     if c.get("effect", {}).get("trash", 0) > 0 or c.get("effect", {}).get("loot", 0) > 0:
@@ -1110,18 +1127,18 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
                     return 2
 
                 inst = min(bot["hand"], key=prio)
-                card = get_card(inst["card_id"])
+                card = _card(state, inst["card_id"])
                 choices = card.get("choices") or []
                 cidx = None
                 if choices:
                     cur_inf = state["pool"]["influence"]
                     other_ch_inf = sum(
-                        max(x.get("influence", 0) for x in (get_card(h["card_id"]).get("choices") or [{"influence": 0}]))
+                        max(x.get("influence", 0) for x in (_card(state, h["card_id"]).get("choices") or [{"influence": 0}]))
                         for h in bot["hand"]
-                        if h["uid"] != inst["uid"] and get_card(h["card_id"]).get("choices")
+                        if h["uid"] != inst["uid"] and _card(state, h["card_id"]).get("choices")
                     )
-                    my_fac = _bot_faction_counts(bot)
-                    opp_fac = _bot_faction_counts(human)
+                    my_fac = _bot_faction_counts(state, bot)
+                    opp_fac = _bot_faction_counts(state, human)
                     base_mb = _master_eval_multi_buy(state, bot, human, cur_inf, my_fac, opp_fac)
                     base_mb_pot = _master_eval_multi_buy(state, bot, human, cur_inf + other_ch_inf, my_fac, opp_fac)
 
@@ -1136,10 +1153,10 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
                             sc += eff_gain * inf_mult
                         dm = ch.get("madness", 0)
                         if dm > 0:
-                            if not _has_guardian(human) and state["pool"]["madness"] + dm >= human["sanity"]:
+                            if not _has_guardian(state, human) and state["pool"]["madness"] + dm >= human["sanity"]:
                                 sc += 100.0
-                            elif _has_guardian(human):
-                                mg = min(l["hp"] for l in human["locations"] if get_card(l["card_id"]).get("guardian"))
+                            elif _has_guardian(state, human):
+                                mg = min(l["hp"] for l in human["locations"] if _card(state, l["card_id"]).get("guardian"))
                                 if state["pool"]["madness"] < mg <= state["pool"]["madness"] + dm:
                                     sc += 7.5
                             dmg_w = 1.05 if (turn <= 4 and not under_aggro) else (1.70 if turn <= 6 else 2.25)
@@ -1163,12 +1180,12 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
 
                 # Про-комбо: если доступен возврат изгнанной — крадём лучшую карту <=6⚡ с рынка!
                 if state["pool"]["return_exiled"] > 0:
-                    exm = [i for i in state["market"] if get_card(i["card_id"])["cost"] <= MAX_EXILE_MARKET_COST]
+                    exm = [i for i in state["market"] if _card(state, i["card_id"])["cost"] <= MAX_EXILE_MARKET_COST]
                     if exm:
-                        my_fac = _bot_faction_counts(bot)
-                        opp_fac = _bot_faction_counts(human)
-                        best_st = max(exm, key=lambda it: _master_card_score(get_card(it["card_id"]), state, bot, human, my_fac, opp_fac))
-                        if get_card(best_st["card_id"])["cost"] >= 3:
+                        my_fac = _bot_faction_counts(state, bot)
+                        opp_fac = _bot_faction_counts(state, human)
+                        best_st = max(exm, key=lambda it: _master_card_score(_card(state, it["card_id"]), state, bot, human, my_fac, opp_fac))
+                        if _card(state, best_st["card_id"])["cost"] >= 3:
                             tz, tu = "market", best_st["uid"]
 
                 if not tu:
@@ -1191,18 +1208,18 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
                             break
 
                 if not tu:
-                    exm = [i for i in state["market"] if get_card(i["card_id"])["cost"] <= MAX_EXILE_MARKET_COST]
+                    exm = [i for i in state["market"] if _card(state, i["card_id"])["cost"] <= MAX_EXILE_MARKET_COST]
                     if exm:
-                        my_fac = _bot_faction_counts(bot)
-                        opp_fac = _bot_faction_counts(human)
-                        aff = [i for i in state["market"] if get_card(i["card_id"])["cost"] <= state["pool"]["influence"]]
+                        my_fac = _bot_faction_counts(state, bot)
+                        opp_fac = _bot_faction_counts(state, human)
+                        aff = [i for i in state["market"] if _card(state, i["card_id"])["cost"] <= state["pool"]["influence"]]
                         my_top = (
-                            max(aff, key=lambda it: _master_card_score(get_card(it["card_id"]), state, bot, human, my_fac, opp_fac))["uid"]
+                            max(aff, key=lambda it: _master_card_score(_card(state, it["card_id"]), state, bot, human, my_fac, opp_fac))["uid"]
                             if aff
                             else None
                         )
                         cands = [i for i in exm if i["uid"] != my_top] or exm
-                        best_d = max(cands, key=lambda it: _master_card_score(get_card(it["card_id"]), state, human, bot, opp_fac, my_fac))
+                        best_d = max(cands, key=lambda it: _master_card_score(_card(state, it["card_id"]), state, human, bot, opp_fac, my_fac))
                         tz, tu = "market", best_d["uid"]
 
                 if not tu or not tz:
@@ -1213,13 +1230,13 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
 
             # 3. Возврат лучшей изгнанной карты на верх колоды
             while state["pool"]["return_exiled"] > 0 and state["exiled_this_turn"] and state["status"] == "active":
-                my_fac = _bot_faction_counts(bot)
-                opp_fac = _bot_faction_counts(human)
+                my_fac = _bot_faction_counts(state, bot)
+                opp_fac = _bot_faction_counts(state, human)
                 best_ex = max(
                     state["exiled_this_turn"],
-                    key=lambda c: _master_card_score(get_card(c["card_id"]), state, bot, human, my_fac, opp_fac),
+                    key=lambda c: _master_card_score(_card(state, c["card_id"]), state, bot, human, my_fac, opp_fac),
                 )
-                if get_card(best_ex["card_id"])["cost"] >= 2:
+                if _card(state, best_ex["card_id"])["cost"] >= 2:
                     return_exiled_card(state, uid, best_ex["uid"])
                     prog = True
                 else:
@@ -1229,7 +1246,7 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
             while state["pool"]["destroy_loc"] > 0 and human["locations"] and state["status"] == "active":
                 tgt = max(
                     human["locations"],
-                    key=lambda l: (1 if get_card(l["card_id"]).get("guardian") else 0, _location_threat(l)),
+                    key=lambda l: (1 if _card(state, l["card_id"]).get("guardian") else 0, _location_threat(state, l)),
                 )
                 destroy_opponent_location(state, uid, tgt["uid"])
                 prog = True
@@ -1254,7 +1271,7 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
 
         if state["status"] == "active" and state["pool"]["influence"] >= 3:
             cur_i = state["pool"]["influence"]
-            can_buy_6plus = any(6 <= get_card(m["card_id"])["cost"] <= cur_i for m in state["market"])
+            can_buy_6plus = any(6 <= _card(state, m["card_id"])["cost"] <= cur_i for m in state["market"])
             if not can_buy_6plus:
                 sac_done = False
                 for inst in list(bot["in_play"]):
@@ -1262,10 +1279,10 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
                         break
                     if not any(x["uid"] == inst["uid"] for x in bot["in_play"]):
                         continue
-                    c = get_card(inst["card_id"])
+                    c = _card(state, inst["card_id"])
                     ai = c.get("sacrifice", {}).get("influence", 0)
                     if ai > 0 and c["cost"] <= 3:
-                        if any(6 <= get_card(m["card_id"])["cost"] <= cur_i + ai for m in state["market"]):
+                        if any(6 <= _card(state, m["card_id"])["cost"] <= cur_i + ai for m in state["market"]):
                             sacrifice_card(state, uid, "in_play", inst["uid"])
                             _bot_resolve_self_discards(state, bot, human, "hard")
                             play_and_utils()
@@ -1278,9 +1295,9 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
                             break
                         if not any(x["uid"] == inst["uid"] for x in bot["locations"]):
                             continue
-                        c = get_card(inst["card_id"])
+                        c = _card(state, inst["card_id"])
                         ai = c.get("sacrifice", {}).get("influence", 0)
-                        if ai > 0 and any(7 <= get_card(m["card_id"])["cost"] <= cur_i + ai for m in state["market"]):
+                        if ai > 0 and any(7 <= _card(state, m["card_id"])["cost"] <= cur_i + ai for m in state["market"]):
                             sacrifice_card(state, uid, "locations", inst["uid"])
                             _bot_resolve_self_discards(state, bot, human, "hard")
                             play_and_utils()
@@ -1292,7 +1309,7 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
                     break
                 if not any(x["uid"] == inst["uid"] for x in bot["in_play"]):
                     continue
-                c = get_card(inst["card_id"])
+                c = _card(state, inst["card_id"])
                 if c.get("sacrifice", {}).get("draw", 0) > 0:
                     if (c["cost"] <= 2 and turn >= 6) or turn >= 9 or human["sanity"] <= 18:
                         sacrifice_card(state, uid, "in_play", inst["uid"])
@@ -1303,19 +1320,19 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
     buy_safety = 0
     while state["pool"]["influence"] > 0 and buy_safety < 6 and state["status"] == "active":
         buy_safety += 1
-        my_fac = _bot_faction_counts(bot)
-        opp_fac = _bot_faction_counts(human)
-        aff = [i for i in state["market"] if get_card(i["card_id"])["cost"] <= state["pool"]["influence"]]
+        my_fac = _bot_faction_counts(state, bot)
+        opp_fac = _bot_faction_counts(state, human)
+        aff = [i for i in state["market"] if _card(state, i["card_id"])["cost"] <= state["pool"]["influence"]]
         if aff:
-            best = max(aff, key=lambda it: _master_card_score(get_card(it["card_id"]), state, bot, human, my_fac, opp_fac))
-            bc = get_card(best["card_id"])
+            best = max(aff, key=lambda it: _master_card_score(_card(state, it["card_id"]), state, bot, human, my_fac, opp_fac))
+            bc = _card(state, best["card_id"])
             if turn >= 8 and bc["cost"] <= 2 and bc["type"] != "location":
                 dmg = bc.get("effect", {}).get("madness", 0) + max((x.get("madness", 0) for x in (bc.get("choices") or [])), default=0)
                 has_draw = bc.get("effect", {}).get("draw", 0) > 0 or bc.get("combo", {}).get("draw", 0) > 0
                 if dmg < 3 and not has_draw:
                     break
             buy_market_card(state, uid, best["uid"])
-        elif state["pool"]["influence"] >= get_card(STAPLE_CARD_ID)["cost"] and turn <= 5 and not under_aggro:
+        elif state["pool"]["influence"] >= _card(state, STAPLE_CARD_ID)["cost"] and turn <= 5 and not under_aggro:
             buy_staple_card(state, uid)
         else:
             break
@@ -1333,8 +1350,8 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
                     _bot_resolve_self_discards(state, bot, human, "hard")
                     sac_happened = True
 
-        if state["status"] == "active" and _has_guardian(human):
-            guards = [l for l in human["locations"] if get_card(l["card_id"]).get("guardian")]
+        if state["status"] == "active" and _has_guardian(state, human):
+            guards = [l for l in human["locations"] if _card(state, l["card_id"]).get("guardian")]
             if len(guards) == 1:
                 g_loc = guards[0]
                 for z in ("in_play", "locations"):
@@ -1343,7 +1360,7 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
                             break
                         if not any(x["uid"] == inst["uid"] for x in bot[z]):
                             continue
-                        c = get_card(inst["card_id"])
+                        c = _card(state, inst["card_id"])
                         sac = c.get("sacrifice", {})
                         if sac.get("destroy_loc", 0) > 0:
                             dmg_after = state["pool"]["madness"] + sac.get("madness", 0)
@@ -1360,19 +1377,19 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
                                     destroy_opponent_location(state, uid, g_loc["uid"])
                                 sac_happened = True
                                 break
-                    if not _has_guardian(human):
+                    if not _has_guardian(state, human):
                         break
 
-        if state["status"] == "active" and not _has_guardian(human):
+        if state["status"] == "active" and not _has_guardian(state, human):
             sac_dmg = [
-                (z, inst, get_card(inst["card_id"]).get("sacrifice", {}).get("madness", 0))
+                (z, inst, _card(state, inst["card_id"]).get("sacrifice", {}).get("madness", 0))
                 for z in ("in_play", "locations")
                 for inst in bot[z]
-                if get_card(inst["card_id"]).get("sacrifice", {}).get("madness", 0) > 0
+                if _card(state, inst["card_id"]).get("sacrifice", {}).get("madness", 0) > 0
             ]
             pot = sum(sd for _, _, sd in sac_dmg)
             if state["pool"]["madness"] < human["sanity"] <= state["pool"]["madness"] + pot:
-                sac_dmg.sort(key=lambda x: get_card(x[1]["card_id"])["cost"])
+                sac_dmg.sort(key=lambda x: _card(state, x[1]["card_id"])["cost"])
                 for z, inst, _ in sac_dmg:
                     if state["status"] != "active" or state["pool"]["madness"] >= human["sanity"]:
                         break
@@ -1384,7 +1401,7 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
                 for z, inst, sd in sac_dmg:
                     if state["status"] != "active":
                         break
-                    c = get_card(inst["card_id"])
+                    c = _card(state, inst["card_id"])
                     if c["cost"] <= 2 and sd >= 2 and any(x["uid"] == inst["uid"] for x in bot[z]):
                         sacrifice_card(state, uid, z, inst["uid"])
                         _bot_resolve_self_discards(state, bot, human, "hard")
@@ -1404,7 +1421,7 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
 
     # 7. Умная атака (оптимальный пробой Стражей, угроза/HP для локаций, приоритет летала)
     while state["pool"]["madness"] > 0 and state["status"] == "active":
-        guardians = [loc for loc in human["locations"] if get_card(loc["card_id"]).get("guardian")]
+        guardians = [loc for loc in human["locations"] if _card(state, loc["card_id"]).get("guardian")]
         if guardians:
             killable = [loc for loc in guardians if loc["hp"] <= state["pool"]["madness"]]
             if killable:
@@ -1412,7 +1429,7 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
                 if state["pool"]["madness"] >= total_g_hp:
                     tgt = max(killable, key=lambda l: l["hp"])
                 else:
-                    tgt = max(killable, key=lambda l: _location_threat(l) / max(1, l["hp"]))
+                    tgt = max(killable, key=lambda l: _location_threat(state, l) / max(1, l["hp"]))
                 attack_location(state, uid, tgt["uid"])
                 continue
             break
@@ -1421,11 +1438,11 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
             attack_player(state, uid)
             break
 
-        non_g = [loc for loc in human["locations"] if not get_card(loc["card_id"]).get("guardian")]
+        non_g = [loc for loc in human["locations"] if not _card(state, loc["card_id"]).get("guardian")]
         killable_ng = [loc for loc in non_g if loc["hp"] <= state["pool"]["madness"]]
         if killable_ng and human["sanity"] > 10:
-            best_ng = max(killable_ng, key=lambda l: _location_threat(l) / max(1, l["hp"]))
-            if _location_threat(best_ng) >= 4.2 or human["sanity"] > 16:
+            best_ng = max(killable_ng, key=lambda l: _location_threat(state, l) / max(1, l["hp"]))
+            if _location_threat(state, best_ng) >= 4.2 or human["sanity"] > 16:
                 attack_location(state, uid, best_ng["uid"])
                 continue
 
@@ -1442,7 +1459,7 @@ def _run_adaptive_easy_or_normal(state: dict[str, Any], diff: str) -> None:
     human = state["players"][1 - state["active_idx"]]
     uid = bot["user_id"]
     turn = state["turn"]
-    opp_dps = _estimate_aggro_pressure(human)
+    opp_dps = _estimate_aggro_pressure(state, human)
     under_aggro = (bot["sanity"] <= 30 and opp_dps >= 6.4) or (bot["sanity"] <= 24) or (bot["sanity"] + 10 <= human["sanity"])
     late = (turn >= 7) or (human["sanity"] <= 22) or (bot["sanity"] <= 22)
 
@@ -1462,7 +1479,7 @@ def _run_adaptive_easy_or_normal(state: dict[str, Any], diff: str) -> None:
                     break
 
                 def prio(item: dict[str, Any]) -> int:
-                    c = get_card(item["card_id"])
+                    c = _card(state, item["card_id"])
                     if c["type"] == "location":
                         return 0
                     if diff == "normal":
@@ -1473,7 +1490,7 @@ def _run_adaptive_easy_or_normal(state: dict[str, Any], diff: str) -> None:
                     return 2
 
                 inst = min(bot["hand"], key=prio)
-                card = get_card(inst["card_id"])
+                card = _card(state, inst["card_id"])
                 choices = card.get("choices") or []
                 choice_idx = None
                 if choices:
@@ -1484,10 +1501,10 @@ def _run_adaptive_easy_or_normal(state: dict[str, Any], diff: str) -> None:
                         ai = ch.get("influence", 0)
                         hl = ch.get("heal", 0)
                         # И Новичок, и Обычный всегда видят прямой летал!
-                        if dm > 0 and not _has_guardian(human) and state["pool"]["madness"] + dm >= human["sanity"]:
+                        if dm > 0 and not _has_guardian(state, human) and state["pool"]["madness"] + dm >= human["sanity"]:
                             return 100.0
                         if diff == "easy":
-                            dmg_w = 1.55 if (late or under_aggro or _has_guardian(human)) else 0.70
+                            dmg_w = 1.55 if (late or under_aggro or _has_guardian(state, human)) else 0.70
                             inf_w = 1.35 if (turn <= 6 and not under_aggro) else 0.55
                             heal_w = 1.75 if under_aggro else 0.75
                             return (
@@ -1501,14 +1518,14 @@ def _run_adaptive_easy_or_normal(state: dict[str, Any], diff: str) -> None:
                         sc = 0.0
                         if ai > 0:
                             can_up = any(
-                                cur_inf < get_card(m["card_id"])["cost"] <= cur_inf + ai
+                                cur_inf < _card(state, m["card_id"])["cost"] <= cur_inf + ai
                                 for m in state["market"]
                             )
                             inf_w = (1.55 if can_up else 0.65) if (turn <= 6 and not under_aggro) else (0.95 if can_up else 0.25)
                             sc += ai * inf_w
                         if dm > 0:
-                            if _has_guardian(human):
-                                mg = min(l["hp"] for l in human["locations"] if get_card(l["card_id"]).get("guardian"))
+                            if _has_guardian(state, human):
+                                mg = min(l["hp"] for l in human["locations"] if _card(state, l["card_id"]).get("guardian"))
                                 if state["pool"]["madness"] < mg <= state["pool"]["madness"] + dm:
                                     sc += 5.0
                             dmg_w = 1.1 if (turn <= 4 and not under_aggro) else (1.65 if turn <= 6 else 2.05)
@@ -1548,8 +1565,8 @@ def _run_adaptive_easy_or_normal(state: dict[str, Any], diff: str) -> None:
             # 3. Возврат лучшей изгнанной карты (Обычный)
             if diff == "normal":
                 while state["pool"]["return_exiled"] > 0 and state["exiled_this_turn"] and state["status"] == "active":
-                    best_ex = max(state["exiled_this_turn"], key=lambda c: get_card(c["card_id"])["cost"])
-                    if get_card(best_ex["card_id"])["cost"] >= 2:
+                    best_ex = max(state["exiled_this_turn"], key=lambda c: _card(state, c["card_id"])["cost"])
+                    if _card(state, best_ex["card_id"])["cost"] >= 2:
                         return_exiled_card(state, uid, best_ex["uid"])
                         prog = True
                     else:
@@ -1558,9 +1575,9 @@ def _run_adaptive_easy_or_normal(state: dict[str, Any], diff: str) -> None:
             # 4. Мгновенное разрушение локаций соперника
             while state["pool"]["destroy_loc"] > 0 and human["locations"] and state["status"] == "active":
                 if diff == "easy":
-                    tgt = max(human["locations"], key=lambda l: (1 if get_card(l["card_id"]).get("guardian") else 0, random.random()))
+                    tgt = max(human["locations"], key=lambda l: (1 if _card(state, l["card_id"]).get("guardian") else 0, random.random()))
                 else:
-                    tgt = max(human["locations"], key=lambda l: (1 if get_card(l["card_id"]).get("guardian") else 0, _location_threat(l)))
+                    tgt = max(human["locations"], key=lambda l: (1 if _card(state, l["card_id"]).get("guardian") else 0, _location_threat(state, l)))
                 destroy_opponent_location(state, uid, tgt["uid"])
                 prog = True
 
@@ -1574,15 +1591,15 @@ def _run_adaptive_easy_or_normal(state: dict[str, Any], diff: str) -> None:
     buy_safety = 0
     while state["pool"]["influence"] > 0 and buy_safety < max_buys and state["status"] == "active":
         buy_safety += 1
-        my_fac = _bot_faction_counts(bot)
+        my_fac = _bot_faction_counts(state, bot)
         affordable = [
             inst
             for inst in state["market"]
-            if get_card(inst["card_id"])["cost"] <= state["pool"]["influence"]
+            if _card(state, inst["card_id"])["cost"] <= state["pool"]["influence"]
         ]
         if affordable:
             def score_buy(item: dict[str, Any]) -> float:
-                c = get_card(item["card_id"])
+                c = _card(state, item["card_id"])
                 e = c.get("effect", {})
                 ch = c.get("choices") or []
                 dmg = e.get("madness", 0) + max((x.get("madness", 0) for x in ch), default=0)
@@ -1613,7 +1630,7 @@ def _run_adaptive_easy_or_normal(state: dict[str, Any], diff: str) -> None:
 
             best = max(affordable, key=score_buy)
             buy_market_card(state, uid, best["uid"])
-        elif state["pool"]["influence"] >= get_card(STAPLE_CARD_ID)["cost"]:
+        elif state["pool"]["influence"] >= _card(state, STAPLE_CARD_ID)["cost"]:
             if turn <= 3 and not under_aggro:
                 buy_staple_card(state, uid)
             else:
@@ -1625,8 +1642,8 @@ def _run_adaptive_easy_or_normal(state: dict[str, Any], diff: str) -> None:
     if state["status"] == "active":
         sac_happened = False
 
-        if diff == "normal" and _has_guardian(human):
-            guards = [l for l in human["locations"] if get_card(l["card_id"]).get("guardian")]
+        if diff == "normal" and _has_guardian(state, human):
+            guards = [l for l in human["locations"] if _card(state, l["card_id"]).get("guardian")]
             if len(guards) == 1:
                 g_loc = guards[0]
                 for z in ("in_play", "locations"):
@@ -1635,7 +1652,7 @@ def _run_adaptive_easy_or_normal(state: dict[str, Any], diff: str) -> None:
                             break
                         if not any(x["uid"] == inst["uid"] for x in bot[z]):
                             continue
-                        sac = get_card(inst["card_id"]).get("sacrifice", {})
+                        sac = _card(state, inst["card_id"]).get("sacrifice", {})
                         if sac.get("destroy_loc", 0) > 0 and state["pool"]["madness"] + sac.get("madness", 0) >= human["sanity"]:
                             sacrifice_card(state, uid, z, inst["uid"])
                             _bot_resolve_self_discards(state, bot, human, diff)
@@ -1647,20 +1664,20 @@ def _run_adaptive_easy_or_normal(state: dict[str, Any], diff: str) -> None:
                                 destroy_opponent_location(state, uid, g_loc["uid"])
                             sac_happened = True
                             break
-                    if not _has_guardian(human):
+                    if not _has_guardian(state, human):
                         break
 
-        if state["status"] == "active" and not _has_guardian(human):
+        if state["status"] == "active" and not _has_guardian(state, human):
             sac_dmg_cards = [
-                (z, inst, get_card(inst["card_id"]).get("sacrifice", {}).get("madness", 0))
+                (z, inst, _card(state, inst["card_id"]).get("sacrifice", {}).get("madness", 0))
                 for z in ("in_play", "locations")
                 for inst in bot[z]
-                if get_card(inst["card_id"]).get("sacrifice", {}).get("madness", 0) > 0
+                if _card(state, inst["card_id"]).get("sacrifice", {}).get("madness", 0) > 0
             ]
             potential = sum(sd for _, _, sd in sac_dmg_cards)
             if state["pool"]["madness"] < human["sanity"] <= state["pool"]["madness"] + potential:
                 if diff == "normal" or random.random() < 0.35:
-                    sac_dmg_cards.sort(key=lambda x: get_card(x[1]["card_id"])["cost"])
+                    sac_dmg_cards.sort(key=lambda x: _card(state, x[1]["card_id"])["cost"])
                     for z, inst, _ in sac_dmg_cards:
                         if state["status"] != "active" or state["pool"]["madness"] >= human["sanity"]:
                             break
@@ -1674,7 +1691,7 @@ def _run_adaptive_easy_or_normal(state: dict[str, Any], diff: str) -> None:
 
     # 7. Атака Стражей, опасных локаций (на Обычном) и игрока
     while state["pool"]["madness"] > 0 and state["status"] == "active":
-        guardians = [loc for loc in human["locations"] if get_card(loc["card_id"]).get("guardian")]
+        guardians = [loc for loc in human["locations"] if _card(state, loc["card_id"]).get("guardian")]
         if guardians:
             killable = [loc for loc in guardians if loc["hp"] <= state["pool"]["madness"]]
             if killable:
@@ -1688,11 +1705,11 @@ def _run_adaptive_easy_or_normal(state: dict[str, Any], diff: str) -> None:
             break
 
         if diff == "normal":
-            non_g = [loc for loc in human["locations"] if not get_card(loc["card_id"]).get("guardian")]
+            non_g = [loc for loc in human["locations"] if not _card(state, loc["card_id"]).get("guardian")]
             killable_ng = [loc for loc in non_g if loc["hp"] <= state["pool"]["madness"]]
             if killable_ng and human["sanity"] > 12:
-                best_ng = max(killable_ng, key=lambda l: _location_threat(l) / max(1, l["hp"]))
-                if _location_threat(best_ng) >= 5.0:
+                best_ng = max(killable_ng, key=lambda l: _location_threat(state, l) / max(1, l["hp"]))
+                if _location_threat(state, best_ng) >= 5.0:
                     attack_location(state, uid, best_ng["uid"])
                     continue
 
@@ -1712,8 +1729,8 @@ def _run_bot_turn(state: dict[str, Any]) -> None:
         _run_adaptive_easy_or_normal(state, diff)
 
 
-def _serialize_card(inst: dict[str, Any]) -> dict[str, Any]:
-    card = get_card(inst["card_id"])
+def _serialize_card(state: dict[str, Any], inst: dict[str, Any]) -> dict[str, Any]:
+    card = _card(state, inst["card_id"])
     f_info = FACTIONS[card["faction"]]
     data = {
         "uid": inst["uid"],
@@ -1755,15 +1772,20 @@ def get_public_state(state: dict[str, Any], viewer_id: int) -> dict[str, Any]:
     active_factions: dict[str, int] = {}
     if is_my_turn:
         for inst in me["in_play"] + me["locations"]:
-            f = get_card(inst["card_id"])["faction"]
+            f = _card(state, inst["card_id"])["faction"]
             if f != "starter":
                 active_factions[f] = active_factions.get(f, 0) + 1
 
-    staple = get_card(STAPLE_CARD_ID)
+    rs = _ruleset(state)
+    rs_meta = RULESETS[rs]
+    staple = _card(state, STAPLE_CARD_ID)
 
     return {
         "code": state["code"],
         "mode": state["mode"],
+        "ruleset": rs,
+        "ruleset_name": rs_meta["name"],
+        "ruleset_short": rs_meta["short"],
         "bot_difficulty": state.get("bot_difficulty", "normal"),
         "status": state["status"],
         "turn": state["turn"],
@@ -1773,11 +1795,11 @@ def get_public_state(state: dict[str, Any], viewer_id: int) -> dict[str, Any]:
         "pool": state["pool"] if is_my_turn else _empty_pool(),
         "turn_flags": state["turn_flags"] if is_my_turn else {"exiled": False, "discarded": False},
         "exiled_this_turn": (
-            [_serialize_card(c) for c in state["exiled_this_turn"]] if is_my_turn else []
+            [_serialize_card(state, c) for c in state["exiled_this_turn"]] if is_my_turn else []
         ),
         "active_factions": active_factions,
         "market_deck_count": len(state["market_deck"]),
-        "market": [_serialize_card(c) for c in state["market"]],
+        "market": [_serialize_card(state, c) for c in state["market"]],
         "staple": {
             "card_id": staple["id"],
             "name": staple["name"],
@@ -1796,10 +1818,10 @@ def get_public_state(state: dict[str, Any], viewer_id: int) -> dict[str, Any]:
             "discard_count": len(me["discard"]),
             "exiled_count": me["exiled_count"],
             "pending_self_discard": me.get("pending_self_discard", 0) if is_my_turn else 0,
-            "hand": [_serialize_card(c) for c in me["hand"]],
-            "in_play": [_serialize_card(c) for c in me["in_play"]],
-            "locations": [_serialize_card(c) for c in me["locations"]],
-            "discard": [_serialize_card(c) for c in me["discard"]],
+            "hand": [_serialize_card(state, c) for c in me["hand"]],
+            "in_play": [_serialize_card(state, c) for c in me["in_play"]],
+            "locations": [_serialize_card(state, c) for c in me["locations"]],
+            "discard": [_serialize_card(state, c) for c in me["discard"]],
         },
         "opponent": (
             {
@@ -1811,9 +1833,9 @@ def get_public_state(state: dict[str, Any], viewer_id: int) -> dict[str, Any]:
                 "deck_count": len(opp["deck"]),
                 "hand_count": len(opp["hand"]),
                 "discard_count": len(opp["discard"]),
-                "has_guardian": _has_guardian(opp),
-                "locations": [_serialize_card(c) for c in opp["locations"]],
-                "in_play": [_serialize_card(c) for c in opp["in_play"]],
+                "has_guardian": _has_guardian(state, opp),
+                "locations": [_serialize_card(state, c) for c in opp["locations"]],
+                "in_play": [_serialize_card(state, c) for c in opp["in_play"]],
             }
             if opp
             else None
