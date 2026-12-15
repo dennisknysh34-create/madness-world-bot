@@ -1610,3 +1610,76 @@ body.no-card-fx .preview-art-wrap.card-mythic::after {
   min-width: 34px;
   text-align: right;
 }
+
+
+/* ===================================================
+   ВЫБОР СЛОЖНОСТИ ИИ, АВТО-УДАР В КОНЦЕ ХОДА И НОВЫЕ FX
+   =================================================== */
+.solo-cta-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(9, 15, 22, 0.72);
+  border: 1px solid rgba(46, 196, 134, 0.28);
+}
+
+.diff-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+
+.diff-btn {
+  background: rgba(14, 22, 31, 0.85);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  border-radius: 9px;
+  padding: 6px 6px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s, transform 0.1s;
+}
+
+.diff-btn:active { transform: scale(0.97); }
+
+.diff-btn.active {
+  background: rgba(46, 196, 134, 0.2);
+  border-color: rgba(75, 227, 162, 0.72);
+  color: #dcfff0;
+  box-shadow: 0 0 10px rgba(46, 196, 134, 0.22);
+}
+
+.diff-btn[data-bot-diff="hard"].active {
+  background: rgba(224, 70, 70, 0.22);
+  border-color: rgba(255, 118, 118, 0.75);
+  color: #ffe0e0;
+  box-shadow: 0 0 10px rgba(224, 70, 70, 0.24);
+}
+
+/* Подсветка кнопки "Конец хода", когда при нажатии нанесётся авто-урон */
+.btn-end-compact.auto-strike {
+  background: linear-gradient(135deg, #d94646 0%, #992228 100%);
+  border-color: #ff9c9c;
+  color: #fff6f6;
+  box-shadow: 0 0 12px rgba(224, 70, 70, 0.45);
+}
+
+/* Новые оптические световые эффекты для карт патча */
+.opt-university {
+  background: radial-gradient(ellipse 58% 36% at 56% 42%, rgba(255, 196, 98, 0.26) 0%, rgba(72, 151, 247, 0.14) 52%, transparent 78%);
+  animation: auraSlow 4.8s ease-in-out infinite;
+}
+
+.opt-kingsport {
+  background: radial-gradient(circle at 38% 18%, rgba(176, 108, 255, 0.42) 0%, rgba(72, 232, 168, 0.22) 38%, transparent 66%);
+  animation: eclipsePulse 4.4s ease-in-out infinite;
+}
+
+.opt-dagon {
+  background: radial-gradient(circle at 34% 22%, rgba(208, 236, 255, 0.28) 0%, rgba(62, 212, 168, 0.14) 45%, transparent 72%);
+  animation: auraSlow 5.2s ease-in-out infinite;
+}
