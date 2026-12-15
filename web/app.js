@@ -136,7 +136,7 @@
   }
 
   function injectStaticIcons() {
-    $("hero-sigil").innerHTML = ICONS.sigil;
+
     $("btn-rules").innerHTML = ICONS.book;
     $("btn-back-lobby").innerHTML = ICONS.back;
     $("btn-game-board").innerHTML = ICONS.board;
