@@ -19,12 +19,24 @@
       cult_preacher: `<div class="opt-fx opt-eclipse"></div>`,
       cult_altar: `<div class="opt-fx opt-altar-fire"></div>`,
       cult_shoggoth: `<div class="opt-fx opt-shoggoth"></div>`,
+      cult_ghast: `<div class="opt-fx opt-altar-fire"></div>`,
+      cult_hunting_horror: `<div class="opt-fx opt-altar-fire"></div>`,
+      cult_migo: `<div class="opt-fx opt-shoggoth"></div>`,
       inv_necronomicon: `<div class="opt-fx opt-necro"></div>`,
       inv_exorcist: `<div class="opt-fx opt-exorcist"></div>`,
+      inv_brain_cylinder: `<div class="opt-fx opt-necro"></div>`,
+      inv_pnakotic: `<div class="opt-fx opt-necro"></div>`,
+      inv_med_student: `<div class="opt-fx opt-exorcist"></div>`,
+      inv_university: `<div class="opt-fx opt-university"></div>`,
       eld_rlyeh_gate: `<div class="opt-fx opt-rlyeh-portal"></div>`,
+      eld_yithian: `<div class="opt-fx opt-rlyeh-portal"></div>`,
       eld_yellow_king: `<div class="opt-fx opt-yellow-king"></div>`,
       eld_nyarlathotep: `<div class="opt-fx opt-nyarla"></div>`,
       eld_totem: `<div class="opt-fx opt-totem"></div>`,
+      eld_occultist: `<div class="opt-fx opt-totem"></div>`,
+      eld_ruins: `<div class="opt-fx opt-totem"></div>`,
+      eld_kingsport: `<div class="opt-fx opt-kingsport"></div>`,
+      eld_dagon: `<div class="opt-fx opt-dagon"></div>`,
       eld_cthulhu: `
         <div class="opt-fx opt-storm-left"></div>
         <div class="opt-fx opt-storm-right"></div>
@@ -76,7 +88,7 @@
     if (imgUrl) {
       return `
         <div class="full-art-stage">
-          <img class="full-art-img art-breathe" src="${imgUrl}" alt="" loading="lazy" decoding="async" />
+          <img class="full-art-img art-breathe" src="${imgUrl}" alt="" />
           ${buildOpticalLayer(key, faction)}
         </div>
       `;
@@ -89,7 +101,6 @@
     `;
   }
 
-  // Резервная витрина, если каталог с сервера ещё не успел прийти
   const SHOWCASE_CARDS = [
     {
       uid: "sc_1",
