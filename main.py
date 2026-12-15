@@ -74,9 +74,10 @@ board_manifest: dict[str, str] = {}
 ambient_audio_url: str = ""
 sfx_manifest: dict[str, str] = {}
 catalog_cards: list[dict[str, Any]] = []
+catalogs_by_ruleset: dict[str, list[dict[str, Any]]] = {}
 
 
-def _extract_card_dict(raw: Any, fallback_id: str = "") -> dict[str, Any] | None:
+def _extract_card_dict(raw: Any, fallback_id: str = "", uid_prefix: str = "cat") -> dict[str, Any] | None:
     if hasattr(raw, "__dataclass_fields__"):
         raw = {k: getattr(raw, k) for k in raw.__dataclass_fields__}
     elif hasattr(raw, "_asdict"):
@@ -94,7 +95,7 @@ def _extract_card_dict(raw: Any, fallback_id: str = "") -> dict[str, Any] | None
     f_name, f_color, _ = FACTION_META.get(faction, ("Базовая", "#8b949e", 0))
     sac = dict(raw.get("sacrifice") or {})
     return {
-        "uid": f"cat_{cid}",
+        "uid": f"{uid_prefix}_{cid}",
         "card_id": cid,
         "name": str(raw.get("name") or cid),
         "faction": faction,
@@ -102,6 +103,7 @@ def _extract_card_dict(raw: Any, fallback_id: str = "") -> dict[str, Any] | None
         "faction_color": str(raw.get("faction_color") or f_color),
         "type": str(raw.get("type") or "entity"),
         "cost": int(raw.get("cost") or 0),
+        "copies": int(raw.get("copies") or 0),
         "defense": int(raw.get("defense") or 0),
         "guardian": bool(raw.get("guardian", False)),
         "effect": dict(raw.get("effect") or {}),
@@ -113,36 +115,28 @@ def _extract_card_dict(raw: Any, fallback_id: str = "") -> dict[str, Any] | None
     }
 
 
-def load_catalog_cards() -> list[dict[str, Any]]:
-    found: dict[str, dict[str, Any]] = {}
-    for attr_name, val in vars(cards_db).items():
-        if attr_name.startswith("_"):
-            continue
-        single = _extract_card_dict(val)
-        if single:
-            found[single["card_id"]] = single
-            continue
-        if isinstance(val, dict):
-            for k, v in val.items():
-                item = _extract_card_dict(v, fallback_id=k if isinstance(k, str) else "")
-                if item:
-                    found[item["card_id"]] = item
-        elif isinstance(val, (list, tuple)):
-            for elem in val:
-                item = _extract_card_dict(elem)
-                if item:
-                    found[item["card_id"]] = item
-
-    cards = list(found.values())
-    cards.sort(
-        key=lambda c: (
-            FACTION_META.get(c["faction"], ("", "", 9))[2],
-            c["cost"],
-            c["name"],
+def load_catalogs_by_ruleset() -> dict[str, list[dict[str, Any]]]:
+    result: dict[str, list[dict[str, Any]]] = {}
+    for rs in cards_db.VALID_RULESETS:
+        items: list[dict[str, Any]] = []
+        for raw in cards_db.get_all_cards(rs):
+            item = _extract_card_dict(raw, uid_prefix=f"cat_{rs}")
+            if item:
+                items.append(item)
+        items.sort(
+            key=lambda c: (
+                FACTION_META.get(c["faction"], ("", "", 9))[2],
+                c["cost"],
+                c["name"],
+            )
         )
+        result[rs] = items
+    logger.info(
+        "Собраны каталоги карт для галереи: classic=%d, rebalance=%d",
+        len(result.get("classic", [])),
+        len(result.get("rebalance", [])),
     )
-    logger.info("Собран каталог карт для галереи: %d", len(cards))
-    return cards
+    return result
 
 
 def optimize_assets() -> tuple[dict[str, str], dict[str, str]]:
@@ -446,15 +440,22 @@ def finalize_if_finished(state: dict[str, Any]) -> None:
 
 
 async def handle_health(request: web.Request) -> web.Response:
+    classic_cat = catalogs_by_ruleset.get("classic", catalog_cards)
+    rebal_cat = catalogs_by_ruleset.get("rebalance", [])
     return json_ok(
         {
             "status": "running",
             "bot": bot_info.get("username", ""),
             "arts_loaded": len(art_manifest),
             "boards_loaded": len(board_manifest),
-            "catalog_cards": len(catalog_cards),
+            "catalog_cards": len(classic_cat),
+            "catalog_classic": len(classic_cat),
+            "catalog_rebalance": len(rebal_cat),
             "missing_arts": [
-                c["card_id"] for c in catalog_cards if c["card_id"] not in art_manifest
+                c["card_id"] for c in classic_cat if c["card_id"] not in art_manifest
+            ],
+            "missing_arts_rebalance": [
+                c["card_id"] for c in rebal_cat if c["card_id"] not in art_manifest
             ],
         }
     )
@@ -466,6 +467,8 @@ async def handle_art_manifest(request: web.Request) -> web.Response:
             "arts": art_manifest,
             "boards": board_manifest,
             "catalog": catalog_cards,
+            "catalogs": catalogs_by_ruleset,
+            "rulesets": cards_db.RULESETS,
             "ambient_url": ambient_audio_url,
             "sfx_urls": sfx_manifest,
         }
@@ -499,6 +502,8 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
             "arts": art_manifest,
             "boards": board_manifest,
             "catalog": catalog_cards,
+            "catalogs": catalogs_by_ruleset,
+            "rulesets": cards_db.RULESETS,
             "ambient_url": ambient_audio_url,
             "sfx_urls": sfx_manifest,
         }
@@ -520,8 +525,17 @@ async def handle_create_room(request: web.Request) -> web.Response:
     if difficulty not in ("easy", "normal", "hard"):
         difficulty = "normal"
 
+    ruleset = cards_db.normalize_ruleset(body.get("ruleset"))
+
     code = generate_room_code()
-    state = create_game_state(code, mode, user["user_id"], user["name"], bot_difficulty=difficulty)
+    state = create_game_state(
+        code,
+        mode,
+        user["user_id"],
+        user["name"],
+        bot_difficulty=difficulty,
+        ruleset=ruleset,
+    )
     db.create_room(code, mode, user["user_id"], state)
 
     public_state = get_public_state(state, user["user_id"])
@@ -960,9 +974,10 @@ async def on_cleanup(app: web.Application) -> None:
 
 
 def create_app() -> web.Application:
-    global art_manifest, board_manifest, catalog_cards, ambient_audio_url, sfx_manifest
+    global art_manifest, board_manifest, catalog_cards, catalogs_by_ruleset, ambient_audio_url, sfx_manifest
     art_manifest, board_manifest = optimize_assets()
-    catalog_cards = load_catalog_cards()
+    catalogs_by_ruleset = load_catalogs_by_ruleset()
+    catalog_cards = catalogs_by_ruleset.get("classic", [])
     ambient_audio_url = find_ambient_audio()
     sfx_manifest = find_sfx_files()
 
