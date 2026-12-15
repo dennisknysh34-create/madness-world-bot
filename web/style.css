@@ -1683,3 +1683,59 @@ body.no-card-fx .preview-art-wrap.card-mythic::after {
   background: radial-gradient(circle at 34% 22%, rgba(208, 236, 255, 0.28) 0%, rgba(62, 212, 168, 0.14) 45%, transparent 72%);
   animation: auraSlow 5.2s ease-in-out infinite;
 }
+
+
+/* ===================================================
+   МОДАЛКА ЗАЩИТЫ ОТ ПРЕЖДЕВРЕМЕННОГО КОНЦА ХОДА
+   =================================================== */
+.confirm-end-sheet {
+  max-width: 370px;
+}
+
+.confirm-end-sub {
+  font-size: 12.5px;
+  color: var(--text-dim);
+  margin-bottom: 10px;
+  line-height: 1.38;
+}
+
+.confirm-end-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 14px;
+}
+
+.confirm-warn-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: rgba(6, 10, 14, 0.78);
+  border: 1px solid rgba(214, 174, 99, 0.42);
+  border-radius: 10px;
+  padding: 9px 11px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #f6e7c6;
+}
+
+.confirm-warn-item.warn-high {
+  border-color: rgba(224, 70, 70, 0.55);
+  background: rgba(54, 14, 18, 0.55);
+  color: #ffd9d9;
+}
+
+.confirm-warn-ico {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.confirm-end-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
