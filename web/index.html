@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Philosopher:wght@700&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=13" />
+  <link rel="stylesheet" href="/static/style.css?v=14" />
 </head>
 <body>
   <!-- Фиксированный фон поля боя -->
@@ -265,6 +265,23 @@
       </footer>
     </section>
 
+    <!-- МОДАЛКА: ЗАЩИТА ОТ ПРЕЖДЕВРЕМЕННОГО КОНЦА ХОДА -->
+    <div id="confirm-end-modal" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-sheet confirm-end-sheet">
+        <div class="modal-header sticky-header">
+          <h3>Завершить ход?</h3>
+          <button id="btn-close-confirm-end" class="icon-btn icon-btn-sm">✕</button>
+        </div>
+        <p class="confirm-end-sub">Остались неиспользованные ресурсы — они сгорят при передаче хода:</p>
+        <div id="confirm-end-list" class="confirm-end-list"></div>
+        <div class="confirm-end-actions">
+          <button id="btn-confirm-end-cancel" class="btn btn-eldritch btn-sm">Вернуться к ходу</button>
+          <button id="btn-confirm-end-ok" class="btn btn-danger-outline btn-sm">Всё равно завершить</button>
+        </div>
+      </div>
+    </div>
+
     <!-- МОДАЛКА: ВЫБОР ЭФФЕКТА «ИЛИ» -->
     <div id="choice-modal" class="modal hidden">
       <div class="modal-backdrop"></div>
@@ -423,6 +440,17 @@
               <span class="switch-slider"></span>
             </label>
           </div>
+
+          <div class="setting-group setting-row">
+            <div>
+              <div class="setting-title">Защита конца хода</div>
+              <div class="setting-sub">Предупреждать о непотраченном влиянии, картах в руке и эффектах</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="set-confirm-end" checked />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
         </div>
       </div>
     </div>
@@ -462,9 +490,9 @@
     </div>
   </div>
 
-  <script src="/static/card_art.js?v=13"></script>
-  <script src="/static/settings.js?v=13"></script>
-  <script src="/static/audio.js?v=13"></script>
-  <script src="/static/app.js?v=13"></script>
+  <script src="/static/card_art.js?v=14"></script>
+  <script src="/static/settings.js?v=14"></script>
+  <script src="/static/audio.js?v=14"></script>
+  <script src="/static/app.js?v=14"></script>
 </body>
 </html>
