@@ -23,8 +23,8 @@ BOT_DIFFICULTY_NAMES: dict[str, str] = {
 }
 VALID_BOT_DIFFICULTIES = ("easy", "normal", "hard")
 MARKET_SIZE = 5
-MAX_LOG_ITEMS = 30
-MAX_EVENTS = 45
+MAX_LOG_ITEMS = 120
+MAX_EVENTS = 60
 MAX_EXILE_MARKET_COST = 6
 MAX_OPP_DISCARD_PER_TURN = 1
 
@@ -57,6 +57,10 @@ def _add_log(state: dict[str, Any], text: str) -> None:
         state["log"] = state["log"][-MAX_LOG_ITEMS:]
 
 
+def _add_turn_header(state: dict[str, Any], player: dict[str, Any]) -> None:
+    _add_log(state, f"=== Ход {state.get('turn', 1)} · {player['name']} ===")
+
+
 def _sanities_snapshot(state: dict[str, Any]) -> dict[str, int]:
     return {str(p["user_id"]): int(p["sanity"]) for p in state.get("players", [])}
 
@@ -70,13 +74,25 @@ def _emit_event(
     extra: dict[str, Any] | None = None,
 ) -> None:
     state["event_seq"] = int(state.get("event_seq", 0)) + 1
+    pool = state.get("pool") or {}
+    totals = state.get("turn_totals") or {}
     ev: dict[str, Any] = {
         "id": state["event_seq"],
+        "turn": int(state.get("turn", 1)),
         "type": ev_type,
         "actor_id": actor["user_id"],
         "actor_name": actor["name"],
         "summary": summary,
         "sanities": _sanities_snapshot(state),
+        "pool": {
+            "influence": int(pool.get("influence", 0)),
+            "madness": int(pool.get("madness", 0)),
+        },
+        "turn_totals": {
+            "influence": int(totals.get("influence", 0)),
+            "madness": int(totals.get("madness", 0)),
+            "heal": int(totals.get("heal", 0)),
+        },
     }
     if card is not None:
         f_info = FACTIONS.get(card["faction"], FACTIONS["starter"])
@@ -103,10 +119,21 @@ def _empty_pool() -> dict[str, int]:
     }
 
 
+def _empty_turn_totals() -> dict[str, int]:
+    return {
+        "influence": 0,
+        "madness": 0,
+        "heal": 0,
+    }
+
+
 def _ensure_state_compat(state: dict[str, Any]) -> None:
     pool = state.setdefault("pool", _empty_pool())
     for k in ("influence", "madness", "trash", "destroy_loc", "return_exiled"):
         pool.setdefault(k, 0)
+    totals = state.setdefault("turn_totals", _empty_turn_totals())
+    for k in ("influence", "madness", "heal"):
+        totals.setdefault(k, 0)
     flags = state.setdefault("turn_flags", {"exiled": False, "discarded": False})
     flags.setdefault("exiled", False)
     flags.setdefault("discarded", False)
@@ -124,6 +151,7 @@ def _ensure_state_compat(state: dict[str, Any]) -> None:
 
 def _reset_turn_trackers(state: dict[str, Any]) -> None:
     state["pool"] = _empty_pool()
+    state["turn_totals"] = _empty_turn_totals()
     state["turn_flags"] = {"exiled": False, "discarded": False}
     state["exiled_this_turn"] = []
 
@@ -215,6 +243,7 @@ def create_game_state(
         "market_deck": market_deck,
         "market": [],
         "pool": _empty_pool(),
+        "turn_totals": _empty_turn_totals(),
         "turn_flags": {"exiled": False, "discarded": False},
         "exiled_this_turn": [],
         "players": [],
@@ -241,6 +270,7 @@ def create_game_state(
         _draw_cards(first, 3)
         _draw_cards(second, 5)
         _add_log(state, f"Партия против {bot_name} началась! Жеребьёвка: первым ходит {first['name']} (3 карты).")
+        _add_turn_header(state, first)
 
         # Если жребий выпал на ИИ — он сразу совершает свой первый ход на 3 картах
         if first["is_bot"]:
@@ -274,6 +304,7 @@ def join_game_state(state: dict[str, Any], guest_id: int, guest_name: str) -> di
     _draw_cards(first, 3)
     _draw_cards(second, 5)
     _add_log(state, f"{guest['name']} присоединился(ась)! Первым ходит {first['name']} (3 карты).")
+    _add_turn_header(state, first)
     return state
 
 
@@ -308,17 +339,21 @@ def _apply_effect(
 ) -> tuple[list[str], int]:
     parts: list[str] = []
     healed = 0
+    totals = state.setdefault("turn_totals", _empty_turn_totals())
     if eff.get("influence", 0) > 0:
         state["pool"]["influence"] += eff["influence"]
+        totals["influence"] = int(totals.get("influence", 0)) + eff["influence"]
         parts.append(f"+{eff['influence']} Влияние")
     if eff.get("madness", 0) > 0:
         state["pool"]["madness"] += eff["madness"]
+        totals["madness"] = int(totals.get("madness", 0)) + eff["madness"]
         parts.append(f"+{eff['madness']} Урон")
     if eff.get("heal", 0) > 0:
         old_s = player["sanity"]
         player["sanity"] = min(MAX_SANITY, player["sanity"] + eff["heal"])
         healed = player["sanity"] - old_s
         if healed > 0:
+            totals["heal"] = int(totals.get("heal", 0)) + healed
             parts.append(f"+{healed} Рассудок")
     if eff.get("draw", 0) > 0:
         drawn = _draw_cards(player, eff["draw"])
@@ -426,7 +461,6 @@ def play_card(
         inst["hp"] = int(card["defense"])
         inst["max_hp"] = int(card["defense"])
         player["locations"].append(inst)
-        _add_log(state, f"{player['name']} выставляет локацию «{card['name']}» ({card['defense']}).")
     else:
         player["in_play"].append(inst)
 
@@ -437,9 +471,20 @@ def play_card(
         all_parts.extend(p1)
         total_healed += h1
     if choices and choice_idx is not None:
-        p2, h2 = _apply_effect(state, player, opp, choices[choice_idx], card["name"], prefix="Выбор")
+        p2, h2 = _apply_effect(state, player, opp, choices[choice_idx], card["name"])
         all_parts.extend(p2)
         total_healed += h2
+
+    if card["type"] == "location":
+        eff_suffix = f": {', '.join(all_parts)}" if all_parts else "."
+        _add_log(state, f"{player['name']} выставляет локацию «{card['name']}» ({card['defense']}){eff_suffix}")
+    elif choices and choice_idx is not None:
+        eff_suffix = f": {', '.join(all_parts)}" if all_parts else "."
+        _add_log(state, f"{player['name']} разыгрывает «{card['name']}» (выбор){eff_suffix}")
+    elif all_parts:
+        _add_log(state, f"{player['name']} разыгрывает «{card['name']}»: {', '.join(all_parts)}")
+    else:
+        _add_log(state, f"{player['name']} разыгрывает «{card['name']}».")
 
     _emit_event(
         state,
@@ -729,6 +774,7 @@ def _begin_next_turn(state: dict[str, Any]) -> None:
     opp = state["players"][1 - state["active_idx"]]
 
     _reset_turn_trackers(state)
+    _add_turn_header(state, player)
 
     if player.get("pending_discard", 0) > 0 and player["hand"]:
         to_drop = min(player["pending_discard"], MAX_OPP_DISCARD_PER_TURN, len(player["hand"]))
@@ -756,7 +802,7 @@ def _begin_next_turn(state: dict[str, Any]) -> None:
         loc["combo_triggered"] = False
         card = get_card(loc["card_id"])
         if _has_any_effect(card.get("effect")):
-            parts, healed = _apply_effect(state, player, opp, card["effect"], card["name"])
+            parts, healed = _apply_effect(state, player, opp, card["effect"], card["name"], prefix="Локация")
             if parts:
                 _emit_event(
                     state,
@@ -1772,6 +1818,6 @@ def get_public_state(state: dict[str, Any], viewer_id: int) -> dict[str, Any]:
             if opp
             else None
         ),
-        "events": state.get("events", [])[-30:],
-        "log": state["log"][-15:],
+        "events": state.get("events", [])[-45:],
+        "log": state["log"][-60:],
     }
