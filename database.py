@@ -185,6 +185,7 @@ class Database:
                 {
                     "code": row["code"],
                     "mode": row["mode"],
+                    "ruleset": st.get("ruleset", "classic"),
                     "status": row["status"],
                     "opponent_name": opponent_name,
                     "is_my_turn": is_my_turn,
