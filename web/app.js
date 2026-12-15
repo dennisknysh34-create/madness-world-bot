@@ -7,6 +7,7 @@
 
   const initData = tg ? tg.initData || "" : "";
   const BOARD_STORAGE_KEY = "cthulhu_board_pref_v1";
+  const BOT_DIFF_STORAGE_KEY = "cthulhu_bot_diff_v1";
 
   const BOARD_LIST = [
     { id: "random", name: "Случайное поле", sub: "Новое на каждую партию" },
@@ -48,6 +49,15 @@
   function saveBoardPref(id) {
     try { localStorage.setItem(BOARD_STORAGE_KEY, id); } catch (_) {}
   }
+  function getSavedBotDiff() {
+    try {
+      const v = localStorage.getItem(BOT_DIFF_STORAGE_KEY) || "normal";
+      return (v === "easy" || v === "normal" || v === "hard") ? v : "normal";
+    } catch (_) { return "normal"; }
+  }
+  function saveBotDiff(d) {
+    try { localStorage.setItem(BOT_DIFF_STORAGE_KEY, d); } catch (_) {}
+  }
 
   const store = {
     user: null,
@@ -59,6 +69,7 @@
     arts: {},
     boards: {},
     boardPref: getSavedBoardPref(),
+    botDifficulty: getSavedBotDiff(),
     activeBoardId: null,
     galleryFilter: "all",
     pollTimer: null,
@@ -565,11 +576,29 @@
     const oppEvents = newEvents.filter((e) => Number(e.actor_id) !== Number(myId));
     const myEvents = newEvents.filter((e) => Number(e.actor_id) === Number(myId));
 
+    // Если при завершении хода сработал наш авто-удар перед ходом соперника — покажем его сразу
+    let startMeSan = prevMe;
+    let startOppSan = prevOpp;
+    if (!isInitialLoad && myEvents.length > 0 && oppEvents.length > 0) {
+      const oppIdStr = nextState.opponent ? String(nextState.opponent.user_id) : "";
+      const lastMyEv = myEvents[myEvents.length - 1];
+      if (lastMyEv && lastMyEv.sanities && oppIdStr && typeof lastMyEv.sanities[oppIdStr] === "number") {
+        const afterMyOppSan = lastMyEv.sanities[oppIdStr];
+        if (typeof prevOpp === "number" && afterMyOppSan !== prevOpp) {
+          playSfx("hit");
+          triggerFx("opp-sanity-box", afterMyOppSan - prevOpp);
+          updateSanityMeter("opp", afterMyOppSan);
+          startOppSan = afterMyOppSan;
+          await waitMs(380);
+        }
+      }
+    }
+
     // Если есть события соперника (ход бота или PvP-соперника) — сначала пошагово проигрываем их!
     const oppMult = window.GameSettings ? window.GameSettings.getOppSpeedMult() : 1.0;
     const playedOppReplay = !isInitialLoad && oppEvents.length > 0 && oppMult > 0;
     if (playedOppReplay) {
-      await playOpponentReplay(oppEvents, nextState, prevMe, prevOpp);
+      await playOpponentReplay(oppEvents, nextState, startMeSan, startOppSan);
     }
 
     store.game = nextState;
@@ -716,7 +745,8 @@
     if (store.busy) return;
     store.busy = true;
     try {
-      const data = await api("/api/rooms/create", { method: "POST", body: { mode } });
+      const body = mode === "solo" ? { mode, difficulty: store.botDifficulty } : { mode };
+      const data = await api("/api/rooms/create", { method: "POST", body });
       haptic("medium");
       store.roomCode = data.code;
       store.lastEventId = 0;
@@ -1300,7 +1330,20 @@
 
     const endBtn = $("btn-end-turn");
     endBtn.disabled = !st.is_my_turn || pendingDiscard > 0;
-    endBtn.textContent = !st.is_my_turn ? "Ход врага" : pendingDiscard > 0 ? `Сброс (${pendingDiscard})` : "Конец хода";
+    const autoMad = st.is_my_turn && pendingDiscard === 0 ? (st.pool.madness || 0) : 0;
+    const oppGuarded = Boolean(st.opponent && st.opponent.has_guardian);
+    const canKillGuard = oppGuarded && (st.opponent.locations || []).some((l) => l.guardian && l.hp <= autoMad);
+    const willAutoStrike = autoMad > 0 && (!oppGuarded || canKillGuard);
+    endBtn.classList.toggle("auto-strike", willAutoStrike);
+    if (!st.is_my_turn) {
+      endBtn.textContent = "Ход врага";
+    } else if (pendingDiscard > 0) {
+      endBtn.textContent = `Сброс (${pendingDiscard})`;
+    } else if (willAutoStrike) {
+      endBtn.textContent = `Удар -${autoMad} · Конец`;
+    } else {
+      endBtn.textContent = "Конец хода";
+    }
 
     // 5. Баннер активного режима
     const banner = $("mode-banner");
@@ -1469,6 +1512,23 @@
   $("btn-skip-replay").onclick = () => {
     haptic("light");
     store.skipReplayFlag = true;
+  };
+
+
+  function syncBotDiffUI() {
+    document.querySelectorAll("[data-bot-diff]").forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-bot-diff") === store.botDifficulty);
+    });
+  }
+
+  $("bot-diff-bar").onclick = (e) => {
+    const btn = e.target.closest("[data-bot-diff]");
+    if (!btn) return;
+    const diff = btn.getAttribute("data-bot-diff") || "normal";
+    store.botDifficulty = diff;
+    saveBotDiff(diff);
+    haptic("light");
+    syncBotDiffUI();
   };
 
   $("btn-create-solo").onclick = () => createRoom("solo");
@@ -1836,6 +1896,7 @@
   async function boot() {
     if (window.GameSettings) window.GameSettings.applyToDom();
     injectStaticIcons();
+    syncBotDiffUI();
     await loadArtManifest();
 
     const urlParams = new URLSearchParams(window.location.search);
