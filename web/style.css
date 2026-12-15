@@ -1839,3 +1839,162 @@ body.no-card-fx .preview-art-wrap.card-mythic::after {
   flex-direction: column;
   gap: 8px;
 }
+/* ===================================================
+   ВЫБОР РЕЖИМА БАЛАНСА (КЛАССИКА / БАЛАНС 2.0)
+   =================================================== */
+.ruleset-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 14px;
+  background: rgba(9, 15, 22, 0.78);
+  border: 1px solid rgba(214, 174, 99, 0.34);
+}
+
+.ruleset-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 0 2px;
+}
+
+.ruleset-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: var(--text-dim);
+}
+
+.ruleset-desc {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--gold);
+}
+
+.ruleset-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.ruleset-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(14, 22, 31, 0.88);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s, transform 0.1s;
+}
+
+.ruleset-btn:active { transform: scale(0.98); }
+
+.rs-title {
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.rs-sub {
+  font-size: 10px;
+  color: var(--text-dim);
+}
+
+.rs-tag-new {
+  font-family: var(--font-ui);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(168, 110, 247, 0.25);
+  border: 1px solid rgba(168, 110, 247, 0.65);
+  color: #e4cfff;
+}
+
+.ruleset-btn.active {
+  background: rgba(214, 174, 99, 0.16);
+  border-color: var(--gold);
+  box-shadow: 0 0 12px rgba(214, 174, 99, 0.2);
+}
+.ruleset-btn.active .rs-title { color: #fff4d6; }
+.ruleset-btn.active .rs-sub { color: #e2cfa4; }
+
+.ruleset-btn[data-ruleset="rebalance"].active {
+  background: rgba(168, 110, 247, 0.18);
+  border-color: rgba(186, 134, 255, 0.82);
+  box-shadow: 0 0 14px rgba(168, 110, 247, 0.26);
+}
+.ruleset-btn[data-ruleset="rebalance"].active .rs-title { color: #f3e6ff; }
+.ruleset-btn[data-ruleset="rebalance"].active .rs-sub { color: #d5b9ff; }
+
+.ruleset-badge-hud {
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(168, 110, 247, 0.25);
+  border: 1px solid rgba(186, 134, 255, 0.68);
+  color: #e9d7ff;
+  flex-shrink: 0;
+}
+
+.room-ruleset-pill {
+  display: inline-block;
+  vertical-align: middle;
+  margin-left: 4px;
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+}
+.room-ruleset-pill.is-rebal {
+  background: rgba(168, 110, 247, 0.2);
+  border-color: rgba(186, 134, 255, 0.6);
+  color: #e4cfff;
+}
+
+.gal-ruleset-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.gal-rs-btn {
+  background: rgba(6, 10, 14, 0.78);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  border-radius: 9px;
+  padding: 7px 8px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.gal-rs-btn.active {
+  background: rgba(214, 174, 99, 0.18);
+  border-color: var(--gold);
+  color: #fff2d4;
+}
+.gal-rs-btn[data-gal-ruleset="rebalance"].active {
+  background: rgba(168, 110, 247, 0.22);
+  border-color: rgba(186, 134, 255, 0.78);
+  color: #f3e6ff;
+}
