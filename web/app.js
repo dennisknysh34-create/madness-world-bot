@@ -8,6 +8,7 @@
   const initData = tg ? tg.initData || "" : "";
   const BOARD_STORAGE_KEY = "cthulhu_board_pref_v1";
   const BOT_DIFF_STORAGE_KEY = "cthulhu_bot_diff_v1";
+  const RULESET_STORAGE_KEY = "cthulhu_ruleset_v1";
   const CONFIRM_END_STORAGE_KEY = "cthulhu_confirm_end_v1";
 
   const BOARD_LIST = [
@@ -59,6 +60,15 @@
   function saveBotDiff(d) {
     try { localStorage.setItem(BOT_DIFF_STORAGE_KEY, d); } catch (_) {}
   }
+  function getSavedRuleset() {
+    try {
+      const v = localStorage.getItem(RULESET_STORAGE_KEY) || "classic";
+      return (v === "classic" || v === "rebalance") ? v : "classic";
+    } catch (_) { return "classic"; }
+  }
+  function saveRuleset(rs) {
+    try { localStorage.setItem(RULESET_STORAGE_KEY, rs); } catch (_) {}
+  }
   function getConfirmEndPref() {
     try {
       const v = localStorage.getItem(CONFIRM_END_STORAGE_KEY);
@@ -76,12 +86,15 @@
     inviteLink: "",
     game: null,
     catalog: [],
+    catalogs: { classic: [], rebalance: [] },
     arts: {},
     boards: {},
     boardPref: getSavedBoardPref(),
     botDifficulty: getSavedBotDiff(),
+    ruleset: getSavedRuleset(),
     confirmEndTurn: getConfirmEndPref(),
     activeBoardId: null,
+    galleryRuleset: getSavedRuleset(),
     galleryFilter: "all",
     pollTimer: null,
     trashMode: false,
@@ -734,11 +747,15 @@
       if (data.ambient_url) window.GameAudio.setCustomAmbientUrl(data.ambient_url);
       if (data.sfx_urls) window.GameAudio.setCustomSfxUrls(data.sfx_urls);
     }
+    if (data.catalogs && typeof data.catalogs === "object") {
+      if (Array.isArray(data.catalogs.classic)) store.catalogs.classic = data.catalogs.classic;
+      if (Array.isArray(data.catalogs.rebalance)) store.catalogs.rebalance = data.catalogs.rebalance;
+    }
     if (Array.isArray(data.catalog) && data.catalog.length > 0) {
       store.catalog = data.catalog;
-      const lbl = $("btn-gallery-label");
-      if (lbl) lbl.textContent = `Карты (${data.catalog.length})`;
+      if (!store.catalogs.classic.length) store.catalogs.classic = data.catalog;
     }
+    syncRulesetUI();
   }
 
   async function loadArtManifest() {
@@ -785,6 +802,10 @@
         list.innerHTML = rooms
           .map((r) => {
             const modeLabel = r.mode === "solo" ? "Против ИИ" : "Дуэль PvP";
+            const isRebal = r.ruleset === "rebalance";
+            const rsBadge = isRebal
+              ? `<span class="room-ruleset-pill is-rebal">Баланс 2.0</span>`
+              : `<span class="room-ruleset-pill">Классика</span>`;
             let statusText = "Ожидание";
             let cls = "";
             if (r.status === "active") {
@@ -794,7 +815,7 @@
             return `
               <div class="room-item" data-open-room="${esc(r.code)}">
                 <div class="room-item-main">
-                  <div class="room-item-title">${modeLabel} · ${esc(r.code)}</div>
+                  <div class="room-item-title">${modeLabel} · ${esc(r.code)} ${rsBadge}</div>
                   <div class="room-item-sub">${esc(r.opponent_name)} · Ход ${r.turn}</div>
                 </div>
                 <div class="room-item-right">
@@ -815,7 +836,10 @@
     if (store.busy) return;
     store.busy = true;
     try {
-      const body = mode === "solo" ? { mode, difficulty: store.botDifficulty } : { mode };
+      const body =
+        mode === "solo"
+          ? { mode, difficulty: store.botDifficulty, ruleset: store.ruleset }
+          : { mode, ruleset: store.ruleset };
       const data = await api("/api/rooms/create", { method: "POST", body });
       haptic("medium");
       store.roomCode = data.code;
@@ -1094,18 +1118,33 @@
     $("log-modal").classList.remove("hidden");
   }
 
-  function getGalleryCards() {
+  function getGalleryCards(rs = store.galleryRuleset) {
+    const byRs = store.catalogs && store.catalogs[rs];
+    if (Array.isArray(byRs) && byRs.length > 0) return byRs;
     if (store.catalog && store.catalog.length > 0) return store.catalog;
     return (window.CardArt && window.CardArt.SHOWCASE_CARDS) || [];
   }
 
   function renderGalleryContent() {
-    const allCards = getGalleryCards();
+    const rs = store.galleryRuleset === "rebalance" ? "rebalance" : "classic";
+    const allCards = getGalleryCards(rs);
     const matchFaction = (card, filter) => {
       if (filter === "all") return true;
       if (filter === "starter") return card.faction === "starter" || card.faction === "neutral";
       return card.faction === filter;
     };
+
+    const rsBar = $("gallery-ruleset-bar");
+    if (rsBar) {
+      const cLen = (store.catalogs.classic || store.catalog || []).length || 40;
+      const rLen = (store.catalogs.rebalance || []).length || 49;
+      rsBar.querySelectorAll("[data-gal-ruleset]").forEach((btn) => {
+        const val = btn.getAttribute("data-gal-ruleset");
+        btn.classList.toggle("active", val === rs);
+        if (val === "classic") btn.textContent = `Классика (${cLen})`;
+        else if (val === "rebalance") btn.textContent = `Баланс 2.0 (${rLen})`;
+      });
+    }
 
     const tabs = [
       { id: "all", label: "Все" },
@@ -1115,7 +1154,8 @@
       { id: "elder", label: "Древние" },
     ];
 
-    $("gallery-title").textContent = `Галерея карт (${allCards.length})`;
+    const rsTitle = rs === "rebalance" ? "Баланс 2.0" : "Классика";
+    $("gallery-title").textContent = `${rsTitle} (${allCards.length})`;
     $("gallery-tabs").innerHTML = tabs
       .map((t) => {
         const cnt = allCards.filter((c) => matchFaction(c, t.id)).length;
@@ -1131,6 +1171,7 @@
   }
 
   function openGalleryModal() {
+    store.galleryRuleset = (store.game && store.game.ruleset) || store.ruleset || "classic";
     renderGalleryContent();
     $("gallery-modal").classList.remove("hidden");
   }
@@ -1298,6 +1339,12 @@
 
     const pendingDiscard = (st.me && st.me.pending_self_discard) || 0;
     $("room-badge").textContent = st.code;
+    const rsBadgeEl = $("ruleset-badge");
+    if (rsBadgeEl) {
+      const isRebal = st.ruleset === "rebalance";
+      rsBadgeEl.classList.toggle("hidden", !isRebal);
+      if (isRebal) rsBadgeEl.textContent = "2.0";
+    }
     $("my-panel").classList.toggle("is-my-turn", st.is_my_turn);
 
     const isWaiting = st.status === "waiting";
@@ -1621,6 +1668,8 @@
   function findCardAnywhere(uid) {
     const st = store.game;
     const pools = [
+      ...(store.catalogs && store.catalogs.rebalance ? store.catalogs.rebalance : []),
+      ...(store.catalogs && store.catalogs.classic ? store.catalogs.classic : []),
       ...(store.catalog || []),
       ...((window.CardArt && window.CardArt.SHOWCASE_CARDS) || []),
       ...(st ? st.market || [] : []),
@@ -1692,6 +1741,35 @@
     });
   }
 
+  function syncRulesetUI() {
+    const rs = store.ruleset === "rebalance" ? "rebalance" : "classic";
+    document.querySelectorAll("[data-ruleset]").forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-ruleset") === rs);
+    });
+    const descEl = $("ruleset-desc");
+    if (descEl) {
+      descEl.textContent = rs === "rebalance" ? "49 карт · 78 копий" : "40 карт · 66 копий";
+    }
+    const lbl = $("btn-gallery-label");
+    if (lbl) {
+      const list = (store.catalogs && store.catalogs[rs]) || [];
+      const fallbackCnt = rs === "rebalance" ? 49 : 40;
+      lbl.textContent = `Карты (${list.length || fallbackCnt})`;
+    }
+  }
+
+  if ($("ruleset-bar")) {
+    $("ruleset-bar").onclick = (e) => {
+      const btn = e.target.closest("[data-ruleset]");
+      if (!btn) return;
+      const rs = btn.getAttribute("data-ruleset") || "classic";
+      store.ruleset = rs === "rebalance" ? "rebalance" : "classic";
+      saveRuleset(store.ruleset);
+      haptic("light");
+      syncRulesetUI();
+    };
+  }
+
   $("bot-diff-bar").onclick = (e) => {
     const btn = e.target.closest("[data-bot-diff]");
     if (!btn) return;
@@ -1738,6 +1816,16 @@
     const found = BOARD_LIST.find((b) => b.id === id);
     if (found) showToast(`Поле боя: ${found.name}`);
   };
+
+  if ($("gallery-ruleset-bar")) {
+    $("gallery-ruleset-bar").onclick = (e) => {
+      const btn = e.target.closest("[data-gal-ruleset]");
+      if (!btn) return;
+      store.galleryRuleset = btn.getAttribute("data-gal-ruleset") === "rebalance" ? "rebalance" : "classic";
+      haptic("light");
+      renderGalleryContent();
+    };
+  }
 
   $("gallery-tabs").onclick = (e) => {
     const tab = e.target.closest("[data-gal-filter]");
@@ -2207,6 +2295,7 @@
     if (window.GameSettings) window.GameSettings.applyToDom();
     injectStaticIcons();
     syncBotDiffUI();
+    syncRulesetUI();
     await loadArtManifest();
 
     const urlParams = new URLSearchParams(window.location.search);
