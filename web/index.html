@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Philosopher:wght@700&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=11" />
+  <link rel="stylesheet" href="/static/style.css?v=12" />
 </head>
 <body>
   <!-- Фиксированный фон поля боя -->
@@ -63,10 +63,17 @@
       </div>
 
       <div class="lobby-cta">
-        <button id="btn-create-solo" class="btn btn-eldritch">
-          <span class="btn-ico" data-icon="bot"></span>
-          <span>Партия против ИИ</span>
-        </button>
+        <div class="solo-cta-box">
+          <button id="btn-create-solo" class="btn btn-eldritch">
+            <span class="btn-ico" data-icon="bot"></span>
+            <span>Партия против ИИ</span>
+          </button>
+          <div id="bot-diff-bar" class="diff-bar" role="group" aria-label="Сложность ИИ">
+            <button class="diff-btn" data-bot-diff="easy">Новичок</button>
+            <button class="diff-btn active" data-bot-diff="normal">Обычный</button>
+            <button class="diff-btn" data-bot-diff="hard">Мастер</button>
+          </div>
+        </div>
         <button id="btn-create-pvp" class="btn btn-crimson">
           <span class="btn-ico" data-icon="swords"></span>
           <span>Создать дуэль 1 на 1</span>
@@ -435,7 +442,7 @@
           </div>
           <div class="rule-block">
             <div class="rule-title">Цель партии</div>
-            <p>Снизьте рассудок соперника с <strong>50 до 0</strong>. Если колода Рынка иссякла — побеждает игрок с большим рассудком.</p>
+            <p>Снизьте рассудок соперника с <strong>50 до 0</strong>. Весь неиспользованный урон при нажатии «Конец хода» наносится сопернику (и добивает Стражей) <strong>автоматически</strong>. Если колода Рынка (66 карт) иссякла — побеждает игрок с большим рассудком.</p>
           </div>
           <div class="rule-block">
             <div class="rule-title">Механики карт</div>
@@ -455,9 +462,9 @@
     </div>
   </div>
 
-  <script src="/static/card_art.js?v=11"></script>
-  <script src="/static/settings.js?v=11"></script>
-  <script src="/static/audio.js?v=11"></script>
-  <script src="/static/app.js?v=11"></script>
+  <script src="/static/card_art.js?v=12"></script>
+  <script src="/static/settings.js?v=12"></script>
+  <script src="/static/audio.js?v=12"></script>
+  <script src="/static/app.js?v=12"></script>
 </body>
 </html>
