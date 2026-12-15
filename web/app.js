@@ -8,6 +8,7 @@
   const initData = tg ? tg.initData || "" : "";
   const BOARD_STORAGE_KEY = "cthulhu_board_pref_v1";
   const BOT_DIFF_STORAGE_KEY = "cthulhu_bot_diff_v1";
+  const CONFIRM_END_STORAGE_KEY = "cthulhu_confirm_end_v1";
 
   const BOARD_LIST = [
     { id: "random", name: "Случайное поле", sub: "Новое на каждую партию" },
@@ -58,6 +59,15 @@
   function saveBotDiff(d) {
     try { localStorage.setItem(BOT_DIFF_STORAGE_KEY, d); } catch (_) {}
   }
+  function getConfirmEndPref() {
+    try {
+      const v = localStorage.getItem(CONFIRM_END_STORAGE_KEY);
+      return v === null ? true : v === "1";
+    } catch (_) { return true; }
+  }
+  function saveConfirmEndPref(flag) {
+    try { localStorage.setItem(CONFIRM_END_STORAGE_KEY, flag ? "1" : "0"); } catch (_) {}
+  }
 
   const store = {
     user: null,
@@ -70,6 +80,7 @@
     boards: {},
     boardPref: getSavedBoardPref(),
     botDifficulty: getSavedBotDiff(),
+    confirmEndTurn: getConfirmEndPref(),
     activeBoardId: null,
     galleryFilter: "all",
     pollTimer: null,
@@ -1621,6 +1632,8 @@
     $("set-card-fx").checked = Boolean(s.cardFx);
     $("set-music-enabled").checked = Boolean(s.musicEnabled);
     $("set-sfx-enabled").checked = Boolean(s.sfxEnabled);
+    const ceEl = $("set-confirm-end");
+    if (ceEl) ceEl.checked = Boolean(store.confirmEndTurn);
     const pct = Math.round((s.musicVolume || 0) * 100);
     $("set-music-volume").value = String(pct);
     $("set-music-vol-val").textContent = `${pct}%`;
@@ -1677,6 +1690,14 @@
     window.GameSettings.update({ sfxEnabled: e.target.checked });
     if (e.target.checked) playSfx("play");
   };
+
+  if ($("set-confirm-end")) {
+    $("set-confirm-end").onchange = (e) => {
+      haptic("light");
+      store.confirmEndTurn = Boolean(e.target.checked);
+      saveConfirmEndPref(store.confirmEndTurn);
+    };
+  }
 
   async function dismissRoom(code) {
     if (store.busy) return;
@@ -1858,7 +1879,136 @@
 
   $("btn-attack-player").onclick = () => { haptic("heavy"); sendAction({ action: "attack_player" }); };
   $("btn-play-all").onclick = () => { store.selectedHandUid = null; haptic("medium"); sendAction({ action: "play_all" }); };
-  $("btn-end-turn").onclick = () => { store.selectedHandUid = null; store.trashMode = false; store.destroyMode = false; haptic("medium"); sendAction({ action: "end_turn" }); };
+  function getEndTurnWarnings(st) {
+    if (!st || !st.is_my_turn || st.status !== "active") return [];
+    const warnings = [];
+    const hand = (st.me && st.me.hand) || [];
+    const discard = (st.me && st.me.discard) || [];
+    const pool = st.pool || {};
+    const market = st.market || [];
+    const oppLocs = (st.opponent && st.opponent.locations) || [];
+    const exiledTurn = st.exiled_this_turn || [];
+
+    // 1. Неразыгранные карты в руке
+    if (hand.length > 0) {
+      warnings.push({
+        icon: ICONS.cards,
+        high: true,
+        text: `В руке остались неразыгранные карты: ${hand.length} шт.`,
+      });
+    }
+
+    // 2. Непотраченное Влияние (только если реально хватает на карту с рынка или Послушника!)
+    const inf = pool.influence || 0;
+    if (inf > 0) {
+      const affordableMarket = market.filter((c) => (c.cost || 0) <= inf);
+      const stapleCost = (st.staple && st.staple.cost) || 2;
+      if (affordableMarket.length > 0) {
+        const bestName = affordableMarket.reduce((a, b) => ((b.cost || 0) > (a.cost || 0) ? b : a)).name;
+        warnings.push({
+          icon: ICONS.influence,
+          high: true,
+          text:
+            affordableMarket.length === 1
+              ? `Непотраченное влияние: ${inf} (можно купить «${bestName}»)`
+              : `Непотраченное влияние: ${inf} (доступно карт на рынке: ${affordableMarket.length})`,
+        });
+      } else if (inf >= stapleCost) {
+        warnings.push({
+          icon: ICONS.influence,
+          high: false,
+          text: `Непотраченное влияние: ${inf} (можно нанять «${(st.staple && st.staple.name) || "Послушника"}» за ${stapleCost})`,
+        });
+      }
+    }
+
+    // 3. Неиспользованное мгновенное разрушение локации соперника
+    if ((pool.destroy_loc || 0) > 0 && oppLocs.length > 0) {
+      warnings.push({
+        icon: ICONS.destroy,
+        high: true,
+        text: `Не использовано разрушение локации соперника (${pool.destroy_loc})`,
+      });
+    }
+
+    // 4. Неиспользованный возврат изгнанной карты на верх колоды
+    if ((pool.return_exiled || 0) > 0 && exiledTurn.length > 0) {
+      warnings.push({
+        icon: ICONS.return,
+        high: false,
+        text: `Можно вернуть изгнанную карту на верх колоды (${pool.return_exiled})`,
+      });
+    }
+
+    // 5. Неиспользованная очистка, если в руке или сбросе ещё есть стартовые карты
+    if ((pool.trash || 0) > 0) {
+      const hasStarterJunk = [...hand, ...discard].some(
+        (c) => c.card_id === "starter_follower" || c.card_id === "starter_whisper"
+      );
+      if (hasStarterJunk) {
+        warnings.push({
+          icon: ICONS.trash,
+          high: false,
+          text: `Осталась очистка (${pool.trash}) — можно изгнать стартовую карту`,
+        });
+      }
+    }
+
+    return warnings;
+  }
+
+  function executeEndTurn() {
+    $("confirm-end-modal").classList.add("hidden");
+    store.selectedHandUid = null;
+    store.trashMode = false;
+    store.destroyMode = false;
+    haptic("medium");
+    sendAction({ action: "end_turn" });
+  }
+
+  function openConfirmEndModal(warnings) {
+    const st = store.game;
+    const listEl = $("confirm-end-list");
+    listEl.innerHTML = warnings
+      .map(
+        (w) => `
+        <div class="confirm-warn-item ${w.high ? "warn-high" : ""}">
+          <span class="confirm-warn-ico">${w.icon}</span>
+          <span>${esc(w.text)}</span>
+        </div>`
+      )
+      .join("");
+
+    const okBtn = $("btn-confirm-end-ok");
+    const autoMad = st && st.pool ? st.pool.madness || 0 : 0;
+    const oppGuarded = Boolean(st && st.opponent && st.opponent.has_guardian);
+    const canKillGuard = oppGuarded && (st.opponent.locations || []).some((l) => l.guardian && l.hp <= autoMad);
+    const willAutoStrike = autoMad > 0 && (!oppGuarded || canKillGuard);
+    okBtn.textContent = willAutoStrike ? `Удар -${autoMad} и завершить` : "Всё равно завершить";
+
+    haptic("warning");
+    $("confirm-end-modal").classList.remove("hidden");
+  }
+
+  $("btn-close-confirm-end").onclick = () => $("confirm-end-modal").classList.add("hidden");
+  $("btn-confirm-end-cancel").onclick = () => {
+    haptic("light");
+    $("confirm-end-modal").classList.add("hidden");
+  };
+  $("btn-confirm-end-ok").onclick = () => executeEndTurn();
+
+  $("btn-end-turn").onclick = () => {
+    const st = store.game;
+    if (!st || !st.is_my_turn || store.busy || store.replaying) return;
+    if (store.confirmEndTurn) {
+      const warnings = getEndTurnWarnings(st);
+      if (warnings.length > 0) {
+        openConfirmEndModal(warnings);
+        return;
+      }
+    }
+    executeEndTurn();
+  };
 
   $("btn-trash-discard").onclick = () => openDiscardModal();
   $("btn-open-discard").onclick = () => openDiscardModal();
