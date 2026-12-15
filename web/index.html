@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Philosopher:wght@700&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=14" />
+  <link rel="stylesheet" href="/static/style.css?v=15" />
 </head>
 <body>
   <!-- Фиксированный фон поля боя -->
@@ -17,11 +17,29 @@
   <!-- Сцена анимаций розыгрыша и пошагового хода соперника -->
   <div id="action-stage" class="action-stage hidden">
     <div id="replay-bar" class="replay-bar hidden">
-      <div class="replay-status">
-        <span class="replay-dot"></span>
-        <span id="replay-actor">Ход соперника</span>
+      <div class="replay-bar-top">
+        <div class="replay-status">
+          <span class="replay-dot"></span>
+          <span id="replay-actor">Ход соперника</span>
+        </div>
+        <button id="btn-skip-replay" class="btn-skip-replay">Пропустить ⏩</button>
       </div>
-      <button id="btn-skip-replay" class="btn-skip-replay">Пропустить ⏩</button>
+      <div id="replay-counters" class="replay-counters">
+        <span class="rc-pill rc-mad" id="rc-mad-wrap">
+          <span class="rc-ico" data-icon="madness"></span>
+          <span>Урон:</span>
+          <strong id="rc-mad">0</strong>
+        </span>
+        <span class="rc-pill rc-inf" id="rc-inf-wrap">
+          <span class="rc-ico" data-icon="influence"></span>
+          <span>Влияние:</span>
+          <strong id="rc-inf">0</strong>
+        </span>
+        <span class="rc-pill rc-heal hidden" id="rc-heal-wrap">
+          <span class="rc-ico" data-icon="heal"></span>
+          <strong id="rc-heal">+0</strong>
+        </span>
+      </div>
     </div>
     <div id="stage-slot" class="stage-slot"></div>
   </div>
@@ -490,9 +508,9 @@
     </div>
   </div>
 
-  <script src="/static/card_art.js?v=14"></script>
-  <script src="/static/settings.js?v=14"></script>
-  <script src="/static/audio.js?v=14"></script>
-  <script src="/static/app.js?v=14"></script>
+  <script src="/static/card_art.js?v=15"></script>
+  <script src="/static/settings.js?v=15"></script>
+  <script src="/static/audio.js?v=15"></script>
+  <script src="/static/app.js?v=15"></script>
 </body>
 </html>
