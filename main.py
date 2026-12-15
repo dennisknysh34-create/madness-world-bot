@@ -516,8 +516,12 @@ async def handle_create_room(request: web.Request) -> web.Response:
     if mode not in ("solo", "pvp"):
         return json_err("Неверный режим игры.")
 
+    difficulty = str(body.get("difficulty", "normal")).strip().lower()
+    if difficulty not in ("easy", "normal", "hard"):
+        difficulty = "normal"
+
     code = generate_room_code()
-    state = create_game_state(code, mode, user["user_id"], user["name"])
+    state = create_game_state(code, mode, user["user_id"], user["name"], bot_difficulty=difficulty)
     db.create_room(code, mode, user["user_id"], state)
 
     public_state = get_public_state(state, user["user_id"])
