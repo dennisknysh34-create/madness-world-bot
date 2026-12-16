@@ -21,6 +21,7 @@ except ImportError:
     Image = None  # type: ignore[assignment]
     ImageOps = None  # type: ignore[assignment]
 
+import achievements as ach_mod
 import cards_db
 from database import Database
 from game_engine import (
@@ -422,18 +423,55 @@ async def notify_player_turn(
     await tg_api_call(session, "sendMessage", payload, timeout_sec=10)
 
 
-def finalize_if_finished(state: dict[str, Any]) -> None:
-    if state.get("status") != "finished" or state.get("stats_recorded"):
-        return
-    state["stats_recorded"] = True
-    winner_id = int(state.get("winner_id") or 0)
-    loser_id = 0
-    for p in state.get("players", []):
-        if int(p["user_id"]) != winner_id:
-            loser_id = int(p["user_id"])
-            break
-    is_solo = state.get("mode") == "solo"
-    db.record_game_result(winner_id, loser_id, is_solo)
+def _attach_player_titles(public_state: dict[str, Any]) -> dict[str, Any]:
+    me = public_state.get("me")
+    if me and int(me.get("user_id") or 0) > 0:
+        st_me = db.get_player_stats(int(me["user_id"]))
+        me["title"] = ach_mod.get_title_label(st_me.get("title_id"))
+    opp = public_state.get("opponent")
+    if opp and int(opp.get("user_id") or 0) > 0 and not opp.get("is_bot"):
+        st_opp = db.get_player_stats(int(opp["user_id"]))
+        opp["title"] = ach_mod.get_title_label(st_opp.get("title_id"))
+    elif opp:
+        opp["title"] = ""
+    return public_state
+
+
+def _pop_unseen_achievements(state: dict[str, Any], user_id: int) -> list[dict[str, Any]]:
+    unseen_map = state.setdefault("unseen_achievements", {})
+    key = str(user_id)
+    return list(unseen_map.pop(key, []) or [])
+
+
+def process_match_progress(state: dict[str, Any], viewer_id: int) -> list[dict[str, Any]]:
+    """Фиксирует финал партии (если завершилась) и проверяет достижения Balance 2.0."""
+    just_finished = False
+    if state.get("status") == "finished" and not state.get("stats_recorded"):
+        state["stats_recorded"] = True
+        just_finished = True
+        winner_id = int(state.get("winner_id") or 0)
+        loser_id = 0
+        for p in state.get("players", []):
+            if int(p["user_id"]) != winner_id:
+                loser_id = int(p["user_id"])
+                break
+        is_solo = state.get("mode") == "solo"
+        db.record_game_result(winner_id, loser_id, is_solo)
+
+    unlocked_map = ach_mod.evaluate_match_achievements(db, state, is_finalizing=just_finished)
+    unseen_store = state.setdefault("unseen_achievements", {})
+    for uid, items in unlocked_map.items():
+        if not items:
+            continue
+        key = str(uid)
+        bucket = unseen_store.setdefault(key, [])
+        existing_ids = {x["id"] for x in bucket}
+        for it in items:
+            if it["id"] not in existing_ids:
+                bucket.append(it)
+                existing_ids.add(it["id"])
+
+    return _pop_unseen_achievements(state, viewer_id)
 
 
 # --- HTTP Endpoints ---
@@ -494,11 +532,19 @@ async def handle_index(request: web.Request) -> web.StreamResponse:
 async def handle_bootstrap(request: web.Request) -> web.Response:
     user = authenticate_request(request)
     stats = db.get_player_stats(user["user_id"])
+    unlocked_map = db.get_player_achievements(user["user_id"])
+    counters = db.get_player_counters(user["user_id"])
+    ach_payload = ach_mod.build_player_achievements_payload(
+        unlocked_map,
+        counters,
+        active_title_id=str(stats.get("title_id") or ""),
+    )
     active_rooms = db.get_user_active_rooms(user["user_id"], limit=15)
     return json_ok(
         {
             "user": user,
             "stats": stats,
+            "achievements": ach_payload,
             "active_rooms": active_rooms,
             "bot_username": bot_info.get("username", ""),
             "arts": art_manifest,
@@ -540,12 +586,13 @@ async def handle_create_room(request: web.Request) -> web.Response:
     )
     db.create_room(code, mode, user["user_id"], state)
 
-    public_state = get_public_state(state, user["user_id"])
+    public_state = _attach_player_titles(get_public_state(state, user["user_id"]))
     return json_ok(
         {
             "code": code,
             "invite_link": build_invite_link(code) if mode == "pvp" else "",
             "state": public_state,
+            "newly_unlocked": [],
         }
     )
 
@@ -573,8 +620,9 @@ async def handle_join_room(request: web.Request) -> web.Response:
         except GameError as exc:
             return json_err(str(exc))
 
+        newly = _pop_unseen_achievements(state, user["user_id"])
         db.update_room(code, state)
-        public_state = get_public_state(state, user["user_id"])
+        public_state = _attach_player_titles(get_public_state(state, user["user_id"]))
 
         if prev_status == "waiting" and state["status"] == "active":
             host_id = int(state["players"][0]["user_id"])
@@ -600,6 +648,7 @@ async def handle_join_room(request: web.Request) -> web.Response:
                 "code": code,
                 "invite_link": build_invite_link(code) if state["mode"] == "pvp" else "",
                 "state": public_state,
+                "newly_unlocked": newly,
             }
         )
 
@@ -608,21 +657,27 @@ async def handle_get_room_state(request: web.Request) -> web.Response:
     user = authenticate_request(request)
     code = request.match_info["code"].strip().upper()
 
-    room = db.get_room(code)
-    if not room:
-        return json_err("Комната не найдена.", status=404)
+    async with get_room_lock(code):
+        room = db.get_room(code)
+        if not room:
+            return json_err("Комната не найдена.", status=404)
 
-    state = room["state"]
-    try:
-        public_state = get_public_state(state, user["user_id"])
-    except GameError as exc:
-        return json_err(str(exc), status=403)
+        state = room["state"]
+        try:
+            public_state = _attach_player_titles(get_public_state(state, user["user_id"]))
+        except GameError as exc:
+            return json_err(str(exc), status=403)
+
+        newly = _pop_unseen_achievements(state, user["user_id"])
+        if newly:
+            db.update_room(code, state)
 
     return json_ok(
         {
             "code": code,
             "invite_link": build_invite_link(code) if state["mode"] == "pvp" else "",
             "state": public_state,
+            "newly_unlocked": newly,
         }
     )
 
@@ -677,9 +732,9 @@ async def handle_room_action(request: web.Request) -> web.Response:
         except GameError as exc:
             return json_err(str(exc))
 
-        finalize_if_finished(state)
+        newly = process_match_progress(state, user["user_id"])
         db.update_room(code, state)
-        public_state = get_public_state(state, user["user_id"])
+        public_state = _attach_player_titles(get_public_state(state, user["user_id"]))
 
         if state["mode"] == "pvp" and len(state["players"]) == 2:
             opp = next((p for p in state["players"] if p["user_id"] != user["user_id"]), None)
@@ -712,6 +767,7 @@ async def handle_room_action(request: web.Request) -> web.Response:
                 "code": code,
                 "invite_link": build_invite_link(code) if state["mode"] == "pvp" else "",
                 "state": public_state,
+                "newly_unlocked": newly,
             }
         )
 
@@ -737,8 +793,9 @@ async def handle_surrender(request: web.Request) -> web.Response:
             opp = next((p for p in state["players"] if p["user_id"] != user["user_id"]), None)
             state["status"] = "finished"
             state["winner_id"] = opp["user_id"] if opp else None
+            state["win_reason"] = "surrender"
             state["log"].append(f"{me['name']} сдаётся!")
-            finalize_if_finished(state)
+            process_match_progress(state, user["user_id"])
             if state["mode"] == "pvp" and opp and opp["user_id"] > 0:
                 asyncio.create_task(
                     notify_player_turn(
@@ -751,7 +808,13 @@ async def handle_surrender(request: web.Request) -> web.Response:
                 )
 
         db.update_room(code, state)
-        return json_ok({"code": code, "state": get_public_state(state, user["user_id"])})
+        return json_ok(
+            {
+                "code": code,
+                "state": _attach_player_titles(get_public_state(state, user["user_id"])),
+                "newly_unlocked": [],
+            }
+        )
 
 
 
@@ -776,6 +839,32 @@ async def handle_dismiss_room(request: web.Request) -> web.Response:
             db.update_room(code, state)
 
     return json_ok({"dismissed": code})
+
+
+async def handle_set_title(request: web.Request) -> web.Response:
+    user = authenticate_request(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    title_id = str(body.get("title_id", "")).strip()
+    unlocked_map = db.get_player_achievements(user["user_id"])
+    if title_id:
+        ach = ach_mod.ACHIEVEMENTS_BY_ID.get(title_id)
+        if not ach or not ach.get("title"):
+            return json_err("Такого титула не существует.")
+        if title_id not in unlocked_map:
+            return json_err("Сначала откройте это достижение.")
+
+    db.set_player_title(user["user_id"], title_id)
+    counters = db.get_player_counters(user["user_id"])
+    ach_payload = ach_mod.build_player_achievements_payload(
+        unlocked_map,
+        counters,
+        active_title_id=title_id,
+    )
+    return json_ok({"achievements": ach_payload})
 
 
 async def handle_clear_rooms(request: web.Request) -> web.Response:
@@ -992,6 +1081,7 @@ def create_app() -> web.Application:
     app.router.add_get("/api/art-manifest", handle_art_manifest)
     app.router.add_get("/", handle_index)
     app.router.add_get("/api/bootstrap", handle_bootstrap)
+    app.router.add_post("/api/profile/title", handle_set_title)
     app.router.add_post("/api/rooms/create", handle_create_room)
     app.router.add_post("/api/rooms/join", handle_join_room)
     app.router.add_get("/api/rooms/{code}/state", handle_get_room_state)
