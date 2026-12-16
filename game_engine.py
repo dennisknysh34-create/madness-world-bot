@@ -140,6 +140,54 @@ def _empty_turn_totals() -> dict[str, int]:
     }
 
 
+def _empty_player_match_stats() -> dict[str, Any]:
+    return {
+        "min_sanity": STARTING_SANITY,
+        "hit_exact_one": False,
+        "max_turn_played": 0,
+        "max_turn_dmg_dealt": 0,
+        "max_locs_on_board": 0,
+        "steal_from_market": False,
+        "max_cost_bought": 0,
+        "bought_any_market": False,
+        "played_c8": [],
+        "exact_zero_lethal": False,
+        "turn_played": 0,
+        "turn_dmg_dealt": 0,
+        "turn_market_exiled": [],
+        "pending_counters": {
+            "exiled": 0,
+            "sacrificed": 0,
+            "locs_destroyed": 0,
+        },
+    }
+
+
+def _pstat(state: dict[str, Any], user_id: int) -> dict[str, Any]:
+    ms = state.setdefault("match_stats", {})
+    key = str(user_id)
+    ps = ms.get(key)
+    if ps is None:
+        ps = _empty_player_match_stats()
+        ms[key] = ps
+    else:
+        ps.setdefault("pending_counters", {"exiled": 0, "sacrificed": 0, "locs_destroyed": 0})
+        ps.setdefault("played_c8", [])
+        ps.setdefault("turn_market_exiled", [])
+        ps.setdefault("turn_played", 0)
+        ps.setdefault("turn_dmg_dealt", 0)
+        ps.setdefault("max_turn_dmg_dealt", 0)
+        ps.setdefault("max_turn_played", 0)
+        ps.setdefault("max_locs_on_board", 0)
+        ps.setdefault("min_sanity", STARTING_SANITY)
+        ps.setdefault("hit_exact_one", False)
+        ps.setdefault("steal_from_market", False)
+        ps.setdefault("max_cost_bought", 0)
+        ps.setdefault("bought_any_market", False)
+        ps.setdefault("exact_zero_lethal", False)
+    return ps
+
+
 def _ensure_state_compat(state: dict[str, Any]) -> None:
     pool = state.setdefault("pool", _empty_pool())
     for k in ("influence", "madness", "trash", "destroy_loc", "return_exiled"):
@@ -154,6 +202,9 @@ def _ensure_state_compat(state: dict[str, Any]) -> None:
     state.setdefault("event_seq", 0)
     state.setdefault("events", [])
     state.setdefault("first_idx", 0)
+    state.setdefault("match_stats", {})
+    state.setdefault("win_reason", "")
+    state.setdefault("unseen_achievements", {})
     state["ruleset"] = normalize_ruleset(state.get("ruleset"))
     if state.get("bot_difficulty") not in VALID_BOT_DIFFICULTIES:
         state["bot_difficulty"] = "normal"
@@ -168,6 +219,13 @@ def _reset_turn_trackers(state: dict[str, Any]) -> None:
     state["turn_totals"] = _empty_turn_totals()
     state["turn_flags"] = {"exiled": False, "discarded": False}
     state["exiled_this_turn"] = []
+    if state.get("players"):
+        active = state["players"][state["active_idx"]]
+        if int(active.get("user_id", 0)) > 0:
+            ps = _pstat(state, active["user_id"])
+            ps["turn_played"] = 0
+            ps["turn_dmg_dealt"] = 0
+            ps["turn_market_exiled"] = []
 
 
 def _make_player(state: dict[str, Any], user_id: int, name: str, is_bot: bool = False) -> dict[str, Any]:
@@ -227,6 +285,7 @@ def _check_market_exhausted(state: dict[str, Any]) -> None:
             winner = p0 if c0 >= c1 else p1
         state["status"] = "finished"
         state["winner_id"] = winner["user_id"]
+        state["win_reason"] = "market_exhausted"
         _add_log(state, f"Общая колода рынка иссякла! Побеждает {winner['name']} по рассудку ({winner['sanity']}).")
 
 
@@ -253,7 +312,10 @@ def create_game_state(
         "first_idx": 0,
         "active_idx": 0,
         "winner_id": None,
+        "win_reason": "",
         "stats_recorded": False,
+        "match_stats": {},
+        "unseen_achievements": {},
         "uid_seq": 0,
         "event_seq": 0,
         "events": [],
@@ -483,6 +545,16 @@ def play_card(
     else:
         player["in_play"].append(inst)
 
+    if player["user_id"] > 0:
+        ps = _pstat(state, player["user_id"])
+        ps["turn_played"] += 1
+        if ps["turn_played"] > ps["max_turn_played"]:
+            ps["max_turn_played"] = ps["turn_played"]
+        if card["id"] in ("eld_cthulhu", "cult_wilbur_whateley", "inv_dean_halsey") and card["id"] not in ps["played_c8"]:
+            ps["played_c8"].append(card["id"])
+        if card["type"] == "location" and len(player["locations"]) > ps["max_locs_on_board"]:
+            ps["max_locs_on_board"] = len(player["locations"])
+
     all_parts: list[str] = []
     total_healed = 0
     if _has_any_effect(card.get("effect")):
@@ -584,6 +656,10 @@ def sacrifice_card(state: dict[str, Any], user_id: int, zone: str, uid: str) -> 
 
     removed = pile.pop(idx)
     _record_exile(state, player, removed)
+    if player["user_id"] > 0:
+        ps = _pstat(state, player["user_id"])
+        ps["pending_counters"]["sacrificed"] += 1
+        ps["pending_counters"]["exiled"] += 1
     parts, healed = _apply_effect(state, player, opp, sac, card["name"], prefix="Жертва")
     _emit_event(
         state,
@@ -612,6 +688,11 @@ def buy_market_card(state: dict[str, Any], user_id: int, uid: str) -> dict[str, 
     bought = state["market"].pop(idx)
     bought["combo_triggered"] = False
     player["discard"].append(bought)
+    if player["user_id"] > 0:
+        ps = _pstat(state, player["user_id"])
+        ps["bought_any_market"] = True
+        if int(card["cost"]) > ps["max_cost_bought"]:
+            ps["max_cost_bought"] = int(card["cost"])
     _refill_market(state)
     _add_log(state, f"{player['name']} покупает «{card['name']}» за {card['cost']} Влияния.")
     _emit_event(state, "buy", player, card=card, summary=f"Покупка за {card['cost']} Влияния")
@@ -627,6 +708,10 @@ def buy_staple_card(state: dict[str, Any], user_id: int) -> dict[str, Any]:
 
     state["pool"]["influence"] -= card["cost"]
     player["discard"].append(_make_instance(state, STAPLE_CARD_ID))
+    if player["user_id"] > 0:
+        ps = _pstat(state, player["user_id"])
+        if int(card["cost"]) > ps["max_cost_bought"]:
+            ps["max_cost_bought"] = int(card["cost"])
     _add_log(state, f"{player['name']} нанимает «{card['name']}» за {card['cost']} Влияния.")
     _emit_event(state, "buy", player, card=card, summary=f"Найм за {card['cost']} Влияния")
     return state
@@ -649,6 +734,10 @@ def trash_card(state: dict[str, Any], user_id: int, zone: str, uid: str) -> dict
         removed = state["market"].pop(idx)
         state["pool"]["trash"] -= 1
         _record_exile(state, player, removed)
+        if player["user_id"] > 0:
+            ps = _pstat(state, player["user_id"])
+            ps["pending_counters"]["exiled"] += 1
+            ps["turn_market_exiled"].append(card["id"])
         _refill_market(state)
         _add_log(state, f"{player['name']} изгоняет с рынка «{card['name']}».")
         _emit_event(state, "trash", player, card=card, summary="Изгнано с рынка", extra={"zone": "market"})
@@ -665,6 +754,9 @@ def trash_card(state: dict[str, Any], user_id: int, zone: str, uid: str) -> dict
     card = _card(state, removed["card_id"])
     state["pool"]["trash"] -= 1
     _record_exile(state, player, removed)
+    if player["user_id"] > 0:
+        ps = _pstat(state, player["user_id"])
+        ps["pending_counters"]["exiled"] += 1
     zone_ru = "руки" if zone == "hand" else "сброса"
     _add_log(state, f"{player['name']} изгоняет «{card['name']}» из {zone_ru}.")
     _emit_event(state, "trash", player, card=card, summary=f"Изгнано из {zone_ru}", extra={"zone": zone})
@@ -687,6 +779,10 @@ def return_exiled_card(state: dict[str, Any], user_id: int, uid: str) -> dict[st
     player["deck"].append(restored)
     state["pool"]["return_exiled"] -= 1
     player["exiled_count"] = max(0, player["exiled_count"] - 1)
+    if player["user_id"] > 0:
+        ps = _pstat(state, player["user_id"])
+        if card["id"] in ps["turn_market_exiled"]:
+            ps["steal_from_market"] = True
     _add_log(state, f"{player['name']} возвращает «{card['name']}» на верх своей колоды.")
     _emit_event(state, "return_exiled", player, card=card, summary="Возврат на верх колоды")
     return state
@@ -707,6 +803,9 @@ def destroy_opponent_location(state: dict[str, Any], user_id: int, uid: str) -> 
     destroyed["combo_triggered"] = False
     opp["discard"].append(destroyed)
     state["pool"]["destroy_loc"] -= 1
+    if player["user_id"] > 0:
+        ps = _pstat(state, player["user_id"])
+        ps["pending_counters"]["locs_destroyed"] += 1
     _add_log(state, f"{player['name']} мгновенно разрушает локацию «{card['name']}»!")
     _emit_event(state, "destroy_loc", player, card=card, summary="Локация разрушена!", extra={"target_id": opp["user_id"]})
     return state
@@ -735,6 +834,13 @@ def attack_location(state: dict[str, Any], user_id: int, uid: str) -> dict[str, 
     loc["hp"] -= dmg
 
     destroyed_flag = loc["hp"] <= 0
+    if player["user_id"] > 0:
+        ps = _pstat(state, player["user_id"])
+        ps["turn_dmg_dealt"] += dmg
+        if ps["turn_dmg_dealt"] > ps["max_turn_dmg_dealt"]:
+            ps["max_turn_dmg_dealt"] = ps["turn_dmg_dealt"]
+        if destroyed_flag:
+            ps["pending_counters"]["locs_destroyed"] += 1
     if destroyed_flag:
         destroyed = opp["locations"].pop(idx)
         destroyed["hp"] = destroyed["max_hp"]
@@ -767,9 +873,25 @@ def attack_player(state: dict[str, Any], user_id: int) -> dict[str, Any]:
     if _has_guardian(state, opp):
         raise GameError("Путь перекрыт! Сначала разрушьте локацию со Стражем.")
 
+    opp_san_before = int(opp["sanity"])
     dmg = state["pool"]["madness"]
     state["pool"]["madness"] = 0
     opp["sanity"] = max(0, opp["sanity"] - dmg)
+
+    if player["user_id"] > 0:
+        ps = _pstat(state, player["user_id"])
+        ps["turn_dmg_dealt"] += dmg
+        if ps["turn_dmg_dealt"] > ps["max_turn_dmg_dealt"]:
+            ps["max_turn_dmg_dealt"] = ps["turn_dmg_dealt"]
+        if opp["sanity"] <= 0 and dmg == opp_san_before:
+            ps["exact_zero_lethal"] = True
+    if opp["user_id"] > 0:
+        ops = _pstat(state, opp["user_id"])
+        if opp["sanity"] < ops["min_sanity"]:
+            ops["min_sanity"] = opp["sanity"]
+        if opp["sanity"] == 1:
+            ops["hit_exact_one"] = True
+
     _add_log(state, f"{player['name']} наносит {dmg} урона! Рассудок {opp['name']}: {opp['sanity']}.")
     _emit_event(
         state,
@@ -783,6 +905,7 @@ def attack_player(state: dict[str, Any], user_id: int) -> dict[str, Any]:
     if opp["sanity"] <= 0:
         state["status"] = "finished"
         state["winner_id"] = player["user_id"]
+        state["win_reason"] = "sanity"
         _add_log(state, f"{player['name']} сводит соперника с ума и побеждает!")
 
     return state
@@ -1758,7 +1881,10 @@ def _fast_clone_state(state: dict[str, Any]) -> dict[str, Any]:
         "first_idx": state.get("first_idx", 0),
         "active_idx": state["active_idx"],
         "winner_id": state.get("winner_id"),
+        "win_reason": state.get("win_reason", ""),
         "stats_recorded": state.get("stats_recorded", False),
+        "match_stats": {},
+        "unseen_achievements": {},
         "uid_seq": state["uid_seq"],
         "event_seq": state.get("event_seq", 0),
         "events": [],
