@@ -524,7 +524,7 @@ async def handle_create_room(request: web.Request) -> web.Response:
         return json_err("Неверный режим игры.")
 
     difficulty = str(body.get("difficulty", "normal")).strip().lower()
-    if difficulty not in ("easy", "normal", "hard"):
+    if difficulty not in ("easy", "normal", "hard", "madness"):
         difficulty = "normal"
 
     ruleset = cards_db.normalize_ruleset(body.get("ruleset"))
