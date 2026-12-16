@@ -446,6 +446,8 @@ async def handle_health(request: web.Request) -> web.Response:
         {
             "status": "running",
             "bot": bot_info.get("username", ""),
+            "db_backend": db.backend,
+            "db_ok": db.ping(),
             "arts_loaded": len(art_manifest),
             "boards_loaded": len(board_manifest),
             "catalog_cards": len(classic_cat),
@@ -971,6 +973,7 @@ async def on_cleanup(app: web.Application) -> None:
     session: aiohttp.ClientSession | None = app.get("http_session")
     if session and not session.closed:
         await session.close()
+    db.close()
 
 
 def create_app() -> web.Application:
