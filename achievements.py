@@ -1,0 +1,480 @@
+"""Система достижений и титулов «Миры Безумия» (строго режим «Баланс 2.0»)."""
+from __future__ import annotations
+
+from collections import Counter
+from typing import Any
+
+from cards_db import get_card
+
+LEGENDARY_C8_IDS = ("eld_cthulhu", "cult_wilbur_whateley", "inv_dean_halsey")
+STARTER_JUNK_IDS = ("starter_follower", "starter_whisper")
+NON_EASY_DIFFS = ("normal", "hard", "madness")
+
+# 20 достижений от стартовых к ультра-редким секретным (без повторов по типу)
+ACHIEVEMENTS: list[dict[str, Any]] = [
+    {
+        "id": "first_win",
+        "order": 1,
+        "name": "Первая кровь",
+        "desc": "Одержите первую победу в режиме «Баланс 2.0».",
+        "tier": "bronze",
+        "icon": "🩸",
+        "secret": False,
+        "counter_key": None,
+        "target": 1,
+        "title": "Неофит",
+        "no_easy": False,
+    },
+    {
+        "id": "beat_normal",
+        "order": 2,
+        "name": "Посвящённый",
+        "desc": "Победите ИИ уровня «Обычный» или выше.",
+        "tier": "bronze",
+        "icon": "🕯️",
+        "secret": False,
+        "counter_key": None,
+        "target": 1,
+        "title": "",
+        "no_easy": True,
+    },
+    {
+        "id": "first_pvp",
+        "order": 3,
+        "name": "Живой разум",
+        "desc": "Одержите первую победу в дуэли PvP 1 на 1.",
+        "tier": "bronze",
+        "icon": "⚔️",
+        "secret": False,
+        "counter_key": None,
+        "target": 1,
+        "title": "Дуэлянт",
+        "no_easy": False,
+    },
+    {
+        "id": "triple_alliance",
+        "order": 4,
+        "name": "Тройственный союз",
+        "desc": "Победите колодой, где собрано минимум по 2 карты каждой из 3 фракций.",
+        "tier": "bronze",
+        "icon": "🔱",
+        "secret": False,
+        "counter_key": None,
+        "target": 1,
+        "title": "Хранитель равновесия",
+        "no_easy": False,
+    },
+    {
+        "id": "market_thief",
+        "order": 5,
+        "name": "Карманник Р'льеха",
+        "desc": "Изгоните карту с рынка и верните её на верх своей колоды в тот же ход.",
+        "tier": "silver",
+        "icon": "🗝️",
+        "secret": False,
+        "counter_key": None,
+        "target": 1,
+        "title": "Похититель тайн",
+        "no_easy": False,
+    },
+    {
+        "id": "blood_oath",
+        "order": 6,
+        "name": "Кровавая клятва",
+        "desc": "Принесите в жертву 20 карт за все партии в «Балансе 2.0».",
+        "tier": "silver",
+        "icon": "🔥",
+        "secret": False,
+        "counter_key": "sacrificed",
+        "target": 20,
+        "title": "Жрец жертвенника",
+        "no_easy": False,
+    },
+    {
+        "id": "fortress_breaker",
+        "order": 7,
+        "name": "Разрушитель твердынь",
+        "desc": "Разрушьте 15 локаций соперника за все партии в «Балансе 2.0».",
+        "tier": "silver",
+        "icon": "💥",
+        "secret": False,
+        "counter_key": "locs_destroyed",
+        "target": 15,
+        "title": "Сокрушитель",
+        "no_easy": False,
+    },
+    {
+        "id": "inquisitor",
+        "order": 8,
+        "name": "Инквизитор",
+        "desc": "Изгоните 50 карт за все партии в «Балансе 2.0».",
+        "tier": "silver",
+        "icon": "⚖️",
+        "secret": False,
+        "counter_key": "exiled",
+        "target": 50,
+        "title": "Инквизитор",
+        "no_easy": False,
+    },
+    {
+        "id": "surgical_precision",
+        "order": 9,
+        "name": "Хирургическая точность",
+        "desc": "Добейте соперника ровно до 0 рассудка без единицы лишнего урона (от «Обычного» или PvP).",
+        "tier": "silver",
+        "icon": "🎯",
+        "secret": False,
+        "counter_key": None,
+        "target": 1,
+        "title": "",
+        "no_easy": True,
+    },
+    {
+        "id": "win_streak_3",
+        "order": 10,
+        "name": "Серия побед",
+        "desc": "Выиграйте 3 партии подряд в «Балансе 2.0» без поражений и сдач.",
+        "tier": "silver",
+        "icon": "⚡",
+        "secret": False,
+        "counter_key": "b2_best_streak",
+        "target": 3,
+        "title": "Неудержимый",
+        "no_easy": False,
+    },
+    {
+        "id": "beat_master",
+        "order": 11,
+        "name": "Укротитель Бездны",
+        "desc": "Победите ИИ уровня «Мастер» или «Безумие».",
+        "tier": "gold",
+        "icon": "👑",
+        "secret": False,
+        "counter_key": None,
+        "target": 1,
+        "title": "Мастер Аркхэма",
+        "no_easy": True,
+    },
+    {
+        "id": "vortex_madness",
+        "order": 12,
+        "name": "Вихрь безумия",
+        "desc": "Разыграйте 8 или более карт за один ход (от «Обычного» или PvP).",
+        "tier": "gold",
+        "icon": "🌀",
+        "secret": False,
+        "counter_key": None,
+        "target": 1,
+        "title": "",
+        "no_easy": True,
+    },
+    {
+        "id": "architect",
+        "order": 13,
+        "name": "Архитектор",
+        "desc": "Удержите 4 или более свои локации на столе одновременно (от «Обычного» или PvP).",
+        "tier": "gold",
+        "icon": "🏛️",
+        "secret": False,
+        "counter_key": None,
+        "target": 1,
+        "title": "Архитектор",
+        "no_easy": True,
+    },
+    {
+        "id": "perfect_deck",
+        "order": 14,
+        "name": "Идеальная колода",
+        "desc": "Победите, полностью вычистив стартовые карты — 0 Последователей и Шёпотов (от «Обычного» или PvP).",
+        "tier": "gold",
+        "icon": "💎",
+        "secret": False,
+        "counter_key": None,
+        "target": 1,
+        "title": "Чистый разум",
+        "no_easy": True,
+    },
+    {
+        "id": "avatar_of_dread",
+        "order": 15,
+        "name": "Воплощение ужаса",
+        "desc": "Нанесите 25 или более урона за один ход (от «Обычного» или PvP).",
+        "tier": "gold",
+        "icon": "💀",
+        "secret": False,
+        "counter_key": None,
+        "target": 1,
+        "title": "Вестник ужаса",
+        "no_easy": True,
+    },
+    {
+        "id": "unbreakable_mind",
+        "order": 16,
+        "name": "Несокрушимый разум",
+        "desc": "Закончите победную партию с 60 или более рассудка (от «Обычного» или PvP).",
+        "tier": "mythic",
+        "icon": "🛡️",
+        "secret": False,
+        "counter_key": None,
+        "target": 1,
+        "title": "Несокрушимый",
+        "no_easy": True,
+    },
+    {
+        "id": "pantheon",
+        "order": 17,
+        "name": "Пантеон",
+        "desc": "Разыграйте 2 разные легендарные карты за 8 Влияния в одной победной партии (от «Обычного» или PvP).",
+        "tier": "mythic",
+        "icon": "🐙",
+        "secret": False,
+        "counter_key": None,
+        "target": 1,
+        "title": "Избранник Древних",
+        "no_easy": True,
+    },
+    {
+        "id": "power_of_small",
+        "order": 18,
+        "name": "Сила малых",
+        "desc": "Победите, ни разу за партию не купив карту дороже 4 Влияния (от «Обычного» или PvP).",
+        "tier": "mythic",
+        "icon": "🗡️",
+        "secret": False,
+        "counter_key": None,
+        "target": 1,
+        "title": "",
+        "no_easy": True,
+    },
+    {
+        "id": "edge_of_abyss",
+        "order": 19,
+        "name": "На краю пропасти",
+        "desc": "Победите в партии, побывав ровно на 1 рассудке (от «Обычного» или PvP).",
+        "tier": "mythic",
+        "icon": "👁️",
+        "secret": True,
+        "counter_key": None,
+        "target": 1,
+        "title": "Выживший",
+        "no_easy": True,
+    },
+    {
+        "id": "last_page",
+        "order": 20,
+        "name": "Последняя страница",
+        "desc": "Победите за счёт исчерпания колоды рынка.",
+        "tier": "mythic",
+        "icon": "📖",
+        "secret": True,
+        "counter_key": None,
+        "target": 1,
+        "title": "Летописец конца",
+        "no_easy": False,
+    },
+]
+
+ACHIEVEMENTS_BY_ID: dict[str, dict[str, Any]] = {a["id"]: a for a in ACHIEVEMENTS}
+
+
+def get_title_label(title_id: str | None) -> str:
+    if not title_id:
+        return ""
+    ach = ACHIEVEMENTS_BY_ID.get(str(title_id).strip())
+    return str(ach.get("title") or "") if ach else ""
+
+
+def build_player_achievements_payload(
+    unlocked_map: dict[str, float],
+    counters: dict[str, int],
+    active_title_id: str = "",
+) -> dict[str, Any]:
+    items: list[dict[str, Any]] = []
+    unlocked_count = 0
+    for ach in ACHIEVEMENTS:
+        aid = ach["id"]
+        unlocked_at = unlocked_map.get(aid)
+        is_unlocked = unlocked_at is not None
+        if is_unlocked:
+            unlocked_count += 1
+        ckey = ach["counter_key"]
+        target = int(ach["target"])
+        if ckey:
+            progress = target if is_unlocked else min(target, int(counters.get(ckey, 0)))
+        else:
+            progress = 1 if is_unlocked else 0
+
+        is_secret_locked = bool(ach["secret"]) and not is_unlocked
+        items.append(
+            {
+                "id": aid,
+                "order": ach["order"],
+                "name": "???" if is_secret_locked else ach["name"],
+                "desc": "Секретное достижение — условия раскроются при получении." if is_secret_locked else ach["desc"],
+                "tier": ach["tier"],
+                "icon": "❓" if is_secret_locked else ach["icon"],
+                "secret": bool(ach["secret"]),
+                "unlocked": is_unlocked,
+                "unlocked_at": unlocked_at,
+                "progress": progress,
+                "target": target,
+                "has_progress": bool(ckey),
+                "title": "" if is_secret_locked else ach["title"],
+                "title_equipped": is_unlocked and bool(ach["title"]) and active_title_id == aid,
+            }
+        )
+
+    return {
+        "total": len(ACHIEVEMENTS),
+        "unlocked": unlocked_count,
+        "active_title_id": active_title_id if active_title_id in unlocked_map else "",
+        "active_title": get_title_label(active_title_id) if active_title_id in unlocked_map else "",
+        "items": items,
+    }
+
+
+def _all_cards_of_player(player: dict[str, Any]) -> list[dict[str, Any]]:
+    return (
+        list(player.get("deck") or [])
+        + list(player.get("hand") or [])
+        + list(player.get("in_play") or [])
+        + list(player.get("locations") or [])
+        + list(player.get("discard") or [])
+    )
+
+
+def evaluate_match_achievements(
+    db: Any,
+    state: dict[str, Any],
+    *,
+    is_finalizing: bool = False,
+) -> dict[int, list[dict[str, Any]]]:
+    """Проверяет и сохраняет достижения для всех живых игроков партии (строго режим «Баланс 2.0»)."""
+    if state.get("ruleset") != "rebalance":
+        return {}
+
+    mode = state.get("mode", "solo")
+    diff = state.get("bot_difficulty", "normal")
+    tactical_allowed = (mode == "pvp") or (diff in NON_EASY_DIFFS)
+    status = state.get("status", "active")
+    winner_id = state.get("winner_id")
+    win_reason = state.get("win_reason", "")
+    match_stats = state.setdefault("match_stats", {})
+
+    newly_by_user: dict[int, list[dict[str, Any]]] = {}
+
+    for player in state.get("players", []):
+        uid = int(player.get("user_id") or 0)
+        if uid <= 0 or player.get("is_bot"):
+            continue
+
+        ps = match_stats.setdefault(str(uid), {})
+        pending = ps.get("pending_counters") or {}
+        deltas = {k: int(v) for k, v in pending.items() if int(v or 0) > 0}
+        if deltas:
+            counters = db.increment_counters(uid, deltas)
+            ps["pending_counters"] = {k: 0 for k in pending}
+        else:
+            counters = db.get_player_counters(uid)
+
+        candidates: list[str] = []
+
+        # --- Накопительные (могут сработать прямо посреди хода) ---
+        if counters.get("sacrificed", 0) >= 20:
+            candidates.append("blood_oath")
+        if counters.get("locs_destroyed", 0) >= 15:
+            candidates.append("fortress_breaker")
+        if counters.get("exiled", 0) >= 50:
+            candidates.append("inquisitor")
+
+        # --- Мгновенные тактические (можно получить прямо в бою) ---
+        if ps.get("steal_from_market"):
+            candidates.append("market_thief")
+        if tactical_allowed:
+            if int(ps.get("max_turn_played", 0)) >= 8:
+                candidates.append("vortex_madness")
+            if int(ps.get("max_locs_on_board", 0)) >= 4:
+                candidates.append("architect")
+            if int(ps.get("max_turn_dmg_dealt", 0)) >= 25:
+                candidates.append("avatar_of_dread")
+
+        # --- Итоговые (в момент завершения партии) ---
+        if is_finalizing and status == "finished":
+            won = winner_id is not None and int(winner_id) == uid
+            if won:
+                # Серия побед строго в «Балансе 2.0»
+                cur_streak = int(counters.get("b2_win_streak", 0)) + 1
+                best_streak = max(int(counters.get("b2_best_streak", 0)), cur_streak)
+                db.set_counter(uid, "b2_win_streak", cur_streak)
+                db.set_counter(uid, "b2_best_streak", best_streak)
+                counters["b2_win_streak"] = cur_streak
+                counters["b2_best_streak"] = best_streak
+
+                candidates.append("first_win")
+                if best_streak >= 3:
+                    candidates.append("win_streak_3")
+                if mode == "pvp":
+                    candidates.append("first_pvp")
+                else:
+                    if diff in ("normal", "hard", "madness"):
+                        candidates.append("beat_normal")
+                    if diff in ("hard", "madness"):
+                        candidates.append("beat_master")
+
+                if win_reason == "market_exhausted":
+                    candidates.append("last_page")
+
+                # Анализ финальной колоды победителя
+                all_c = _all_cards_of_player(player)
+                fac_cnt: Counter[str] = Counter()
+                starters_left = 0
+                for inst in all_c:
+                    cid = inst["card_id"]
+                    if cid in STARTER_JUNK_IDS:
+                        starters_left += 1
+                    c = get_card(cid, "rebalance")
+                    if c["faction"] != "starter":
+                        fac_cnt[c["faction"]] += 1
+
+                if fac_cnt["cult"] >= 2 and fac_cnt["investigator"] >= 2 and fac_cnt["elder"] >= 2:
+                    candidates.append("triple_alliance")
+
+                if tactical_allowed:
+                    if ps.get("exact_zero_lethal"):
+                        candidates.append("surgical_precision")
+                    if starters_left == 0:
+                        candidates.append("perfect_deck")
+                    if int(player.get("sanity", 0)) >= 60:
+                        candidates.append("unbreakable_mind")
+                    played_c8 = set(ps.get("played_c8") or [])
+                    if len(played_c8) >= 2:
+                        candidates.append("pantheon")
+                    if win_reason != "surrender" and int(ps.get("max_cost_bought", 0)) <= 4 and (
+                        ps.get("bought_any_market") or int(state.get("turn", 1)) >= 4
+                    ):
+                        candidates.append("power_of_small")
+                    if ps.get("hit_exact_one"):
+                        candidates.append("edge_of_abyss")
+            else:
+                # Поражение или сдача сбрасывают серию побед в «Балансе 2.0»
+                if int(counters.get("b2_win_streak", 0)) != 0:
+                    db.set_counter(uid, "b2_win_streak", 0)
+
+        if candidates:
+            unlocked_now = db.unlock_achievements(uid, candidates)
+            if unlocked_now:
+                newly_by_user[uid] = [
+                    {
+                        "id": aid,
+                        "name": ACHIEVEMENTS_BY_ID[aid]["name"],
+                        "desc": ACHIEVEMENTS_BY_ID[aid]["desc"],
+                        "icon": ACHIEVEMENTS_BY_ID[aid]["icon"],
+                        "tier": ACHIEVEMENTS_BY_ID[aid]["tier"],
+                        "title": ACHIEVEMENTS_BY_ID[aid]["title"],
+                        "secret": ACHIEVEMENTS_BY_ID[aid]["secret"],
+                    }
+                    for aid in unlocked_now
+                    if aid in ACHIEVEMENTS_BY_ID
+                ]
+
+    return newly_by_user
