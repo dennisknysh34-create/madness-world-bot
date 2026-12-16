@@ -54,7 +54,7 @@
   function getSavedBotDiff() {
     try {
       const v = localStorage.getItem(BOT_DIFF_STORAGE_KEY) || "normal";
-      return (v === "easy" || v === "normal" || v === "hard") ? v : "normal";
+      return (v === "easy" || v === "normal" || v === "hard" || v === "madness") ? v : "normal";
     } catch (_) { return "normal"; }
   }
   function saveBotDiff(d) {
