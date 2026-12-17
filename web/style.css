@@ -2462,3 +2462,18 @@ body.no-card-fx .preview-art-wrap.card-mythic::after {
   color: #7bf5c2;
   margin-top: 2px;
 }
+
+/* Убираем 300ms-задержку тапа на iOS/Android (без визуальных изменений) */
+.tcg-card,
+.btn,
+.icon-btn,
+.loc-pill,
+.played-pill,
+.ctrl-mini,
+.btn-end-compact,
+.staple-chip,
+.diff-btn,
+.ruleset-btn,
+.res-chip {
+  touch-action: manipulation;
+  }
