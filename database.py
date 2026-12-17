@@ -474,6 +474,29 @@ class Database:
 
         self._run(_op)
 
+    def set_counters(self, user_id: int, values: dict[str, int]) -> None:
+        if user_id <= 0 or not values:
+            return
+        clean = {str(k).strip(): int(v) for k, v in values.items() if str(k).strip()}
+        if not clean:
+            return
+        now = time.time()
+        sql = self._q(
+            """
+            INSERT INTO player_counters (user_id, counter_key, value, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(user_id, counter_key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at
+            """
+        )
+
+        def _op(cur: Any) -> None:
+            for key, val in clean.items():
+                cur.execute(sql, (user_id, key, val, now))
+
+        self._run(_op)
+
     def create_room(self, code: str, mode: str, host_id: int, state: dict[str, Any]) -> None:
         now = time.time()
         guest_id = state["players"][1]["user_id"] if len(state.get("players", [])) > 1 else None
