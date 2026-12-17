@@ -109,6 +109,7 @@
     prevSanity: { me: null, opp: null },
     prevPool: { influence: 0, madness: 0, trash: 0 },
     prevHandUids: new Set(),
+    lastMarketSig: "",
     lastEventId: 0,
     replaying: false,
     skipReplayFlag: false,
@@ -964,6 +965,7 @@
     store.selectedHandUid = null;
     store.lastEventId = 0;
     store.prevHandUids = new Set();
+    store.lastMarketSig = "";
     store.prevSanity = { me: null, opp: null };
     store.prevPool = { influence: 0, madness: 0, trash: 0 };
     showView("lobby");
@@ -1035,6 +1037,7 @@
       store.roomCode = data.code;
       store.lastEventId = 0;
       store.prevHandUids = new Set();
+      store.lastMarketSig = "";
       store.prevSanity = { me: null, opp: null };
       if (store.boardPref === "random") applyBoard(true);
       showView("game");
@@ -1074,6 +1077,7 @@
       store.roomCode = data.code;
       store.lastEventId = 0;
       store.prevHandUids = new Set();
+      store.lastMarketSig = "";
       store.prevSanity = { me: null, opp: null };
       if (store.boardPref === "random") applyBoard(true);
       showView("game");
@@ -1091,6 +1095,7 @@
   async function sendAction(payload) {
     if (store.busy || store.replaying || !store.roomCode) return;
     store.busy = true;
+    document.body.classList.add("net-busy");
     try {
       const data = await api(`/api/rooms/${store.roomCode}/action`, {
         method: "POST",
@@ -1104,8 +1109,16 @@
     } catch (err) {
       haptic("error");
       showToast(err.message, true);
+      // При рассинхроне (например, двойной клик по купленной карте) тихо подтягиваем актуальный стол
+      if (store.roomCode && !store.replaying) {
+        try {
+          const fresh = await api(`/api/rooms/${store.roomCode}/state`);
+          if (fresh && fresh.state) await applyNewState(fresh.state, fresh.invite_link, true);
+        } catch (_) {}
+      }
     } finally {
       store.busy = false;
+      document.body.classList.remove("net-busy");
     }
   }
 
@@ -1525,6 +1538,66 @@
     $("discard-modal").classList.remove("hidden");
   }
 
+  function renderModeBanner() {
+    const st = store.game;
+    if (!st) return;
+    const pendingDiscard = (st.me && st.me.pending_self_discard) || 0;
+    const banner = $("mode-banner");
+    const bannerText = $("mode-banner-text");
+    const bannerActs = $("mode-banner-actions");
+    banner.classList.remove("mode-danger");
+
+    const selectedCard = store.selectedHandUid
+      ? (st.me.hand || []).find((c) => c.uid === store.selectedHandUid)
+      : null;
+
+    if (st.is_my_turn && pendingDiscard > 0) {
+      banner.classList.remove("hidden");
+      banner.classList.add("mode-danger");
+      bannerText.textContent = `Сбросьте карту из руки (осталось: ${pendingDiscard})`;
+      bannerActs.innerHTML = "";
+    } else if (st.is_my_turn && store.destroyMode) {
+      banner.classList.remove("hidden");
+      banner.classList.add("mode-danger");
+      bannerText.textContent = "Нажмите на любую локацию соперника, чтобы разрушить её";
+      bannerActs.innerHTML = `<button class="ctrl-mini" id="btn-cancel-mode">Отмена</button>`;
+    } else if (st.is_my_turn && store.trashMode) {
+      banner.classList.remove("hidden");
+      bannerText.textContent = `Очистка (${st.pool.trash}): тапните карту в руке, на рынке (≤6) или в сбросе`;
+      bannerActs.innerHTML = `<button class="ctrl-mini" id="btn-cancel-mode">Готово</button>`;
+    } else if (selectedCard && st.is_my_turn) {
+      banner.classList.remove("hidden");
+      bannerText.textContent = selectedCard.name;
+      const playLbl = selectedCard.choices && selectedCard.choices.length >= 2 ? "Выбрать" : "Сыграть";
+      bannerActs.innerHTML = `
+        <button class="ctrl-mini" id="btn-sel-info">Инфо</button>
+        <button class="ctrl-mini ctrl-green" id="btn-sel-play">${playLbl}</button>
+      `;
+    } else {
+      banner.classList.add("hidden");
+    }
+
+    const cancelBtn = $("btn-cancel-mode");
+    if (cancelBtn) {
+      cancelBtn.onclick = () => { store.trashMode = false; store.destroyMode = false; renderGame(); };
+    }
+    const selInfo = $("btn-sel-info");
+    if (selInfo && selectedCard) selInfo.onclick = () => openCardModal(selectedCard, "hand");
+    const selPlay = $("btn-sel-play");
+    if (selPlay && selectedCard) selPlay.onclick = () => triggerPlayCard(selectedCard);
+  }
+
+  function selectHandCardFast(uid) {
+    store.selectedHandUid = uid;
+    const handEl = $("my-hand");
+    if (handEl) {
+      handEl.querySelectorAll(".tcg-card").forEach((el) => {
+        el.classList.toggle("selected", el.getAttribute("data-uid") === uid);
+      });
+    }
+    renderModeBanner();
+  }
+
   function renderGame() {
     const st = store.game;
     if (!st) return;
@@ -1625,16 +1698,21 @@
     $("btn-buy-staple").classList.toggle("affordable", canBuyStaple);
 
     const af = st.active_factions || {};
-    $("market-cards").innerHTML = (st.market || [])
-      .map((card) => {
-        let extra = "";
-        if (st.is_my_turn && pendingDiscard === 0) {
-          if (store.trashMode && card.cost <= 6) extra = "trash-target";
-          else if (st.pool.influence >= card.cost) extra = "affordable";
-        }
-        return renderTcgCard(card, { showCost: true, extraClass: extra });
-      })
-      .join("");
+    const marketItems = (st.market || []).map((card) => {
+      let extra = "";
+      if (st.is_my_turn && pendingDiscard === 0) {
+        if (store.trashMode && card.cost <= 6) extra = "trash-target";
+        else if (st.pool.influence >= card.cost) extra = "affordable";
+      }
+      return { card, extra };
+    });
+    const marketSig = marketItems.map((x) => `${x.card.uid}:${x.extra}`).join("|");
+    if (marketSig !== store.lastMarketSig) {
+      store.lastMarketSig = marketSig;
+      $("market-cards").innerHTML = marketItems
+        .map((x) => renderTcgCard(x.card, { showCost: true, extraClass: x.extra }))
+        .join("");
+    }
 
     // 3. Мои локации и сыгранные карты
     const myLocs = st.me.locations || [];
@@ -1756,49 +1834,7 @@
     }
 
     // 5. Баннер активного режима
-    const banner = $("mode-banner");
-    const bannerText = $("mode-banner-text");
-    const bannerActs = $("mode-banner-actions");
-    banner.classList.remove("mode-danger");
-
-    const selectedCard = store.selectedHandUid
-      ? (st.me.hand || []).find((c) => c.uid === store.selectedHandUid)
-      : null;
-
-    if (st.is_my_turn && pendingDiscard > 0) {
-      banner.classList.remove("hidden");
-      banner.classList.add("mode-danger");
-      bannerText.textContent = `Сбросьте карту из руки (осталось: ${pendingDiscard})`;
-      bannerActs.innerHTML = "";
-    } else if (st.is_my_turn && store.destroyMode) {
-      banner.classList.remove("hidden");
-      banner.classList.add("mode-danger");
-      bannerText.textContent = "Нажмите на любую локацию соперника, чтобы разрушить её";
-      bannerActs.innerHTML = `<button class="ctrl-mini" id="btn-cancel-mode">Отмена</button>`;
-    } else if (st.is_my_turn && store.trashMode) {
-      banner.classList.remove("hidden");
-      bannerText.textContent = `Очистка (${st.pool.trash}): тапните карту в руке, на рынке (≤6) или в сбросе`;
-      bannerActs.innerHTML = `<button class="ctrl-mini" id="btn-cancel-mode">Готово</button>`;
-    } else if (selectedCard && st.is_my_turn) {
-      banner.classList.remove("hidden");
-      bannerText.textContent = selectedCard.name;
-      const playLbl = selectedCard.choices && selectedCard.choices.length >= 2 ? "Выбрать" : "Сыграть";
-      bannerActs.innerHTML = `
-        <button class="ctrl-mini" id="btn-sel-info">Инфо</button>
-        <button class="ctrl-mini ctrl-green" id="btn-sel-play">${playLbl}</button>
-      `;
-    } else {
-      banner.classList.add("hidden");
-    }
-
-    const cancelBtn = $("btn-cancel-mode");
-    if (cancelBtn) {
-      cancelBtn.onclick = () => { store.trashMode = false; store.destroyMode = false; renderGame(); };
-    }
-    const selInfo = $("btn-sel-info");
-    if (selInfo && selectedCard) selInfo.onclick = () => openCardModal(selectedCard, "hand");
-    const selPlay = $("btn-sel-play");
-    if (selPlay && selectedCard) selPlay.onclick = () => triggerPlayCard(selectedCard);
+    renderModeBanner();
 
     // 6. Моя рука и HUD (с плавным входом новых карт)
     $("my-name").textContent = st.me.name;
@@ -1895,11 +1931,11 @@
         timer = null;
         const card = findCardAnywhere(uid);
         if (card) {
-          store.longPressBlockUntil = Date.now() + 450;
+          store.longPressBlockUntil = Date.now() + 320;
           haptic("medium");
           openCardModal(card, context);
         }
-      }, 360);
+      }, 460);
     }, { passive: true });
 
     container.addEventListener("pointermove", (e) => {
@@ -2202,7 +2238,7 @@
   };
 
   $("market-cards").onclick = (e) => {
-    if (Date.now() < store.longPressBlockUntil || store.replaying) return;
+    if (Date.now() < store.longPressBlockUntil || store.replaying || store.busy) return;
     const cardEl = e.target.closest("[data-uid]");
     if (!cardEl || !store.game) return;
     const uid = cardEl.getAttribute("data-uid");
@@ -2254,8 +2290,7 @@
     }
 
     haptic("light");
-    store.selectedHandUid = uid;
-    renderGame();
+    selectHandCardFast(uid);
   };
 
   $("opp-locations").onclick = (e) => {
