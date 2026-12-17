@@ -369,44 +369,56 @@ def evaluate_match_achievements(
             continue
 
         ps = match_stats.setdefault(str(uid), {})
+        checked_live = set(ps.get("checked_live_achs") or [])
         pending = ps.get("pending_counters") or {}
         deltas = {k: int(v) for k, v in pending.items() if int(v or 0) > 0}
+
+        # --- Мгновенные тактические (проверяем в памяти до любых походов в БД) ---
+        live_candidates: list[str] = []
+        if ps.get("steal_from_market") and "market_thief" not in checked_live:
+            live_candidates.append("market_thief")
+        if tactical_allowed:
+            if int(ps.get("max_turn_played", 0)) >= 8 and "vortex_madness" not in checked_live:
+                live_candidates.append("vortex_madness")
+            if int(ps.get("max_locs_on_board", 0)) >= 4 and "architect" not in checked_live:
+                live_candidates.append("architect")
+            if int(ps.get("max_turn_dmg_dealt", 0)) >= 25 and "avatar_of_dread" not in checked_live:
+                live_candidates.append("avatar_of_dread")
+
+        # Быстрый выход: посреди хода не трогаем PostgreSQL, если не было новых счётчиков и триггеров!
+        if not is_finalizing and not deltas and not live_candidates:
+            continue
+
+        counters: dict[str, int] = {}
         if deltas:
             counters = db.increment_counters(uid, deltas)
             ps["pending_counters"] = {k: 0 for k in pending}
-        else:
+        elif is_finalizing and status == "finished":
             counters = db.get_player_counters(uid)
 
-        candidates: list[str] = []
+        candidates: list[str] = list(live_candidates)
 
-        # --- Накопительные (могут сработать прямо посреди хода) ---
-        if counters.get("sacrificed", 0) >= 20:
-            candidates.append("blood_oath")
-        if counters.get("locs_destroyed", 0) >= 15:
-            candidates.append("fortress_breaker")
-        if counters.get("exiled", 0) >= 50:
-            candidates.append("inquisitor")
-
-        # --- Мгновенные тактические (можно получить прямо в бою) ---
-        if ps.get("steal_from_market"):
-            candidates.append("market_thief")
-        if tactical_allowed:
-            if int(ps.get("max_turn_played", 0)) >= 8:
-                candidates.append("vortex_madness")
-            if int(ps.get("max_locs_on_board", 0)) >= 4:
-                candidates.append("architect")
-            if int(ps.get("max_turn_dmg_dealt", 0)) >= 25:
-                candidates.append("avatar_of_dread")
+        # --- Накопительные (проверяем только когда счётчики реально обновлялись или при финале) ---
+        if counters:
+            if counters.get("sacrificed", 0) >= 20 and "blood_oath" not in checked_live:
+                candidates.append("blood_oath")
+            if counters.get("locs_destroyed", 0) >= 15 and "fortress_breaker" not in checked_live:
+                candidates.append("fortress_breaker")
+            if counters.get("exiled", 0) >= 50 and "inquisitor" not in checked_live:
+                candidates.append("inquisitor")
 
         # --- Итоговые (в момент завершения партии) ---
         if is_finalizing and status == "finished":
             won = winner_id is not None and int(winner_id) == uid
             if won:
-                # Серия побед строго в «Балансе 2.0»
+                # Серия побед строго в «Балансе 2.0» (1 транзакция вместо 2)
                 cur_streak = int(counters.get("b2_win_streak", 0)) + 1
                 best_streak = max(int(counters.get("b2_best_streak", 0)), cur_streak)
-                db.set_counter(uid, "b2_win_streak", cur_streak)
-                db.set_counter(uid, "b2_best_streak", best_streak)
+                if hasattr(db, "set_counters"):
+                    db.set_counters(uid, {"b2_win_streak": cur_streak, "b2_best_streak": best_streak})
+                else:
+                    db.set_counter(uid, "b2_win_streak", cur_streak)
+                    db.set_counter(uid, "b2_best_streak", best_streak)
                 counters["b2_win_streak"] = cur_streak
                 counters["b2_best_streak"] = best_streak
 
@@ -462,6 +474,9 @@ def evaluate_match_achievements(
 
         if candidates:
             unlocked_now = db.unlock_achievements(uid, candidates)
+            for aid in candidates:
+                checked_live.add(aid)
+            ps["checked_live_achs"] = sorted(checked_live)
             if unlocked_now:
                 newly_by_user[uid] = [
                     {
