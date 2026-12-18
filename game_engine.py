@@ -65,6 +65,8 @@ def _make_instance(state: dict[str, Any], card_id: str) -> dict[str, Any]:
 
 
 def _add_log(state: dict[str, Any], text: str) -> None:
+    if state.get("_sim"):
+        return
     state["log"].append(text)
     if len(state["log"]) > MAX_LOG_ITEMS:
         state["log"] = state["log"][-MAX_LOG_ITEMS:]
@@ -86,6 +88,8 @@ def _emit_event(
     summary: str = "",
     extra: dict[str, Any] | None = None,
 ) -> None:
+    if state.get("_sim"):
+        return
     state["event_seq"] = int(state.get("event_seq", 0)) + 1
     pool = state.get("pool") or {}
     totals = state.get("turn_totals") or {}
@@ -1896,11 +1900,68 @@ def _fast_clone_state(state: dict[str, Any]) -> dict[str, Any]:
         "exiled_this_turn": [dict(x) for x in state.get("exiled_this_turn", [])],
         "players": [_fast_clone_player(p) for p in state["players"]],
         "log": [],
+        "_sim": True,
     }
 
 
-def _madness_deck_profile(state: dict[str, Any], player: dict[str, Any]) -> dict[str, Any]:
-    """Открытый профиль колоды (только состав колоды и число оставшихся карт до перетасовки)."""
+def _madness_card_raw_metrics(card: dict[str, Any]) -> dict[str, float]:
+    """Базовые числовые метрики карты по её механикам (без перекоса в голую цену)."""
+    e = card.get("effect", {})
+    ch = card.get("choices") or []
+    cb = card.get("combo", {})
+    sac = card.get("sacrifice", {})
+
+    ch_dmg = max((x.get("madness", 0) for x in ch), default=0)
+    ch_inf = max((x.get("influence", 0) for x in ch), default=0)
+    ch_heal = max((x.get("heal", 0) for x in ch), default=0)
+    ch_loot = max((x.get("loot", 0) for x in ch), default=0)
+    ch_draw = max((x.get("draw", 0) for x in ch), default=0)
+
+    dmg = float(e.get("madness", 0)) + ch_dmg * 0.78 + float(cb.get("madness", 0)) * 0.45
+    inf = float(e.get("influence", 0)) + ch_inf * 0.72 + float(cb.get("influence", 0)) * 0.35
+    heal = float(e.get("heal", 0)) + ch_heal * 0.68 + float(cb.get("heal", 0)) * 0.40
+    draw = float(e.get("draw", 0)) + ch_draw * 0.75 + float(cb.get("draw", 0)) * 0.45
+    loot = float(e.get("loot", 0)) + ch_loot * 0.70 + float(cb.get("loot", 0)) * 0.40
+    trash = float(e.get("trash", 0)) + float(cb.get("trash", 0)) * 0.40
+    opp_disc = float(e.get("opp_discard", 0)) + float(cb.get("opp_discard", 0)) * 0.40
+    destroy_loc = float(e.get("destroy_loc", 0)) + float(cb.get("destroy_loc", 0)) * 0.40
+    ret_exil = float(e.get("return_exiled", 0)) + float(cb.get("return_exiled", 0)) * 0.40
+
+    quality = (
+        dmg * 1.15
+        + inf * 0.75
+        + heal * 0.55
+        + draw * 3.10
+        + loot * 1.30
+        + trash * 1.35
+        + opp_disc * 1.55
+        + destroy_loc * 1.75
+        + ret_exil * 1.65
+        + (float(card.get("defense", 0)) * 0.45 + 1.8 if card["type"] == "location" else 0.0)
+        + (1.4 if card.get("guardian") else 0.0)
+        + (0.65 if _has_any_effect(sac) else 0.0)
+    )
+    return {
+        "dmg": dmg,
+        "inf": inf,
+        "heal": heal,
+        "draw": draw,
+        "loot": loot,
+        "trash": trash,
+        "opp_disc": opp_disc,
+        "destroy_loc": destroy_loc,
+        "ret_exil": ret_exil,
+        "quality": quality,
+    }
+
+
+def _madness_deck_profile(
+    state: dict[str, Any],
+    player: dict[str, Any],
+    *,
+    is_self: bool = True,
+) -> dict[str, Any]:
+    """Открытый профиль колоды + 100% честный подсчёт карт по открытому сбросу (Card Counting)."""
     all_c = _all_player_cards(player)
     n = max(1, len(all_c))
     fac = {"cult": 0, "investigator": 0, "elder": 0}
@@ -1911,7 +1972,14 @@ def _madness_deck_profile(state: dict[str, Any], player: dict[str, Any]) -> dict
     exile_pay = 0
     disc_pay = 0
     loc_pay = 0
+
     dmg_sum = 0.0
+    inf_sum = 0.0
+    heal_sum = 0.0
+    draw_sum = 0.0
+    loot_sum = 0.0
+    qual_sum = 0.0
+
     for inst in all_c:
         cid = inst["card_id"]
         c = _card(state, cid)
@@ -1938,11 +2006,89 @@ def _madness_deck_profile(state: dict[str, Any], player: dict[str, Any]) -> dict
                 disc_pay += 1
             elif req == "location":
                 loc_pay += 1
-        dmg_sum += (
-            float(e.get("madness", 0))
-            + max((x.get("madness", 0) for x in ch), default=0) * 0.72
-            + cb.get("madness", 0) * 0.5
-        )
+
+        m = _madness_card_raw_metrics(c)
+        dmg_sum += m["dmg"]
+        inf_sum += m["inf"]
+        heal_sum += m["heal"]
+        draw_sum += m["draw"]
+        loot_sum += m["loot"]
+        qual_sum += m["quality"]
+
+    # Вклад активных локаций на столе (работают каждый ход, пока не разрушены)
+    board_dmg = 0.0
+    board_inf = 0.0
+    board_heal = 0.0
+    board_draw = 0.0
+    guard_hp = 0
+    for loc in player["locations"]:
+        lc = _card(state, loc["card_id"])
+        le = lc.get("effect", {})
+        board_dmg += float(le.get("madness", 0))
+        board_inf += float(le.get("influence", 0))
+        board_heal += float(le.get("heal", 0))
+        board_draw += float(le.get("draw", 0)) + float(le.get("loot", 0)) * 0.35
+        if lc.get("guardian"):
+            guard_hp += int(loc.get("hp", lc.get("defense", 0)))
+
+    avg_draw = draw_sum / n
+    avg_loot = loot_sum / n
+    avg_quality = qual_sum / n
+    # Эффективное число карт, видимых за один ход (5 в руке + добор с карт и локаций)
+    eff_hand = 5.0 + min(3.5, avg_draw * 5.0 + board_draw)
+    dps = (dmg_sum / n) * eff_hand + board_dmg
+    ips = (inf_sum / n) * eff_hand + board_inf
+    hps = (heal_sum / n) * eff_hand + board_heal
+
+    # Честный Card Counting:
+    # - для соперника смотрим ТОЛЬКО объединённый закрытый пул (hand + deck), т.е. всё, что НЕ в открытом сбросе/столе;
+    # - для себя смотрим ТОЛЬКО неупорядоченный остаток своей колоды (deck).
+    closed_pool = player["deck"] if is_self else (player["hand"] + player["deck"])
+    closed_n = len(closed_pool)
+    if closed_n > 0:
+        c_dmg = 0.0
+        c_inf = 0.0
+        c_heal = 0.0
+        c_qual = 0.0
+        for inst in closed_pool:
+            m = _madness_card_raw_metrics(_card(state, inst["card_id"]))
+            c_dmg += m["dmg"]
+            c_inf += m["inf"]
+            c_heal += m["heal"]
+            c_qual += m["quality"]
+        closed_avg_dmg = c_dmg / closed_n
+        closed_avg_inf = c_inf / closed_n
+        closed_avg_heal = c_heal / closed_n
+        closed_avg_qual = c_qual / closed_n
+    else:
+        closed_avg_dmg = dmg_sum / n
+        closed_avg_inf = inf_sum / n
+        closed_avg_heal = heal_sum / n
+        closed_avg_qual = avg_quality
+
+    # Ожидаемый следующий ход из закрытого пула (если в закрытой стопке < 5 карт, остаток доберётся из сброса)
+    if closed_n >= 5:
+        next_dmg = closed_avg_dmg * eff_hand + board_dmg
+        next_inf = closed_avg_inf * eff_hand + board_inf
+        next_heal = closed_avg_heal * eff_hand + board_heal
+    else:
+        rem_frac = closed_n / 5.0
+        next_dmg = (closed_avg_dmg * rem_frac + (dmg_sum / n) * (1.0 - rem_frac)) * eff_hand + board_dmg
+        next_inf = (closed_avg_inf * rem_frac + (inf_sum / n) * (1.0 - rem_frac)) * eff_hand + board_inf
+        next_heal = (closed_avg_heal * rem_frac + (heal_sum / n) * (1.0 - rem_frac)) * eff_hand + board_heal
+
+    # Универсальный показатель силы колоды на дистанции (плотность, чистота, скорость прокрутки, стол)
+    clean_ratio = 1.0 - (starters / n)
+    cycle_velocity = (eff_hand + avg_loot * 2.5) / max(5.0, float(n))
+    scaling_power = (
+        avg_quality * 1.15
+        + clean_ratio * 2.6
+        + min(2.8, cycle_velocity * 4.2)
+        + loc_cnt * 0.45
+        + len(player["locations"]) * 0.65
+    )
+
+    deck_rem = len(player["deck"])
     return {
         "n": n,
         "fac": fac,
@@ -1951,17 +2097,95 @@ def _madness_deck_profile(state: dict[str, Any], player: dict[str, Any]) -> dict
         "disc_en": disc_en,
         "loc_cnt": loc_cnt,
         "board_locs": len(player["locations"]),
+        "guard_hp": guard_hp,
         "exile_pay": exile_pay,
         "disc_pay": disc_pay,
         "loc_pay": loc_pay,
-        "dps": (dmg_sum / n) * 5.0,
-        "deck_rem": len(player["deck"]),
-        "reshuffle_soon": len(player["deck"]) <= 4,
+        "eff_hand": eff_hand,
+        "avg_quality": avg_quality,
+        "dps": dps,
+        "ips": ips,
+        "hps": hps,
+        "next_dmg": next_dmg,
+        "next_inf": next_inf,
+        "next_heal": next_heal,
+        "deck_draw_quality": closed_avg_qual,
+        "scaling_power": scaling_power,
+        "deck_rem": deck_rem,
+        "turns_to_reshuffle": deck_rem / max(5.0, eff_hand),
+        "reshuffle_soon": deck_rem <= 4,
+    }
+
+
+def _madness_expected_buy_uses(my_p: dict[str, Any], horizon: float) -> float:
+    """Оценка, сколько раз купленная сейчас карта (летит в сброс) реально придёт в руку до конца партии."""
+    eff_h = max(5.0, float(my_p.get("eff_hand", 5.0)))
+    deck_rem = float(my_p.get("deck_rem", 0))
+    cycle_turns = max(1.0, (float(my_p.get("n", 10)) + 1.0) / eff_h)
+    # Через сколько ходов сброс замешается и новая карта сможет прийти (в среднем в середине нового цикла)
+    turns_to_shuffle = deck_rem / eff_h
+    first_draw_turn = turns_to_shuffle + 0.55 * cycle_turns
+    if horizon <= turns_to_shuffle + 0.25:
+        return 0.12
+    rem_after_shuffle = max(0.0, horizon - turns_to_shuffle)
+    expected = rem_after_shuffle / cycle_turns
+    # Лёгкая премия, если карта придёт уже на самом ближайшем ходу (перетасовка прямо сейчас)
+    if turns_to_shuffle <= 0.85 and first_draw_turn <= horizon:
+        expected += 0.18
+    return min(3.5, max(0.12, expected))
+
+
+def _madness_situation(
+    state: dict[str, Any],
+    me: dict[str, Any],
+    opp: dict[str, Any],
+    my_p: dict[str, Any],
+    opp_p: dict[str, Any],
+) -> dict[str, Any]:
+    """Универсальная оценка позиции: часы партии, горизонт (сколько ходов осталось) и роль (defend / race / develop)."""
+    my_san = max(1, int(me["sanity"]))
+    opp_san = max(1, int(opp["sanity"]))
+
+    # Реальные темпы с учётом отхила, Стражей и концентрации урона в закрытой стопке соперника
+    eff_opp_dmg = max(3.0, opp_p["dps"] * 0.65 + opp_p["next_dmg"] * 0.35 - my_p["hps"] * 0.55)
+    eff_my_dmg = max(3.0, my_p["dps"] - opp_p["hps"] * 0.55)
+
+    opp_clock = (my_san + my_p["guard_hp"] * 0.7) / eff_opp_dmg
+    my_clock = (opp_san + opp_p["guard_hp"] * 0.7) / eff_my_dmg
+    horizon = max(1.0, min(my_clock, opp_clock))
+
+    scaling_diff = my_p["scaling_power"] - opp_p["scaling_power"]
+    spike_danger = (opp_p["next_dmg"] >= my_san * 0.45 and my_san <= 34) or (
+        opp_p["next_dmg"] >= my_san - 3
+    )
+
+    if opp_clock <= 3.6 or spike_danger or (my_san <= 26) or (scaling_diff >= 0.75 and my_san + 6 <= opp_san):
+        role = "defend"
+    elif (scaling_diff <= -0.75 and opp_clock > 3.2) or (my_clock + 0.75 < opp_clock and opp_san <= 34) or (
+        horizon <= 3.4 and my_clock <= opp_clock
+    ):
+        role = "race"
+    else:
+        role = "develop"
+
+    return {
+        "role": role,
+        "my_clock": my_clock,
+        "opp_clock": opp_clock,
+        "horizon": horizon,
+        "scaling_diff": scaling_diff,
+        "spike_danger": spike_danger,
+        "endgame": horizon <= 2.8,
+        "under_aggro": role == "defend",
     }
 
 
 def _madness_is_under_aggro(me: dict[str, Any], opp: dict[str, Any], opp_p: dict[str, Any]) -> bool:
-    return (me["sanity"] <= 36 and opp_p["dps"] >= 5.6) or (me["sanity"] <= 27) or (me["sanity"] + 8 <= opp["sanity"])
+    return (
+        (me["sanity"] <= 36 and max(opp_p["dps"], opp_p.get("next_dmg", 0.0)) >= 5.8)
+        or (me["sanity"] <= 27)
+        or (me["sanity"] + 8 <= opp["sanity"])
+    )
 
 
 def _madness_card_score(
@@ -1973,13 +2197,15 @@ def _madness_card_score(
     opp_p: dict[str, Any],
     include_hate: bool = True,
 ) -> float:
-    """Оценка карты с учётом кросс-механик (exiled/location/discarded/faction), цикла колоды и контр-пика."""
+    """Оценка карты: проверенная плотностная база + роль (defend/race/develop), горизонт партии, кросс-комбо и Card Counting."""
+    sit = _madness_situation(state, me, opp, my_p, opp_p)
+    role = sit["role"]
+    horizon = sit["horizon"]
+    under_aggro = sit["under_aggro"]
     turn = state["turn"]
     my_san = me["sanity"]
-    opp_san = opp["sanity"]
-    under_aggro = _madness_is_under_aggro(me, opp, opp_p)
-    late = (turn >= 7) or (opp_san <= 22) or (my_san <= 22)
 
+    # Суперлинейная плотностная база сохраняет острую колоду (не раздувает её слабыми 1-2⚡ филлерами)
     base = (card["cost"] ** 1.26) * 2.0
 
     e = card.get("effect", {})
@@ -1993,85 +2219,107 @@ def _madness_card_score(
     trash_base = e.get("trash", 0)
     draw_base = e.get("draw", 0)
 
+    # Вероятность срабатывания всех 4 типов комбо (с учётом реального размера колоды)
     cb_prob = 0.0
     if _has_any_effect(cb):
         req = card.get("combo_req", "faction")
         if req == "faction":
-            cb_prob = min(0.88, 0.18 + 0.14 * my_p["fac"].get(card["faction"], 0))
+            cnt = my_p["fac"].get(card["faction"], 0)
+            cb_prob = min(0.90, 0.16 + (cnt / max(6.0, float(my_p["n"]))) * 2.1) if cnt > 0 else 0.16
         elif req == "location":
-            cb_prob = min(0.90, 0.16 + 0.22 * my_p["loc_cnt"] + (0.26 if my_p["board_locs"] > 0 else 0.0))
+            cb_prob = min(0.92, 0.16 + 0.22 * my_p["loc_cnt"] + (0.26 if my_p["board_locs"] > 0 else 0.0))
         elif req == "exiled":
-            cb_prob = min(0.88, 0.16 + 0.15 * my_p["exile_en"])
+            cb_prob = min(0.90, 0.16 + 0.16 * my_p["exile_en"])
         elif req == "discarded":
-            cb_prob = min(0.85, 0.12 + 0.22 * my_p["disc_en"])
+            cb_prob = min(0.88, 0.12 + 0.23 * my_p["disc_en"])
 
     cb_val = 0.0
     if cb_prob > 0:
         cb_val = (
-            cb.get("draw", 0) * 3.8
-            + cb.get("madness", 0) * (1.30 if (late or under_aggro) else 0.80)
-            + cb.get("influence", 0) * (1.00 if turn <= 5 else 0.25)
-            + cb.get("heal", 0) * (1.35 if under_aggro else 0.55)
-            + cb.get("trash", 0) * (2.15 if my_p["starters"] >= 2 else 0.75)
-            + cb.get("loot", 0) * 1.4
-            + cb.get("opp_discard", 0) * 1.6
-            + cb.get("destroy_loc", 0) * (2.25 if opp["locations"] else 1.0)
-            + cb.get("return_exiled", 0) * (2.55 if my_p["exile_en"] >= 2 else 1.0)
+            cb.get("draw", 0) * (4.1 if horizon >= 3.5 else 2.8)
+            + cb.get("madness", 0) * (1.45 if (role == "race" or horizon <= 4.0) else 0.85)
+            + cb.get("influence", 0) * (1.05 if (role == "develop" and horizon >= 4.8) else 0.25)
+            + cb.get("heal", 0) * (1.65 if sit["spike_danger"] else (1.35 if under_aggro else 0.55))
+            + cb.get("trash", 0) * (2.25 if (my_p["starters"] >= 2 and horizon >= 4.0) else 0.75)
+            + cb.get("loot", 0) * 1.45
+            + cb.get("opp_discard", 0) * (2.0 if role in ("race", "defend") else 1.55)
+            + cb.get("destroy_loc", 0) * (2.5 if opp["locations"] else 1.0)
+            + cb.get("return_exiled", 0) * (2.6 if my_p["exile_en"] >= 2 else 1.0)
         ) * cb_prob
 
-    inf_w = 0.82 if (turn <= 4 and not under_aggro) else (0.30 if (turn <= 6 and not late) else -0.45)
-    dmg_w = 0.35 if (turn <= 4 and not under_aggro) else 0.85
-    heal_w = 1.30 if under_aggro else (0.35 if my_san <= 42 else 0.10)
-    adj = draw_base * 3.2 + loot_base * 1.25 + inf * inf_w + dmg * dmg_w + heal * heal_w + cb_val
+    # Динамические веса от роли и горизонта (вместо жёстких номеров хода!)
+    if role == "develop":
+        inf_w = 0.95 if horizon >= 5.0 else (0.35 if horizon >= 3.5 else -0.45)
+        dmg_w = 0.35 if horizon >= 5.2 else 0.85
+        heal_w = 0.72 if my_san <= 46 else 0.42
+    elif role == "race":
+        inf_w = 0.45 if horizon >= 4.5 else -0.45
+        dmg_w = 1.15 if horizon <= 4.2 else 0.80
+        heal_w = 0.40 if my_san >= 30 else 0.85
+    else:  # defend
+        inf_w = 0.35 if horizon >= 4.5 else -0.45
+        dmg_w = 0.75
+        heal_w = 1.85 if sit["spike_danger"] else 1.45
 
-    if my_p["starters"] >= 3 and turn <= 7:
-        adj += trash_base * 1.85
-    elif my_p["starters"] >= 1 and turn <= 9:
-        adj += trash_base * 0.90
+    adj = draw_base * (4.2 if horizon >= 3.5 else 3.0) + loot_base * 1.55 + inf * inf_w + dmg * dmg_w + heal * heal_w + cb_val
+
+    if my_p["starters"] >= 3 and horizon >= 4.2:
+        adj += trash_base * 2.85
+    elif my_p["starters"] >= 1 and horizon >= 3.0:
+        adj += trash_base * 1.45
 
     if (trash_base > 0 or _has_any_effect(sac)) and my_p["exile_pay"] > 0:
-        adj += min(1.8, 0.45 * my_p["exile_pay"])
+        adj += min(2.1, 0.52 * my_p["exile_pay"])
     if loot_base > 0 and my_p["disc_pay"] > 0:
-        adj += min(1.8, 0.55 * my_p["disc_pay"])
+        adj += min(2.1, 0.62 * my_p["disc_pay"])
     if card["type"] == "location" and my_p["loc_pay"] > 0:
-        adj += min(1.8, 0.55 * my_p["loc_pay"])
+        adj += min(2.2, 0.65 * my_p["loc_pay"])
 
     if card.get("guardian"):
-        adj += 5.2 if under_aggro else 2.0
+        adj += (6.6 if sit["spike_danger"] else 5.5) if under_aggro else 2.5
     if card["type"] == "location":
-        adj += 2.2 if turn <= 7 else 0.6
+        adj += (3.1 + card["defense"] * 0.25) if horizon >= 4.0 else 0.9
 
     if e.get("destroy_loc", 0) or sac.get("destroy_loc", 0):
         if opp["locations"]:
-            adj += 2.0
+            adj += 2.2
         elif opp_p["loc_cnt"] >= 2:
-            adj += 0.85
+            adj += 0.9
 
     if e.get("return_exiled", 0) > 0 and my_p["exile_en"] >= 2:
-        adj += 1.85
+        adj += 1.9
 
-    if sac.get("madness", 0) >= 3:
-        adj += 0.70
+    if sac.get("madness", 0) >= 2:
+        adj += 0.75
     if sac.get("draw", 0) > 0:
-        adj += 0.90
+        adj += 0.95
 
     f = card["faction"]
-    syn = min(my_p["fac"].get(f, 0), 5) * 0.75
+    syn = min(my_p["fac"].get(f, 0), 5) * 0.80
 
-    cycle_mult = 1.0
-    if my_p["reshuffle_soon"] and turn >= 4:
-        cycle_mult = 1.08
-    elif (opp_san <= 14 or my_san <= 14) and my_p["deck_rem"] >= 6:
-        cycle_mult = 0.45
+    # Горизонтная поправка с учётом остатка своей колоды (Card Counting цикла)
+    exp_uses = _madness_expected_buy_uses(my_p, horizon)
+    if horizon <= 2.4 and not my_p["reshuffle_soon"]:
+        cycle_mult = 0.42
+    elif my_p["reshuffle_soon"] and turn >= 4:
+        cycle_mult = 1.09
+    elif exp_uses < 0.85:
+        cycle_mult = 0.65 + exp_uses * 0.35
+    else:
+        cycle_mult = 1.0
 
     sc = (base + adj + syn) * cycle_mult
 
+    # Умный контр-пик с учётом Card Counting: перехватываем опасные карты, на которые у врага хватит next_inf!
     if include_hate:
         opp_val = _madness_card_score(card, state, opp, me, opp_p, my_p, include_hate=False)
+        opp_can_buy_next = opp_p.get("next_inf", 0.0) >= (card["cost"] - 0.8)
         if card["cost"] >= 5:
-            sc += opp_val * 0.16
-        elif under_aggro and dmg >= 4:
-            sc += 1.1
+            sc += opp_val * (0.22 if opp_can_buy_next else 0.13)
+        elif opp_can_buy_next and under_aggro and dmg >= 4:
+            sc += 1.35
+        elif opp_can_buy_next and role == "race" and (card.get("guardian") or heal >= 4):
+            sc += 1.25
 
     return sc
 
@@ -2083,17 +2331,29 @@ def _madness_slot_cost(
     my_p: dict[str, Any],
     opp_p: dict[str, Any],
 ) -> float:
+    """Цена слота в колоде в той же плотностной шкале: растёт с чистотой/качеством колоды и падением горизонта."""
+    sit = _madness_situation(state, me, opp, my_p, opp_p)
+    horizon = sit["horizon"]
     turn = state["turn"]
-    under_aggro = _madness_is_under_aggro(me, opp, opp_p)
     if turn <= 3:
-        return 4.0
-    if turn <= 5:
-        return 5.8
-    if turn <= 7:
-        return 8.0 if not under_aggro else 6.8
-    if turn <= 9:
-        return 10.0 if not under_aggro else 8.6
-    return 11.6
+        slot = 4.0
+    elif turn <= 5:
+        slot = 5.8
+    elif turn <= 7:
+        slot = 8.0
+    elif turn <= 9:
+        slot = 10.0
+    else:
+        slot = 11.6
+
+    # Поправка на реальный горизонт и чистоту колоды (тонкую сильную колоду не засоряем мусором!)
+    if horizon <= 2.6:
+        slot += 2.2
+    elif my_p["starters"] <= 2 and turn >= 5:
+        slot += 1.1
+    if sit["under_aggro"] and turn >= 6:
+        slot -= 1.2
+    return slot
 
 
 def _madness_best_buy_plans(
@@ -2145,18 +2405,20 @@ def _madness_best_buy_plans(
             plans.append((net, [m["uid"] for m, _, _ in chosen], False))
             rem = budget - cost
             stp_cost = _card(state, STAPLE_CARD_ID)["cost"]
-            if rem >= stp_cost and turn <= 5 and not under_aggro and len(chosen) == 0:
-                stp_net = (7.2 if turn <= 3 else 5.5) - slot_c
+            if rem >= stp_cost and len(chosen) == 0 and not under_aggro and my_p["ips"] <= 7.5 and turn <= 5:
+                stp_sc = _madness_card_score(_card(state, STAPLE_CARD_ID), state, bot, human, my_p, opp_p, include_hate=False)
+                stp_net = stp_sc - slot_c * 0.92
                 if stp_net > 0:
                     plans.append((net + stp_net, [], True))
 
     plans.sort(key=lambda x: x[0], reverse=True)
-    if turn <= 5 and plans and not plans[0][1] and not plans[0][2]:
+    # На раннем развитии не простаиваем с Влиянием, если доступна карта ощутимо сильнее стартового мусора
+    if my_p["starters"] >= 5 and plans and not plans[0][1] and not plans[0][2]:
         aff = [(sc, m["uid"]) for m, c, sc in m_items if c["cost"] <= budget]
         if aff:
             best_sc, best_uid = max(aff)
-            if best_sc >= 3.2:
-                plans.insert(0, (max(0.1, best_sc - slot_c * 0.7), [best_uid], False))
+            if best_sc >= slot_c * 0.85:
+                plans.insert(0, (max(0.1, best_sc - slot_c * 0.82), [best_uid], False))
 
     out: list[tuple[float, list[str], bool]] = []
     seen: set[tuple[frozenset[str], bool]] = set()
@@ -2171,39 +2433,55 @@ def _madness_best_buy_plans(
 
 
 def _madness_pick_discard_target(state: dict[str, Any], bot: dict[str, Any], human: dict[str, Any]) -> dict[str, Any]:
-    turn = state["turn"]
-    opp_p = _madness_deck_profile(state, human)
-    under_aggro = _madness_is_under_aggro(bot, human, opp_p)
+    my_p = _madness_deck_profile(state, bot, is_self=True)
+    opp_p = _madness_deck_profile(state, human, is_self=False)
+    sit = _madness_situation(state, bot, human, my_p, opp_p)
+    role = sit["role"]
+    horizon = sit["horizon"]
     bf = Counter(_card(state, x["card_id"])["faction"] for x in (bot["in_play"] + bot["locations"]))
     hf = Counter(_card(state, x["card_id"])["faction"] for x in bot["hand"])
+
+    dmg_w = 1.95 if (role == "race" or horizon <= 4.2) else 1.05
+    inf_w = 1.55 if (role == "develop" and horizon >= 4.5) else (0.85 if horizon >= 3.5 else 0.20)
+    heal_w = 2.05 if role == "defend" else 0.65
 
     def keep_val(inst: dict[str, Any]) -> float:
         c = _card(state, inst["card_id"])
         e = c.get("effect", {})
         v = (
-            c["cost"] * 1.8
-            + e.get("madness", 0) * (1.8 if turn >= 5 else 0.85)
-            + e.get("influence", 0) * (1.45 if turn <= 5 else 0.25)
-            + e.get("heal", 0) * (1.8 if under_aggro else 0.6)
-            + e.get("draw", 0) * 4.2
-            + e.get("trash", 0) * 1.9
+            c["cost"] * 1.15
+            + e.get("madness", 0) * dmg_w
+            + e.get("influence", 0) * inf_w
+            + e.get("heal", 0) * heal_w
+            + e.get("draw", 0) * (4.4 if my_p["deck_draw_quality"] >= 2.2 else 3.2)
+            + e.get("loot", 0) * 1.75
+            + e.get("trash", 0) * (2.2 if my_p["starters"] >= 2 else 0.9)
+            + e.get("opp_discard", 0) * 2.0
+            + e.get("destroy_loc", 0) * (3.2 if human["locations"] else 0.6)
             + (3.2 if c["type"] == "location" else 0.0)
+            + (2.4 if (c.get("guardian") and role == "defend") else 0.0)
         )
         ch = c.get("choices") or []
         if ch:
-            v += max(x.get("madness", 0) * 1.6 + x.get("influence", 0) * (1.35 if turn <= 5 else 0.25) for x in ch)
+            v += max(
+                x.get("madness", 0) * dmg_w
+                + x.get("influence", 0) * inf_w
+                + x.get("heal", 0) * heal_w
+                + x.get("loot", 0) * 1.5
+                for x in ch
+            )
         req = c.get("combo_req", "faction")
         if _has_any_effect(c.get("combo")):
             if req == "faction" and c["faction"] != "starter" and (bf[c["faction"]] + hf[c["faction"]] >= 2):
-                v += 2.6
+                v += 2.8
             elif req == "location" and (
                 len(bot["locations"]) > 0 or any(_card(state, h["card_id"])["type"] == "location" for h in bot["hand"])
             ):
-                v += 2.4
-            elif req == "exiled" and state["turn_flags"].get("exiled"):
                 v += 2.6
+            elif req == "exiled" and state["turn_flags"].get("exiled"):
+                v += 2.8
             elif req == "discarded":
-                v += 2.2
+                v += 2.4
         return v
 
     return min(bot["hand"], key=keep_val)
@@ -2215,11 +2493,31 @@ def _madness_resolve_discards(state: dict[str, Any], bot: dict[str, Any], human:
         discard_hand_card(state, bot["user_id"], tgt["uid"])
 
 
-def _madness_unfired_exiled_gain(state: dict[str, Any], bot: dict[str, Any], human: dict[str, Any]) -> float:
+def _madness_unfired_exiled_gain(
+    state: dict[str, Any],
+    bot: dict[str, Any],
+    human: dict[str, Any],
+    my_p: dict[str, Any] | None = None,
+    opp_p: dict[str, Any] | None = None,
+    sit: dict[str, Any] | None = None,
+) -> float:
+    """Оценка ценности всех несработавших exiled-комбо на столе с учётом роли и горизонта партии."""
     if state["turn_flags"].get("exiled"):
         return 0.0
-    turn = state["turn"]
-    late = turn >= 7 or human["sanity"] <= 22 or bot["sanity"] <= 22
+    if my_p is None:
+        my_p = _madness_deck_profile(state, bot, is_self=True)
+    if opp_p is None:
+        opp_p = _madness_deck_profile(state, human, is_self=False)
+    if sit is None:
+        sit = _madness_situation(state, bot, human, my_p, opp_p)
+    role = sit["role"]
+    horizon = sit["horizon"]
+
+    dmg_w = 2.05 if (role == "race" or horizon <= 3.5) else 1.25
+    heal_w = 2.45 if sit["spike_danger"] else (1.85 if role == "defend" else 0.75)
+    inf_w = 1.05 if (role == "develop" and horizon >= 4.5) else 0.35
+    draw_w = 2.8 + min(2.4, my_p["deck_draw_quality"] * 0.45)
+
     gain = 0.0
     for inst in bot["in_play"] + bot["locations"]:
         if inst.get("combo_triggered"):
@@ -2228,15 +2526,271 @@ def _madness_unfired_exiled_gain(state: dict[str, Any], bot: dict[str, Any], hum
         if c.get("combo_req") == "exiled" and _has_any_effect(c.get("combo")):
             cb = c["combo"]
             gain += (
-                cb.get("draw", 0) * 4.0
-                + cb.get("madness", 0) * (1.6 if late else 1.1)
-                + cb.get("heal", 0) * (1.4 if bot["sanity"] <= 34 else 0.7)
-                + cb.get("influence", 0) * (1.0 if turn <= 6 else 0.3)
-                + cb.get("loot", 0) * 1.5
-                + cb.get("trash", 0) * 2.0
-                + cb.get("return_exiled", 0) * 3.0
+                cb.get("draw", 0) * draw_w
+                + cb.get("madness", 0) * dmg_w
+                + cb.get("heal", 0) * heal_w
+                + cb.get("influence", 0) * inf_w
+                + cb.get("loot", 0) * 1.65
+                + cb.get("trash", 0) * (2.3 if my_p["starters"] >= 2 else 1.1)
+                + cb.get("opp_discard", 0) * (2.6 if human.get("pending_discard", 0) < MAX_OPP_DISCARD_PER_TURN else 0.0)
+                + cb.get("destroy_loc", 0) * (4.2 if human["locations"] else 0.0)
+                + cb.get("return_exiled", 0) * 3.4
             )
     return gain
+
+
+def _madness_choose_market_exile(
+    state: dict[str, Any],
+    bot: dict[str, Any],
+    human: dict[str, Any],
+    my_p: dict[str, Any],
+    opp_p: dict[str, Any],
+    sit: dict[str, Any],
+) -> str | None:
+    """Умная очистка рынка без «кормления» соперника: сравнивает угрозу на рынке со средним качеством остатка колоды рынка."""
+    exm = [m for m in state["market"] if _card(state, m["card_id"])["cost"] <= MAX_EXILE_MARKET_COST]
+    if not exm:
+        return None
+
+    budget = int(state["pool"].get("influence", 0))
+    top_plan = _madness_best_buy_plans(state, bot, human, budget, my_p, opp_p, top_k=1)
+    top_net = top_plan[0][0] if top_plan else 0.0
+    protected = set(top_plan[0][1]) if (top_plan and top_net > 0.5) else set()
+    cands = [m for m in exm if m["uid"] not in protected]
+    if not cands:
+        # Не сносим единственную карту, которую сами хотим купить, если только это не ради жирного exiled-комбо
+        if _madness_unfired_exiled_gain(state, bot, human, my_p, opp_p, sit) >= 4.0:
+            cands = exm
+        else:
+            return None
+
+    opp_next_inf = float(opp_p.get("next_inf", 4.0))
+
+    def _opp_threat(c: dict[str, Any]) -> float:
+        raw = _madness_card_score(c, state, human, bot, opp_p, my_p, include_hate=False)
+        # Если по подсчёту открытого сброса соперник способен купить карту уже на следующем ходу — угроза выше
+        afford_mult = 1.16 if opp_next_inf >= (c["cost"] - 0.9) else 0.78
+        return raw * afford_mult
+
+    # 1. Если на столе висит несработавшее exiled-комбо — выгодно изгнать самую опасную для врага карту ради триггера!
+    unfired_ex = _madness_unfired_exiled_gain(state, bot, human, my_p, opp_p, sit)
+    if unfired_ex >= 2.2:
+        return max(cands, key=lambda m: _opp_threat(_card(state, m["card_id"])))["uid"]
+
+    # Считаем честное матожидание угрозы случайной карты из оставшейся колоды рынка (без знания порядка!)
+    m_deck = state.get("market_deck") or []
+    if not m_deck:
+        # Если колода рынка пуста, изгнание ускоряет окончание партии по исчерпанию колоды:
+        # выгодно только если мы впереди по рассудку (или против явной угрозы)!
+        if bot["sanity"] > human["sanity"] + 3:
+            return max(cands, key=lambda m: _opp_threat(_card(state, m["card_id"])))["uid"]
+        return None
+
+    deck_counts = Counter(m_deck)
+    deck_total = float(len(m_deck))
+    avg_deck_opp = 0.0
+    avg_deck_my_buy = 0.0
+    slot_c = _madness_slot_cost(state, bot, human, my_p, opp_p)
+    for cid, cnt in deck_counts.items():
+        c = _card(state, cid)
+        w = cnt / deck_total
+        avg_deck_opp += _opp_threat(c) * w
+        if budget >= c["cost"]:
+            my_sc = _madness_card_score(c, state, bot, human, my_p, opp_p, include_hate=True)
+            avg_deck_my_buy += max(0.0, my_sc - slot_c) * w
+
+    # 2. Если у нас самих много Влияния (>=4), а на текущем рынке нет достойной покупки — прокручиваем рынок ДЛЯ СЕБЯ!
+    if budget >= 4 and top_net < max(2.2, avg_deck_my_buy - 0.4):
+        best_dig = max(
+            cands,
+            key=lambda m: (
+                _opp_threat(_card(state, m["card_id"]))
+                - 0.65 * _madness_card_score(_card(state, m["card_id"]), state, bot, human, my_p, opp_p, include_hate=False)
+            ),
+        )
+        return best_dig["uid"]
+
+    # 3. Контр-изгнание: сносим карту с рынка ТОЛЬКО если она реально опаснее для соперника, чем средняя карта в колоде рынка!
+    #    Иначе оставляем «мёртвый»/слабый рынок сопернику и не кормим его бесплатным обновлением.
+    best_threat_m = max(cands, key=lambda m: _opp_threat(_card(state, m["card_id"])))
+    best_threat_val = _opp_threat(_card(state, best_threat_m["card_id"]))
+    margin = 2.0 if opp_next_inf >= (_card(state, best_threat_m["card_id"])["cost"] - 0.8) else 3.6
+    if best_threat_val >= avg_deck_opp + margin:
+        return best_threat_m["uid"]
+    return None
+
+
+def _madness_sacrifice_net_value(
+    state: dict[str, Any],
+    bot: dict[str, Any],
+    human: dict[str, Any],
+    zone: str,
+    inst: dict[str, Any],
+    my_p: dict[str, Any],
+    opp_p: dict[str, Any],
+    sit: dict[str, Any],
+    *,
+    phase: str,
+    base_buy_net: float = 0.0,
+) -> float:
+    """Горизонтная математика жертв с консервативным горизонтом потерь (без преждевременного сжигания 5-8⚡ бомб)."""
+    c = _card(state, inst["card_id"])
+    sac = c.get("sacrifice") or {}
+    if not _has_any_effect(sac):
+        return -1e9
+
+    role = sit["role"]
+    horizon = sit["horizon"]
+    turn = state["turn"]
+    cur_mad = int(state["pool"].get("madness", 0))
+    m = _madness_card_raw_metrics(c)
+    is_loc = zone == "locations"
+
+    # Про-трюк: при return_exiled > 0 и trash == 0 жертва сущности вернёт её прямо на верх нашей колоды!
+    free_return = (
+        (not is_loc)
+        and state["pool"]["return_exiled"] > 0
+        and state["pool"]["trash"] == 0
+        and c["cost"] >= 3
+        and not state["exiled_this_turn"]
+    )
+
+    # Настоящий эндшпиль: кто-то из игроков реально в 1 ходу от гибели (<=14 HP после текущего урона)
+    true_endgame = (human["sanity"] - cur_mad <= 14) or (bot["sanity"] <= 14)
+
+    # --- 1. Будущая стоимость потери карты (Opportunity Cost с защитой от недооценки длины партии) ---
+    if free_return:
+        keep_cost = 0.0
+    elif is_loc:
+        rem_ticks = max(0.5, min(horizon, 2.8))
+        guard_keep = 0.0
+        if c.get("guardian"):
+            guard_keep = (8.5 if sit["spike_danger"] else 6.2) if role == "defend" else 3.4
+            if true_endgame and not sit["spike_danger"]:
+                guard_keep *= 0.35
+        keep_cost = (m["quality"] * 1.55 + float(inst.get("hp", c["defense"])) * 0.50) * rem_ticks + guard_keep
+    else:
+        # Послушник (staple_initiate) после разгона экономики выгодно сжимается для повышения плотности колоды!
+        if c["id"] == STAPLE_CARD_ID and ((turn >= 5 and my_p["n"] >= 13) or turn >= 6):
+            keep_cost = -0.35
+        elif c["id"] == STAPLE_CARD_ID and turn >= 4 and (not state["turn_flags"].get("exiled")):
+            keep_cost = 1.4
+        else:
+            # Консервативный горизонт (+1.6 хода на хил/блоки/дисперсию), чтобы не жечь 5-8⚡ карты при 25-35 HP!
+            cons_horizon = horizon if true_endgame else (horizon + 1.6)
+            exp_future = _madness_expected_buy_uses(my_p, cons_horizon)
+            if not true_endgame and c["cost"] >= 4:
+                exp_future = max(exp_future, 0.95)
+            elif not true_endgame and c["cost"] >= 3:
+                exp_future = max(exp_future, 0.72)
+
+            # Суперлинейный вес ценности самой карты — 6-8⚡ бомбы стоят дорого, пока есть шанс их снова вытянуть!
+            card_power = (c["cost"] ** 1.22) * 1.65 + m["quality"] * 0.95
+            # Скидка за сжатие колоды, только если карта слабее среднего качества нашей колоды
+            if m["quality"] < my_p["avg_quality"] * 0.85 and c["cost"] <= 2:
+                card_power *= 0.55
+            keep_cost = card_power * exp_future
+            # В настоящем эндшпиле при большой оставшейся колоде карта из in_play физически не придёт снова!
+            if true_endgame and my_p["deck_rem"] >= 6 and (human["sanity"] - cur_mad <= 14 or bot["sanity"] <= 13):
+                keep_cost *= 0.25
+
+    # --- 2. Немедленная выгода жертвы прямо сейчас ---
+    gain = 0.0
+
+    # A. Запуск несработавших exiled-комбо на столе (для любой карты, а не 4 захардкоженных ID)
+    if not state["turn_flags"].get("exiled"):
+        gain += _madness_unfired_exiled_gain(state, bot, human, my_p, opp_p, sit)
+
+    # B. Бонус бесплатного возврата 5+⚡ бомбы прямо на верх своей колоды
+    if free_return and c["cost"] >= 5:
+        gain += 2.5
+
+    # C. Разгон Влияния (только до покупок)
+    ai = int(sac.get("influence", 0))
+    if ai > 0 and phase == "pre_buy":
+        new_plans = _madness_best_buy_plans(state, bot, human, state["pool"]["influence"] + ai, my_p, opp_p, top_k=1)
+        new_net = new_plans[0][0] if new_plans else 0.0
+        inf_delta = max(0.0, new_net - base_buy_net)
+        inf_scale = 1.05 if horizon >= 4.2 else (0.78 if horizon >= 2.8 else 0.35)
+        gain += inf_delta * inf_scale
+
+    # D. Очистка (trash) — например, Фанатик чистит стартовый мусор или помогает украсть карту с рынка
+    tr = int(sac.get("trash", 0))
+    if tr > 0:
+        has_own_starter = any(
+            x["card_id"] in ("starter_follower", "starter_whisper") for x in (bot["discard"] + bot["hand"])
+        )
+        if state["pool"]["return_exiled"] > 0 and any(
+            3 <= _card(state, mk["card_id"])["cost"] <= MAX_EXILE_MARKET_COST for mk in state["market"]
+        ):
+            gain += tr * 7.0
+        elif has_own_starter and my_p["starters"] >= 2 and horizon >= 3.5:
+            gain += tr * (5.2 if horizon >= 4.8 else 3.4)
+        elif has_own_starter and horizon >= 4.5:
+            gain += tr * 2.8
+
+    # E. Добор (draw)
+    dr = int(sac.get("draw", 0))
+    if dr > 0 and (len(bot["deck"]) + len(bot["discard"]) > 0):
+        draw_u = 2.6 + min(2.6, my_p["deck_draw_quality"] * 0.55)
+        if true_endgame or sit["spike_danger"]:
+            draw_u *= 1.38
+        elif role == "race" and horizon <= 3.6:
+            draw_u *= 1.15
+        gain += dr * draw_u
+
+    # F. Прямой отхил (heal)
+    hl = int(sac.get("heal", 0))
+    if hl > 0:
+        heal_u = 3.2 if sit["spike_danger"] else (2.1 if role == "defend" else 0.65)
+        gain += hl * heal_u
+
+    # G. Мгновенное разрушение локации (destroy_loc)
+    dl = int(sac.get("destroy_loc", 0))
+    if dl > 0 and human["locations"]:
+        guards = [l for l in human["locations"] if _card(state, l["card_id"]).get("guardian")]
+        if guards and state["pool"]["destroy_loc"] == 0:
+            top_g = max(guards, key=lambda l: (l["hp"], _location_threat(state, l)))
+            if len(guards) == 1 and cur_mad < top_g["hp"] and (cur_mad + int(sac.get("madness", 0))) >= 8:
+                gain += top_g["hp"] * 1.45 + _location_threat(state, top_g) + 4.8
+            elif len(guards) == 1 and cur_mad >= top_g["hp"] and true_endgame:
+                gain += top_g["hp"] * 1.9 + 2.5
+        elif state["pool"]["destroy_loc"] == 0:
+            best_ng = max(human["locations"], key=lambda l: _location_threat(state, l))
+            th = _location_threat(state, best_ng)
+            if th >= 5.2 and (true_endgame or c["cost"] <= 5):
+                gain += th * 1.15 + best_ng["hp"] * 0.40
+
+    # H. Сброс карты сопернику (opp_discard)
+    od = int(sac.get("opp_discard", 0))
+    if od > 0 and human.get("pending_discard", 0) < MAX_OPP_DISCARD_PER_TURN:
+        od_u = 5.2 if (true_endgame or sit["spike_danger"]) else (3.4 if horizon <= 4.2 else 2.2)
+        gain += od * od_u
+
+    # I. Урон (madness)
+    dm = int(sac.get("madness", 0))
+    if dm > 0:
+        rem_guards = [l for l in human["locations"] if _card(state, l["card_id"]).get("guardian")]
+        avail_dl = state["pool"]["destroy_loc"] + dl
+        if avail_dl > 0 and rem_guards:
+            rem_guards = sorted(rem_guards, key=lambda l: l["hp"], reverse=True)[avail_dl:]
+        if rem_guards:
+            min_g = min(l["hp"] for l in rem_guards)
+            if cur_mad < min_g <= cur_mad + dm:
+                gain += dm * 1.95 + 5.8
+            elif cur_mad >= sum(l["hp"] for l in rem_guards):
+                dmg_u = 2.65 if true_endgame else (1.75 if role == "race" else 1.05)
+                gain += dm * dmg_u
+            else:
+                gain += dm * 0.10
+        else:
+            dmg_u = 2.75 if true_endgame else (1.80 if (role == "race" and horizon <= 3.6) else 1.05)
+            gain += dm * dmg_u
+            rem_opp_hp = human["sanity"] - (cur_mad + dm)
+            if 0 < rem_opp_hp <= max(6.0, my_p["dps"] * 0.90) and (human["sanity"] - cur_mad) > max(6.0, my_p["dps"] * 0.90):
+                gain += 2.2
+
+    return gain - keep_cost
 
 
 def _madness_check_exact_lethal(
@@ -2329,49 +2883,286 @@ def _madness_honest_determinize(state: dict[str, Any], bot_id: int, rng: random.
     return sim
 
 
-def _madness_eval_terminal(state: dict[str, Any], me_id: int) -> float:
+def _madness_fast_rollout_turn(state: dict[str, Any]) -> None:
+    """Быстрая честная тактическая политика внутри Monte Carlo репетиций (без логирования и лишних аллокаций)."""
+    if state["status"] != "active":
+        return
+    bot = state["players"][state["active_idx"]]
+    human = state["players"][1 - state["active_idx"]]
+    uid = bot["user_id"]
+    turn = state["turn"]
+    my_san = bot["sanity"]
+    opp_san = human["sanity"]
+    under_aggro = (my_san <= 28) or (my_san + 8 <= opp_san)
+    late = (turn >= 7) or (opp_san <= 22) or (my_san <= 22)
+
+    def _fast_discard() -> None:
+        while state["status"] == "active" and bot.get("pending_self_discard", 0) > 0 and bot["hand"]:
+            worst = min(
+                bot["hand"],
+                key=lambda inst: (
+                    _card(state, inst["card_id"])["cost"] * 1.6
+                    + _card(state, inst["card_id"]).get("effect", {}).get("draw", 0) * 3.5
+                    + _card(state, inst["card_id"]).get("effect", {}).get("madness", 0) * (1.5 if late else 0.7)
+                    + _card(state, inst["card_id"]).get("effect", {}).get("influence", 0) * (1.2 if not late else 0.2)
+                    + (2.8 if _card(state, inst["card_id"])["type"] == "location" else 0.0)
+                ),
+            )
+            discard_hand_card(state, uid, worst["uid"])
+
+    # 1. Розыгрыш руки (локации -> очистка -> обычные -> выборы «ИЛИ»)
+    for _ in range(28):
+        if state["status"] != "active":
+            return
+        _fast_discard()
+        if not bot["hand"]:
+            break
+        best_inst = min(
+            bot["hand"],
+            key=lambda x: (
+                0 if _card(state, x["card_id"])["type"] == "location"
+                else (1 if _card(state, x["card_id"]).get("effect", {}).get("trash", 0) > 0
+                      else (3 if _card(state, x["card_id"]).get("choices") else 2))
+            ),
+        )
+        c = _card(state, best_inst["card_id"])
+        choices = c.get("choices") or []
+        cidx = None
+        if choices:
+            cur_inf = state["pool"]["influence"]
+            cur_mad = state["pool"]["madness"]
+            has_g = _has_guardian(state, human)
+            min_g = min((l["hp"] for l in human["locations"] if _card(state, l["card_id"]).get("guardian")), default=0)
+
+            def _ch_v(opt: dict[str, int]) -> float:
+                dm = opt.get("madness", 0)
+                ai = opt.get("influence", 0)
+                hl = opt.get("heal", 0)
+                if dm > 0 and not has_g and cur_mad + dm >= opp_san:
+                    return 100.0
+                v = 0.0
+                if ai > 0:
+                    unlock = any(cur_inf < _card(state, m["card_id"])["cost"] <= cur_inf + ai for m in state["market"])
+                    v += ai * ((1.85 if unlock else 0.85) if (turn <= 6 and not under_aggro) else (0.95 if unlock else 0.25))
+                if dm > 0:
+                    if has_g and cur_mad < min_g <= cur_mad + dm:
+                        v += 6.5
+                    v += dm * (1.10 if (turn <= 4 and not under_aggro) else (1.75 if turn <= 6 else 2.25))
+                if hl > 0:
+                    v += hl * (2.2 if under_aggro else 0.85)
+                v += opt.get("draw", 0) * 3.8 + opt.get("loot", 0) * 1.6
+                return v
+
+            cidx = max(range(len(choices)), key=lambda i: _ch_v(choices[i]))
+
+        play_card(state, uid, best_inst["uid"], choice_idx=cidx)
+        _fast_discard()
+
+    # 2. Быстрая очистка (кража с рынка при return_exiled -> стартовый мусор)
+    while state["status"] == "active" and state["pool"]["trash"] > 0:
+        tz: str | None = None
+        tu: str | None = None
+        if state["pool"]["return_exiled"] > 0:
+            exm = [m for m in state["market"] if 3 <= _card(state, m["card_id"])["cost"] <= MAX_EXILE_MARKET_COST]
+            if exm:
+                best_st = max(exm, key=lambda m: _card(state, m["card_id"])["cost"])
+                tz, tu = "market", best_st["uid"]
+        if not tu:
+            thin_seq = ("starter_follower", "starter_whisper") if (turn >= 5 or under_aggro) else ("starter_whisper", "starter_follower")
+            for cid_t in thin_seq:
+                found = next((x for x in bot["discard"] if x["card_id"] == cid_t), None)
+                if found:
+                    tz, tu = "discard", found["uid"]
+                    break
+        if not tu:
+            break
+        trash_card(state, uid, tz, tu)
+        _fast_discard()
+
+    # 3. Возврат лучшей изгнанной карты
+    while state["status"] == "active" and state["pool"]["return_exiled"] > 0 and state["exiled_this_turn"]:
+        best_ex = max(state["exiled_this_turn"], key=lambda x: _card(state, x["card_id"])["cost"])
+        if _card(state, best_ex["card_id"])["cost"] >= 2:
+            return_exiled_card(state, uid, best_ex["uid"])
+        else:
+            break
+
+    # 4. Покупки (быстрый плотностный скоринг с учётом фракций, локаций, чистки, хила и добора)
+    fac_cnt = _bot_faction_counts(state, bot)
+    slot_c = 4.2 if turn <= 4 else (6.5 if turn <= 7 else 9.5)
+    for _ in range(4):
+        if state["status"] != "active" or state["pool"]["influence"] <= 0:
+            break
+        aff = [m for m in state["market"] if _card(state, m["card_id"])["cost"] <= state["pool"]["influence"]]
+        if not aff:
+            if state["pool"]["influence"] >= _card(state, STAPLE_CARD_ID)["cost"] and turn <= 4 and not under_aggro:
+                buy_staple_card(state, uid)
+            break
+
+        def _fast_buy_sc(m: dict[str, Any]) -> float:
+            c = _card(state, m["card_id"])
+            e = c.get("effect", {})
+            cb = c.get("combo", {})
+            return (
+                (c["cost"] ** 1.24) * 1.95
+                + e.get("draw", 0) * 3.8 + cb.get("draw", 0) * 1.8
+                + e.get("loot", 0) * 1.4
+                + e.get("trash", 0) * (2.4 if turn <= 7 else 0.8)
+                + e.get("heal", 0) * (1.4 if under_aggro else 0.55)
+                + e.get("madness", 0) * (0.95 if (late or under_aggro) else 0.35)
+                + e.get("influence", 0) * (0.75 if turn <= 4 else -0.3)
+                + (2.8 if c["type"] == "location" else 0.0)
+                + (4.5 if (c.get("guardian") and under_aggro) else (1.8 if c.get("guardian") else 0.0))
+                + min(fac_cnt.get(c["faction"], 0), 5) * 0.85
+            )
+
+        best_m = max(aff, key=_fast_buy_sc)
+        if _fast_buy_sc(best_m) < slot_c and turn >= 6:
+            break
+        buy_market_card(state, uid, best_m["uid"])
+        f_b = _card(state, best_m["card_id"])["faction"]
+        if f_b != "starter":
+            fac_cnt[f_b] = fac_cnt.get(f_b, 0) + 1
+
+    # 5. Жертва Послушника в миде/лейте + добивающие жертвы на урон
+    if state["status"] == "active":
+        if turn >= 6:
+            for x in list(bot["in_play"]):
+                if x["card_id"] == STAPLE_CARD_ID and any(y["uid"] == x["uid"] for y in bot["in_play"]):
+                    sacrifice_card(state, uid, "in_play", x["uid"])
+                    _fast_discard()
+        if state["status"] == "active" and not _has_guardian(state, human):
+            sac_d = [
+                (z, x, _card(state, x["card_id"]).get("sacrifice", {}).get("madness", 0))
+                for z in ("in_play", "locations")
+                for x in bot[z]
+                if _card(state, x["card_id"]).get("sacrifice", {}).get("madness", 0) > 0
+            ]
+            if state["pool"]["madness"] < human["sanity"] <= state["pool"]["madness"] + sum(d for _, _, d in sac_d):
+                sac_d.sort(key=lambda t: _card(state, t[1]["card_id"])["cost"])
+                for z, x, _ in sac_d:
+                    if state["status"] != "active" or state["pool"]["madness"] >= human["sanity"]:
+                        break
+                    if any(y["uid"] == x["uid"] for y in bot[z]):
+                        sacrifice_card(state, uid, z, x["uid"])
+                        _fast_discard()
+
+    # 6. Мгновенный снос локации + атака
+    while state["status"] == "active" and state["pool"]["destroy_loc"] > 0 and human["locations"]:
+        tgt = max(human["locations"], key=lambda l: (1 if _card(state, l["card_id"]).get("guardian") else 0, _location_threat(state, l)))
+        destroy_opponent_location(state, uid, tgt["uid"])
+
+    while state["status"] == "active" and state["pool"]["madness"] > 0:
+        guards = [l for l in human["locations"] if _card(state, l["card_id"]).get("guardian")]
+        if guards:
+            kg = [l for l in guards if l["hp"] <= state["pool"]["madness"]]
+            if kg:
+                tgt = max(kg, key=lambda l: l["hp"] if state["pool"]["madness"] >= sum(g["hp"] for g in guards) else _location_threat(state, l) / max(1, l["hp"]))
+                attack_location(state, uid, tgt["uid"])
+                continue
+            break
+        if state["pool"]["madness"] >= human["sanity"]:
+            attack_player(state, uid)
+            break
+        kng = [l for l in human["locations"] if l["hp"] <= state["pool"]["madness"]]
+        if kng and human["sanity"] > 10:
+            best_ng = max(kng, key=lambda l: _location_threat(state, l) / max(1, l["hp"]))
+            if _location_threat(state, best_ng) >= 4.2 or human["sanity"] > 18:
+                attack_location(state, uid, best_ng["uid"])
+                continue
+        attack_player(state, uid)
+        break
+
+    if state["status"] == "active":
+        _finish_turn_cycle(state)
+
+
+def _madness_eval_terminal(state: dict[str, Any], me_id: int, *, include_deck: bool = True) -> float:
+    """Листовая оценка позиции после роллаута: победа/поражение + рассудок + стол + реальная сила/чистота колод."""
     if state["status"] == "finished":
-        return 1000.0 if state["winner_id"] == me_id else -1000.0
+        speed_bonus = max(0.0, 40.0 - float(state.get("turn", 1)))
+        return (1000.0 + speed_bonus) if state["winner_id"] == me_id else -(1000.0 + speed_bonus)
     me = next(p for p in state["players"] if p["user_id"] == me_id)
     opp = next(p for p in state["players"] if p["user_id"] != me_id)
+
     san_diff = (me["sanity"] - opp["sanity"]) * 3.4
-    if me["sanity"] <= 12:
-        san_diff -= (13 - me["sanity"]) * 2.6
-    if opp["sanity"] <= 12:
-        san_diff += (13 - opp["sanity"]) * 2.6
-    my_loc = sum(_location_threat(state, l) + l["hp"] * 0.4 for l in me["locations"])
-    opp_loc = sum(_location_threat(state, l) + l["hp"] * 0.4 for l in opp["locations"])
-    return san_diff + (my_loc - opp_loc) * 2.8
+    if me["sanity"] <= 14:
+        san_diff -= (15 - me["sanity"]) * 2.8
+    if opp["sanity"] <= 14:
+        san_diff += (15 - opp["sanity"]) * 2.8
+
+    my_loc = sum(_location_threat(state, l) + l["hp"] * 0.42 for l in me["locations"])
+    opp_loc = sum(_location_threat(state, l) + l["hp"] * 0.42 for l in opp["locations"])
+    board_score = (my_loc - opp_loc) * 2.9
+
+    if not include_deck:
+        return san_diff + board_score
+
+    my_p = _madness_deck_profile(state, me, is_self=True)
+    opp_p = _madness_deck_profile(state, opp, is_self=False)
+    sit = _madness_situation(state, me, opp, my_p, opp_p)
+    horizon_w = min(2.4, max(0.35, sit["horizon"] * 0.42))
+
+    my_fac_syn = sum(max(0, v - 1) for v in my_p["fac"].values()) * 0.75
+    opp_fac_syn = sum(max(0, v - 1) for v in opp_p["fac"].values()) * 0.75
+
+    def _deck_val(p: dict[str, Any], fac_syn: float) -> float:
+        return (
+            p["scaling_power"] * 5.2
+            + p["dps"] * 1.45
+            + p["hps"] * 1.15
+            + p["ips"] * (0.65 if sit["horizon"] >= 4.0 else 0.15)
+            - p["starters"] * 1.35
+            + fac_syn
+        )
+
+    deck_diff = (_deck_val(my_p, my_fac_syn) - _deck_val(opp_p, opp_fac_syn)) * horizon_w
+    return san_diff + board_score + deck_diff
 
 
-def _madness_combat_rollout(
+def _madness_pick_combat_plan_rollout(
     base_state: dict[str, Any],
     bot_id: int,
-    loc_uids: list[str],
-    n_rollouts: int = 10,
-) -> float:
-    """Честные Monte Carlo роллауты на 2 полухода вперёд для выбора цели атаки (локации vs лицо)."""
+    combat_plans: list[list[str]],
+    *,
+    n_rollouts: int = 8,
+    plies: int = 4,
+) -> list[str]:
+    """Честные Monte Carlo репетиции (Common Random Numbers) на 4 полухода вперёд для выбора целей атаки."""
+    if len(combat_plans) <= 1:
+        return combat_plans[0]
+
     rng = random.Random(
         base_state["uid_seq"] * 97 + base_state["turn"] * 31 + base_state["players"][0]["sanity"] * 7
     )
-    total = 0.0
-    for _ in range(n_rollouts):
-        sim = _madness_honest_determinize(base_state, bot_id, rng)
-        s_uid = sim["players"][sim["active_idx"]]["user_id"]
-        s_opp = sim["players"][1 - sim["active_idx"]]
-        for lu in loc_uids:
-            if sim["status"] == "active" and any(l["uid"] == lu for l in s_opp["locations"]):
-                attack_location(sim, s_uid, lu)
-        if sim["status"] == "active" and sim["pool"]["madness"] > 0:
-            attack_player(sim, s_uid)
-        if sim["status"] == "active":
-            _finish_turn_cycle(sim)
+    worlds = [_madness_honest_determinize(base_state, bot_id, rng) for _ in range(n_rollouts)]
+
+    best_plan = combat_plans[0]
+    best_score = -1e18
+
+    for loc_uids in combat_plans:
+        total = 0.0
+        for w_base in worlds:
+            sim = _fast_clone_state(w_base)
+            s_uid = sim["players"][sim["active_idx"]]["user_id"]
+            s_opp = sim["players"][1 - sim["active_idx"]]
+            for lu in loc_uids:
+                if sim["status"] == "active" and any(l["uid"] == lu for l in s_opp["locations"]):
+                    attack_location(sim, s_uid, lu)
+            if sim["status"] == "active" and sim["pool"]["madness"] > 0:
+                attack_player(sim, s_uid)
             if sim["status"] == "active":
-                _run_master_bot_turn(sim)
-            if sim["status"] == "active":
-                _run_master_bot_turn(sim)
-        total += _madness_eval_terminal(sim, bot_id)
-    return total / max(1, n_rollouts)
+                _finish_turn_cycle(sim)
+                for _ in range(plies):
+                    if sim["status"] != "active":
+                        break
+                    _madness_fast_rollout_turn(sim)
+            total += _madness_eval_terminal(sim, bot_id, include_deck=True)
+        avg_sc = total / max(1, n_rollouts)
+        if avg_sc > best_score:
+            best_score = avg_sc
+            best_plan = loc_uids
+    return best_plan
 
 
 def _run_madness_bot_turn(state: dict[str, Any]) -> None:
@@ -2381,37 +3172,68 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
     uid = bot["user_id"]
     turn = state["turn"]
 
-    def play_non_choice_and_utils() -> None:
-        for _ in range(14):
+    def _has_pure_draw_triggering_reshuffle(hand_cards: list[dict[str, Any]]) -> bool:
+        """Проверяет, есть ли в руке добор/прокрутка БЕЗ Влияния, который вызовет перетасовку колоды."""
+        total_draws = sum(
+            _card(state, x["card_id"]).get("effect", {}).get("draw", 0)
+            + _card(state, x["card_id"]).get("effect", {}).get("loot", 0)
+            for x in hand_cards
+            if _card(state, x["card_id"]).get("effect", {}).get("influence", 0) == 0
+        )
+        return total_draws > len(bot["deck"])
+
+    def _should_hold_draws_for_choices() -> bool:
+        """Придерживаем безвлиятельный добор до выборов «ИЛИ», если добор перетасует колоду, а выборы откроют сильную покупку (4+⚡)."""
+        non_ch = [x for x in bot["hand"] if not _card(state, x["card_id"]).get("choices")]
+        if not non_ch or not _has_pure_draw_triggering_reshuffle(non_ch):
+            return False
+        ch_inf_cards = [
+            x
+            for x in bot["hand"]
+            if any(opt.get("influence", 0) > 0 for opt in (_card(state, x["card_id"]).get("choices") or []))
+        ]
+        if not ch_inf_cards:
+            return False
+        max_ch_inf = sum(
+            max((opt.get("influence", 0) for opt in (_card(state, x["card_id"]).get("choices") or [])), default=0)
+            for x in ch_inf_cards
+        )
+        non_ch_inf = sum(_card(state, x["card_id"]).get("effect", {}).get("influence", 0) for x in non_ch)
+        pot_inf = state["pool"]["influence"] + non_ch_inf + max_ch_inf
+        return any(4 <= _card(state, m["card_id"])["cost"] <= pot_inf for m in state["market"])
+
+    def play_non_choice_and_utils(*, hold_draws: bool = False) -> None:
+        for _ in range(16):
             if state["status"] != "active":
                 break
             prog = False
             _madness_resolve_discards(state, bot, human)
 
-            # A. Про-трюк «покупка до добора»: если добор в руке вызовет перетасовку, покупаем сильную карту ДО добора
-            if state["pool"]["influence"] >= 3 and bot["hand"]:
-                total_draws_in_hand = sum(
-                    _card(state, x["card_id"]).get("effect", {}).get("draw", 0)
-                    + _card(state, x["card_id"]).get("effect", {}).get("loot", 0)
+            # A. Про-трюк «покупка до добора»: покупаем сильную карту (4+⚡) ДО добора только когда в руке уже нет несыгранного Влияния!
+            if not hold_draws and state["pool"]["influence"] >= 4 and bot["hand"]:
+                has_unplayed_inf = any(
+                    _card(state, x["card_id"]).get("effect", {}).get("influence", 0) > 0
+                    or any(opt.get("influence", 0) > 0 for opt in (_card(state, x["card_id"]).get("choices") or []))
                     for x in bot["hand"]
                 )
-                if total_draws_in_hand > len(bot["deck"]):
+                if not has_unplayed_inf and _has_pure_draw_triggering_reshuffle(bot["hand"]):
                     my_p = _madness_deck_profile(state, bot)
-                    opp_p = _madness_deck_profile(state, human)
+                    opp_p = _madness_deck_profile(state, human, is_self=False)
                     plans = _madness_best_buy_plans(state, bot, human, state["pool"]["influence"], my_p, opp_p, top_k=1)
-                    if plans and plans[0][0] >= 3.2 and plans[0][1]:
+                    if plans and plans[0][0] >= 4.2 and plans[0][1]:
                         m_uid = plans[0][1][0]
-                        if any(m["uid"] == m_uid for m in state["market"]):
+                        cand_m = next((m for m in state["market"] if m["uid"] == m_uid), None)
+                        if cand_m and _card(state, cand_m["card_id"])["cost"] >= 4:
                             buy_market_card(state, uid, m_uid)
                             prog = True
                             continue
 
-            # B. Про-трюк «кража с рынка до добора»
+            # B. Про-трюк «кража с рынка до добора» (карта ложится на верх колоды, и добор сразу тянет её в руку!)
             if state["pool"]["trash"] > 0 and state["pool"]["return_exiled"] > 0:
                 exm = [m for m in state["market"] if _card(state, m["card_id"])["cost"] <= MAX_EXILE_MARKET_COST]
                 if exm:
                     my_p = _madness_deck_profile(state, bot)
-                    opp_p = _madness_deck_profile(state, human)
+                    opp_p = _madness_deck_profile(state, human, is_self=False)
                     best_st = max(
                         exm,
                         key=lambda m: _madness_card_score(_card(state, m["card_id"]), state, bot, human, my_p, opp_p),
@@ -2428,20 +3250,39 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
                         prog = True
                         continue
 
-            # C. Розыгрыш карт без выбора «ИЛИ» (локации -> очистка -> прокрутка -> обычные)
+            # C. Динамический розыгрыш карт без выбора «ИЛИ»
+            # При hold_draws=True откладываем карты с добором/прокруткой, чтобы сначала решить выборы «ИЛИ» и купить карту до перетасовки!
             non_choice = [x for x in bot["hand"] if not _card(state, x["card_id"]).get("choices")]
+            if hold_draws:
+                non_choice = [
+                    x
+                    for x in non_choice
+                    if (
+                        _card(state, x["card_id"]).get("effect", {}).get("draw", 0) == 0
+                        and _card(state, x["card_id"]).get("effect", {}).get("loot", 0) == 0
+                    )
+                    or _card(state, x["card_id"]).get("effect", {}).get("influence", 0) > 0
+                ]
+
             if non_choice:
+                has_steal_setup = (
+                    (state["pool"]["trash"] > 0 or any(_card(state, x["card_id"]).get("effect", {}).get("trash", 0) > 0 for x in non_choice))
+                    and (state["pool"]["return_exiled"] > 0 or any(_card(state, x["card_id"]).get("effect", {}).get("return_exiled", 0) > 0 for x in non_choice))
+                )
+
                 def prio(item: dict[str, Any]) -> int:
                     c = _card(state, item["card_id"])
+                    e = c.get("effect", {})
                     if c["type"] == "location":
                         return 0
-                    if c.get("effect", {}).get("trash", 0) > 0:
+                    if e.get("trash", 0) > 0 or e.get("return_exiled", 0) > 0:
                         return 1
-                    if c.get("effect", {}).get("loot", 0) > 0:
-                        return 2
-                    if c.get("effect", {}).get("draw", 0) > 0:
-                        return 4 if len(bot["deck"]) == 0 else 2
-                    return 3
+                    if e.get("draw", 0) > 0 or e.get("loot", 0) > 0:
+                        # Добор/прокрутку играем позже, если готовим кражу с рынка или ждём покупку при короткой колоде
+                        if has_steal_setup or len(bot["deck"]) <= 1:
+                            return 5
+                        return 2 if e.get("loot", 0) > 0 else 3
+                    return 2
 
                 inst = min(non_choice, key=prio)
                 play_card(state, uid, inst["uid"])
@@ -2449,13 +3290,19 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
                 prog = True
                 continue
 
-            # D. Умная очистка (стартовый мусор -> прокрутка рынка / контр-изгнание угроз)
+            # D. Умная очистка (стартовый мусор -> Послушник из сброса -> анти-кормление рынка)
             if state["pool"]["trash"] > 0:
                 my_p = _madness_deck_profile(state, bot)
-                opp_p = _madness_deck_profile(state, human)
+                opp_p = _madness_deck_profile(state, human, is_self=False)
+                sit = _madness_situation(state, bot, human, my_p, opp_p)
                 tz: str | None = None
                 tu: str | None = None
-                thin_seq = ("starter_follower", "starter_whisper") if turn >= 5 else ("starter_whisper", "starter_follower")
+                # При развитии с длинным горизонтом сначала чистим Шёпот (+1 урона), в гонке/защите — Последователя (+1 влияния)
+                thin_seq = (
+                    ("starter_whisper", "starter_follower")
+                    if (sit["role"] == "develop" and sit["horizon"] >= 4.8)
+                    else ("starter_follower", "starter_whisper")
+                )
                 for cid_t in thin_seq:
                     for z in ("discard", "hand"):
                         found = next((x for x in bot[z] if x["card_id"] == cid_t), None)
@@ -2464,30 +3311,14 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
                             break
                     if tu:
                         break
-                if not tu and turn >= 8:
+                if not tu and (my_p["starters"] <= 2 and (my_p["avg_quality"] >= 2.2 or sit["horizon"] <= 4.5)):
                     found = next((x for x in bot["discard"] if x["card_id"] == STAPLE_CARD_ID), None)
                     if found:
                         tz, tu = "discard", found["uid"]
                 if not tu:
-                    exm = [m for m in state["market"] if _card(state, m["card_id"])["cost"] <= MAX_EXILE_MARKET_COST]
-                    if exm:
-                        top_plan = _madness_best_buy_plans(state, bot, human, state["pool"]["influence"], my_p, opp_p, top_k=1)
-                        protected = set(top_plan[0][1]) if top_plan else set()
-                        cands = [m for m in exm if m["uid"] not in protected] or exm
-                        if state["pool"]["influence"] >= 5 and not any(_card(state, m["card_id"])["cost"] >= 5 for m in state["market"]):
-                            best_d = max(
-                                cands,
-                                key=lambda m: (
-                                    _madness_card_score(_card(state, m["card_id"]), state, human, bot, opp_p, my_p, include_hate=False)
-                                    - 0.5 * _madness_card_score(_card(state, m["card_id"]), state, bot, human, my_p, opp_p, include_hate=False)
-                                ),
-                            )
-                        else:
-                            best_d = max(
-                                cands,
-                                key=lambda m: _madness_card_score(_card(state, m["card_id"]), state, human, bot, opp_p, my_p, include_hate=False),
-                            )
-                        tz, tu = "market", best_d["uid"]
+                    m_ex_uid = _madness_choose_market_exile(state, bot, human, my_p, opp_p, sit)
+                    if m_ex_uid:
+                        tz, tu = "market", m_ex_uid
                 if tu and tz:
                     trash_card(state, uid, tz, tu)
                     _madness_resolve_discards(state, bot, human)
@@ -2497,7 +3328,7 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
             # E. Возврат лучшей изгнанной карты на верх колоды
             if state["pool"]["return_exiled"] > 0 and state["exiled_this_turn"]:
                 my_p = _madness_deck_profile(state, bot)
-                opp_p = _madness_deck_profile(state, human)
+                opp_p = _madness_deck_profile(state, human, is_self=False)
                 best_ex = max(
                     state["exiled_this_turn"],
                     key=lambda x: _madness_card_score(_card(state, x["card_id"]), state, bot, human, my_p, opp_p),
@@ -2510,8 +3341,8 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
             if not prog:
                 break
 
-    def resolve_choice_cards_exact() -> None:
-        """Точный перебор комбинаций карт с выбором «ИЛИ» (до 4 карт = 16 веток)."""
+    def resolve_choice_cards_exact(*, has_held_draws: bool = False) -> None:
+        """Точный перебор комбинаций карт с выбором «ИЛИ» (до 4 карт = 16 веток) с учётом роли, горизонта и всех эффектов."""
         for _ in range(4):
             if state["status"] != "active":
                 break
@@ -2524,10 +3355,22 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
             best_combo = None
             best_score = -1e9
 
+            base_opp_disc = int(human.get("pending_discard", 0))
+            base_destroy = int(state["pool"].get("destroy_loc", 0))
+            base_return = int(state["pool"].get("return_exiled", 0))
+            base_trash = int(state["pool"].get("trash", 0))
+            base_hand_after = len(bot["hand"]) - len(batch)
+            # Честный локальный RNG + Common Random Numbers: перемешиваем копию колоды ОДИН раз для всех веток,
+            # чтобы не подсматривать реальный порядок и не вносить шум между сравниваемыми вариантами «ИЛИ».
+            sim_rng = random.Random(state["uid_seq"] * 53 + state["turn"] * 19 + len(bot["deck"]) * 7)
+            shuffled_deck_template = [dict(x) for x in bot["deck"]]
+            sim_rng.shuffle(shuffled_deck_template)
+
             for combo in itertools.product(*option_lists):
                 sim = _fast_clone_state(state)
                 s_bot = sim["players"][sim["active_idx"]]
                 s_opp = sim["players"][1 - sim["active_idx"]]
+                s_bot["deck"] = [dict(x) for x in shuffled_deck_template]
                 ok = True
                 for inst_orig, cidx in zip(batch, combo):
                     if sim["status"] != "active":
@@ -2544,13 +3387,30 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
                     sc = 10000.0
                 else:
                     my_p = _madness_deck_profile(sim, s_bot)
-                    opp_p = _madness_deck_profile(sim, s_opp)
-                    under_aggro = _madness_is_under_aggro(s_bot, s_opp, opp_p)
+                    opp_p = _madness_deck_profile(sim, s_opp, is_self=False)
+                    sit = _madness_situation(sim, s_bot, s_opp, my_p, opp_p)
+                    role = sit["role"]
+                    horizon = sit["horizon"]
+
+                    # 1. Ценность покупок с полученного Влияния
                     buy_plans = _madness_best_buy_plans(sim, s_bot, s_opp, sim["pool"]["influence"], my_p, opp_p, top_k=1)
                     buy_net = max(0.0, buy_plans[0][0]) if buy_plans else 0.0
-                    inf_w = 0.90 if (turn <= 5 and not under_aggro) else (0.58 if turn <= 7 else 0.32)
-                    dmg_w = 1.05 if (turn <= 4 and not under_aggro) else (1.75 if turn <= 6 else 2.30)
-                    heal_w = 2.3 if under_aggro else (0.5 if s_bot["sanity"] >= 55 else 0.95)
+                    if role == "develop":
+                        inf_w = 0.94 if horizon >= 4.8 else (0.64 if horizon >= 3.4 else 0.32)
+                    elif role == "defend":
+                        inf_w = 0.72 if horizon >= 4.0 else 0.30
+                    else:  # race
+                        inf_w = 0.65 if horizon >= 4.0 else 0.28
+                    if has_held_draws and buy_net > 0:
+                        inf_w *= 1.15
+
+                    # 2. Ценность Урона (с учётом Стражей и destroy_loc)
+                    if role == "race":
+                        dmg_w = 2.30 if horizon <= 3.6 else 1.78
+                    elif role == "defend":
+                        dmg_w = 1.90 if horizon <= 3.6 else 1.45
+                    else:
+                        dmg_w = 1.05 if horizon >= 5.0 else 1.72
                     mad = sim["pool"]["madness"]
                     mad_val = mad * dmg_w
                     guards = [l for l in s_opp["locations"] if _card(sim, l["card_id"]).get("guardian")]
@@ -2560,9 +3420,57 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
                             mad_val += 7.5
                         elif sim["pool"]["destroy_loc"] == 0:
                             mad_val *= 0.35
+
+                    # 3. Ценность Отхила (критична при spike_danger и defend)
+                    if sit["spike_danger"]:
+                        heal_w = 2.65
+                    elif role == "defend":
+                        heal_w = 2.15
+                    elif s_bot["sanity"] >= 55:
+                        heal_w = 0.45
+                    else:
+                        heal_w = 0.95
                     san_gain = (s_bot["sanity"] - bot["sanity"]) * heal_w
-                    extra_cards = (len(s_bot["hand"]) - (len(bot["hand"]) - len(batch))) * 3.8
-                    sc = buy_net * inf_w + mad_val + san_gain + extra_cards + sim["pool"]["trash"] * 1.9
+
+                    # 4. Добор (взвешиваем по качеству оставшихся карт в своей колоде!)
+                    draw_unit = 2.6 + min(2.4, my_p["deck_draw_quality"] * 0.45)
+                    extra_cards = max(0, len(s_bot["hand"]) - base_hand_after) * draw_unit
+
+                    # 5. Очистка (trash)
+                    trash_gain = max(0, sim["pool"]["trash"] - base_trash)
+                    trash_unit = 2.3 if my_p["starters"] >= 2 else (1.5 if sim["pool"]["return_exiled"] > 0 else 0.9)
+                    trash_val = trash_gain * trash_unit
+
+                    # 6. Сброс карты сопернику (opp_discard)
+                    opp_disc_gain = max(0, int(s_opp.get("pending_discard", 0)) - base_opp_disc)
+                    opp_disc_val = opp_disc_gain * (3.2 if (sit["spike_danger"] or role in ("race", "defend")) else 2.2)
+
+                    # 7. Мгновенный снос локации (destroy_loc)
+                    destroy_gain = max(0, int(sim["pool"].get("destroy_loc", 0)) - base_destroy)
+                    destroy_val = 0.0
+                    if destroy_gain > 0 and s_opp["locations"]:
+                        best_threat = max(_location_threat(sim, l) + l["hp"] * 0.35 for l in s_opp["locations"])
+                        destroy_val = destroy_gain * (best_threat + 2.5)
+
+                    # 8. Возврат изгнанной карты (return_exiled)
+                    ret_gain = max(0, int(sim["pool"].get("return_exiled", 0)) - base_return)
+                    ret_val = 0.0
+                    if ret_gain > 0:
+                        if sim["exiled_this_turn"]:
+                            ret_val = ret_gain * 3.8
+                        elif sim["pool"]["trash"] > 0 and any(_card(sim, m["card_id"])["cost"] <= MAX_EXILE_MARKET_COST for m in sim["market"]):
+                            ret_val = ret_gain * 4.8
+
+                    sc = (
+                        buy_net * inf_w
+                        + mad_val
+                        + san_gain
+                        + extra_cards
+                        + trash_val
+                        + opp_disc_val
+                        + destroy_val
+                        + ret_val
+                    )
 
                 if sc > best_score:
                     best_score = sc
@@ -2576,79 +3484,89 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
                 if any(y["uid"] == inst_orig["uid"] for y in bot["hand"]):
                     play_card(state, uid, inst_orig["uid"], choice_idx=cidx)
                     _madness_resolve_discards(state, bot, human)
-            play_non_choice_and_utils()
+            play_non_choice_and_utils(hold_draws=False)
 
-    # 1. Полный розыгрыш руки (обычные + точный перебор выборов «ИЛИ»)
-    play_non_choice_and_utils()
-    resolve_choice_cards_exact()
+    # 1. Динамический розыгрыш руки: при короткой колоде и выборе «ИЛИ» на Влияние
+    #    сначала набираем Влияние (включая «ИЛИ»), покупаем карту ДО перетасовки, и только потом добираем!
+    hold_draws = _should_hold_draws_for_choices()
+    if hold_draws:
+        play_non_choice_and_utils(hold_draws=True)
+        resolve_choice_cards_exact(has_held_draws=True)
+        play_non_choice_and_utils(hold_draws=False)
+        resolve_choice_cards_exact(has_held_draws=False)
+    else:
+        play_non_choice_and_utils(hold_draws=False)
+        resolve_choice_cards_exact(has_held_draws=False)
 
-    # 2. Предпокупочные жертвы (запуск exiled-комбо дешёвой жертвой, чистка Фанатиком, разгон влияния, добор)
-    if state["status"] == "active":
-        unfired = _madness_unfired_exiled_gain(state, bot, human)
-        if unfired >= 3.0:
-            for cid_e in (STAPLE_CARD_ID, "cult_zealot", "eld_totem", "inv_informant"):
-                found = next((x for x in bot["in_play"] if x["card_id"] == cid_e), None)
-                if found and (cid_e != STAPLE_CARD_ID or turn >= 4):
-                    sacrifice_card(state, uid, "in_play", found["uid"])
-                    _madness_resolve_discards(state, bot, human)
-                    play_non_choice_and_utils()
-                    resolve_choice_cards_exact()
-                    break
+    def run_horizon_sacrifices(phase: str) -> bool:
+        """Универсальный отбор жертв на основе горизонта партии, плотности колоды, спасения и exiled-комбо."""
+        did_any = False
+        for _ in range(8):
+            if state["status"] != "active":
+                break
+            _madness_resolve_discards(state, bot, human)
+            my_p = _madness_deck_profile(state, bot, is_self=True)
+            opp_p = _madness_deck_profile(state, human, is_self=False)
+            sit = _madness_situation(state, bot, human, my_p, opp_p)
+            base_buy_net = 0.0
+            if phase == "pre_buy":
+                bp = _madness_best_buy_plans(state, bot, human, state["pool"]["influence"], my_p, opp_p, top_k=1)
+                base_buy_net = max(0.0, bp[0][0]) if bp else 0.0
 
-        my_p = _madness_deck_profile(state, bot)
-        if turn <= 7 and my_p["starters"] >= 2 and any(x["card_id"] in ("starter_follower", "starter_whisper") for x in bot["discard"]):
-            z_inst = next((x for x in bot["in_play"] if x["card_id"] == "cult_zealot"), None)
-            if z_inst:
-                sacrifice_card(state, uid, "in_play", z_inst["uid"])
-                _madness_resolve_discards(state, bot, human)
-                play_non_choice_and_utils()
-                resolve_choice_cards_exact()
-
-        if state["status"] == "active" and state["pool"]["influence"] >= 3:
-            my_p = _madness_deck_profile(state, bot)
-            opp_p = _madness_deck_profile(state, human)
-            base_plans = _madness_best_buy_plans(state, bot, human, state["pool"]["influence"], my_p, opp_p, top_k=1)
-            base_net = base_plans[0][0] if base_plans else 0.0
+            best_cand: tuple[float, str, str] | None = None
             for z in ("in_play", "locations"):
-                sac_done = False
-                for x in list(bot[z]):
-                    if not any(y["uid"] == x["uid"] for y in bot[z]):
-                        continue
+                for x in bot[z]:
                     c = _card(state, x["card_id"])
-                    ai = c.get("sacrifice", {}).get("influence", 0)
-                    if ai > 0 and ((z == "in_play" and c["cost"] <= 3) or (z == "locations" and c["cost"] <= 4)):
-                        new_plans = _madness_best_buy_plans(state, bot, human, state["pool"]["influence"] + ai, my_p, opp_p, top_k=1)
-                        new_net = new_plans[0][0] if new_plans else 0.0
-                        need_gain = 6.2 if z == "in_play" else 10.0
-                        if (new_net - base_net) + _madness_unfired_exiled_gain(state, bot, human) >= need_gain:
-                            sacrifice_card(state, uid, z, x["uid"])
-                            _madness_resolve_discards(state, bot, human)
-                            play_non_choice_and_utils()
-                            resolve_choice_cards_exact()
-                            sac_done = True
-                            break
-                if sac_done:
-                    break
+                    sac = c.get("sacrifice") or {}
+                    if not _has_any_effect(sac):
+                        continue
+                    # В предпокупочной фазе жжём только то, что влияет на покупки/добор/чистку/exiled-комбо (или в бесплатный возврат)
+                    if phase == "pre_buy":
+                        useful_pre = (
+                            sac.get("influence", 0) > 0
+                            or sac.get("trash", 0) > 0
+                            or sac.get("draw", 0) > 0
+                            or (not state["turn_flags"].get("exiled") and _madness_unfired_exiled_gain(state, bot, human, my_p, opp_p, sit) >= 2.4)
+                        )
+                        if not useful_pre:
+                            continue
+                    net = _madness_sacrifice_net_value(
+                        state, bot, human, z, x, my_p, opp_p, sit, phase=phase, base_buy_net=base_buy_net
+                    )
+                    if best_cand is None or net > best_cand[0]:
+                        best_cand = (net, z, x["uid"])
 
-        if state["status"] == "active" and (turn >= 6 or human["sanity"] <= 20):
-            for x in list(bot["in_play"]):
-                if state["status"] != "active":
-                    break
-                if not any(y["uid"] == x["uid"] for y in bot["in_play"]):
-                    continue
-                c = _card(state, x["card_id"])
-                if c.get("sacrifice", {}).get("draw", 0) > 0:
-                    if (c["cost"] <= 2 and turn >= 6) or turn >= 9 or human["sanity"] <= 18:
-                        sacrifice_card(state, uid, "in_play", x["uid"])
-                        _madness_resolve_discards(state, bot, human)
-                        play_non_choice_and_utils()
-                        resolve_choice_cards_exact()
+            threshold = 1.15 if phase == "pre_buy" else 0.65
+            if best_cand is None or best_cand[0] < threshold:
+                break
 
-    # 3. Оптимальный knapsack-подбор покупок с рынка
+            _, best_z, best_uid = best_cand
+            if not any(y["uid"] == best_uid for y in bot[best_z]):
+                break
+            sacrifice_card(state, uid, best_z, best_uid)
+            _madness_resolve_discards(state, bot, human)
+            did_any = True
+            # Если жертва дала добор, очистку, возврат или комбо — сразу доигрываем пришедшее!
+            if state["status"] == "active" and (
+                bot["hand"] or state["pool"]["trash"] > 0 or state["pool"]["return_exiled"] > 0
+            ):
+                play_non_choice_and_utils(hold_draws=False)
+                resolve_choice_cards_exact(has_held_draws=False)
+            # После каждой жертвы в post_buy проверяем, не открылся ли гарантированный летал!
+            if phase == "post_buy" and state["status"] == "active":
+                if _madness_check_exact_lethal(state, bot, human) is not None:
+                    break
+        return did_any
+
+    # 2. Предпокупочные жертвы (горизонтная оценка: влияние, чистка, добор, универсальный запуск exiled-комбо)
+    if state["status"] == "active":
+        run_horizon_sacrifices("pre_buy")
+
+    # 3. Оптимальный knapsack-подбор покупок с рынка (с горизонтной защитой от захламления)
     if state["status"] == "active" and state["pool"]["influence"] > 0:
         _madness_resolve_discards(state, bot, human)
         my_p = _madness_deck_profile(state, bot)
-        opp_p = _madness_deck_profile(state, human)
+        opp_p = _madness_deck_profile(state, human, is_self=False)
         plans = _madness_best_buy_plans(state, bot, human, state["pool"]["influence"], my_p, opp_p, top_k=1)
         if plans and plans[0][0] > 0.0:
             _, chosen_uids, buy_staple = plans[0]
@@ -2659,7 +3577,7 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
                 buy_staple_card(state, uid)
             if state["status"] == "active" and state["pool"]["influence"] >= 2:
                 my_p = _madness_deck_profile(state, bot)
-                opp_p = _madness_deck_profile(state, human)
+                opp_p = _madness_deck_profile(state, human, is_self=False)
                 extra = _madness_best_buy_plans(state, bot, human, state["pool"]["influence"], my_p, opp_p, top_k=1)
                 if extra and extra[0][0] > 0.8:
                     for m_uid in extra[0][1]:
@@ -2692,59 +3610,9 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
                 _finish_turn_cycle(state)
             return
 
-    # 5. Пост-покупочные жертвы (сжатие Послушника, снос Стража, давление сбросом)
+    # 5. Пост-покупочные жертвы (горизонтный эндшпиль: 3-8⚡ карты, сжатие Послушника, снос Стража, добор/сброс/отхил)
     if state["status"] == "active":
-        sac_happened = False
-        if (turn >= 5 and len(_all_player_cards(bot)) >= 13) or turn >= 6:
-            for x in list(bot["in_play"]):
-                if state["status"] != "active":
-                    break
-                if x["card_id"] == STAPLE_CARD_ID and any(y["uid"] == x["uid"] for y in bot["in_play"]):
-                    sacrifice_card(state, uid, "in_play", x["uid"])
-                    _madness_resolve_discards(state, bot, human)
-                    sac_happened = True
-
-        if state["status"] == "active" and _has_guardian(state, human):
-            guards = [l for l in human["locations"] if _card(state, l["card_id"]).get("guardian")]
-            if len(guards) == 1 and state["pool"]["destroy_loc"] == 0 and state["pool"]["madness"] < guards[0]["hp"]:
-                for z in ("in_play", "locations"):
-                    for x in list(bot[z]):
-                        if state["status"] != "active" or not any(y["uid"] == x["uid"] for y in bot[z]):
-                            continue
-                        c = _card(state, x["card_id"])
-                        sac = c.get("sacrifice", {})
-                        if sac.get("destroy_loc", 0) > 0 and c["id"] != "eld_cthulhu" and (state["pool"]["madness"] + sac.get("madness", 0)) >= 8:
-                            sacrifice_card(state, uid, z, x["uid"])
-                            _madness_resolve_discards(state, bot, human)
-                            sac_happened = True
-                            break
-                    if state["pool"]["destroy_loc"] > 0:
-                        break
-
-        if state["status"] == "active" and turn >= 7 and human["sanity"] <= 20 and not _has_guardian(state, human):
-            for x in list(bot["in_play"]):
-                if state["status"] != "active" or not any(y["uid"] == x["uid"] for y in bot["in_play"]):
-                    continue
-                c = _card(state, x["card_id"])
-                if c["cost"] <= 2 and c.get("sacrifice", {}).get("madness", 0) >= 2:
-                    sacrifice_card(state, uid, "in_play", x["uid"])
-                    _madness_resolve_discards(state, bot, human)
-                    sac_happened = True
-
-        if state["status"] == "active" and turn >= 8 and human["pending_discard"] < MAX_OPP_DISCARD_PER_TURN:
-            for x in list(bot["in_play"]):
-                if state["status"] != "active" or not any(y["uid"] == x["uid"] for y in bot["in_play"]):
-                    continue
-                c = _card(state, x["card_id"])
-                if c.get("sacrifice", {}).get("opp_discard", 0) > 0 and (c["cost"] <= 3 or human["sanity"] <= 22 or bot["sanity"] <= 22):
-                    sacrifice_card(state, uid, "in_play", x["uid"])
-                    _madness_resolve_discards(state, bot, human)
-                    sac_happened = True
-                    break
-
-        if sac_happened and bot["hand"] and state["status"] == "active":
-            play_non_choice_and_utils()
-            resolve_choice_cards_exact()
+        run_horizon_sacrifices("post_buy")
 
     # 6. Отложенный оптимальный destroy_loc + честные Monte Carlo роллауты для боевой фазы
     if state["status"] == "active":
@@ -2782,7 +3650,7 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
                     combat_plans: list[list[str]] = [[], [kng_sorted[0]["uid"]]]
                     if len(kng_sorted) >= 2 and (kng_sorted[0]["hp"] + kng_sorted[1]["hp"]) <= state["pool"]["madness"]:
                         combat_plans.append([kng_sorted[0]["uid"], kng_sorted[1]["uid"]])
-                    best_plan = max(combat_plans, key=lambda p: _madness_combat_rollout(state, uid, p, n_rollouts=10))
+                    best_plan = _madness_pick_combat_plan_rollout(state, uid, combat_plans, n_rollouts=8, plies=4)
                     for lu in best_plan:
                         if state["status"] == "active" and any(l["uid"] == lu for l in human["locations"]):
                             attack_location(state, uid, lu)
