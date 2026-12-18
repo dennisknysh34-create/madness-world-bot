@@ -4,7 +4,10 @@
   const DEFAULTS = {
     myAnimSpeed: "normal",   // off | fast | normal | slow
     oppAnimSpeed: "normal",  // skip | fast | normal | slow
-    cardFx: true,            // активные анимации на картах (дыхание, свечение, блики)
+    autoStrike: true,        // авто-удар в конце хода (только если путь не перекрыт Стражем)
+    cardFx: true,            // активные анимации на картах (дыхание, световые ауры)
+    uiBlur: true,            // размытие интерфейса (backdrop-filter)
+    card3dGlare: true,       // 3D-наклон и живой стеклянный блик на просмотре карты
     musicEnabled: true,      // фоновый дарк-эмбиент
     musicVolume: 0.45,       // 0.0 .. 1.0
     sfxEnabled: true,        // звуки карт и эффектов
@@ -40,7 +43,10 @@
 
     if (!(current.myAnimSpeed in MY_SPEED_MULT)) current.myAnimSpeed = DEFAULTS.myAnimSpeed;
     if (!(current.oppAnimSpeed in OPP_SPEED_MULT)) current.oppAnimSpeed = DEFAULTS.oppAnimSpeed;
+    current.autoStrike = Boolean(current.autoStrike);
     current.cardFx = Boolean(current.cardFx);
+    current.uiBlur = Boolean(current.uiBlur);
+    current.card3dGlare = Boolean(current.card3dGlare);
     current.musicEnabled = Boolean(current.musicEnabled);
     current.sfxEnabled = Boolean(current.sfxEnabled);
     const v = Number(current.musicVolume);
@@ -59,6 +65,8 @@
   function applyToDom() {
     if (document.body) {
       document.body.classList.toggle("no-card-fx", !current.cardFx);
+      document.body.classList.toggle("no-ui-blur", !current.uiBlur);
+      document.body.classList.toggle("no-card-3d", !current.card3dGlare);
     }
   }
 
