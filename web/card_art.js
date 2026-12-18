@@ -89,15 +89,16 @@
     `;
   }
 
-  function render(cardId, faction) {
+  function render(cardId, faction, opts = {}) {
     const u = `a${++artUidSeq}`;
     const key = String(cardId || "").toLowerCase();
     const imgUrl = artManifest[key];
 
     if (imgUrl) {
+      const lazyAttr = opts && opts.lazy ? ` loading="lazy"` : "";
       return `
         <div class="full-art-stage">
-          <img class="full-art-img art-breathe" src="${imgUrl}" alt="" />
+          <img class="full-art-img art-breathe" src="${imgUrl}" alt="" decoding="async"${lazyAttr} />
           ${buildOpticalLayer(key, faction)}
         </div>
       `;
