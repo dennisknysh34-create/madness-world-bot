@@ -137,9 +137,8 @@ def load_catalogs_by_ruleset() -> dict[str, list[dict[str, Any]]]:
         )
         result[rs] = items
     logger.info(
-        "Собраны каталоги карт для галереи: classic=%d, rebalance=%d",
-        len(result.get("classic", [])),
-        len(result.get("rebalance", [])),
+        "Собран каталог карт для галереи: %d карт",
+        len(result.get(cards_db.DEFAULT_RULESET, [])),
     )
     return result
 
@@ -508,8 +507,6 @@ def process_match_progress(state: dict[str, Any], viewer_id: int) -> list[dict[s
 
 
 async def handle_health(request: web.Request) -> web.Response:
-    classic_cat = catalogs_by_ruleset.get("classic", catalog_cards)
-    rebal_cat = catalogs_by_ruleset.get("rebalance", [])
     db_ok = await asyncio.to_thread(db.ping)
     return json_ok(
         {
@@ -519,14 +516,9 @@ async def handle_health(request: web.Request) -> web.Response:
             "db_ok": db_ok,
             "arts_loaded": len(art_manifest),
             "boards_loaded": len(board_manifest),
-            "catalog_cards": len(classic_cat),
-            "catalog_classic": len(classic_cat),
-            "catalog_rebalance": len(rebal_cat),
+            "catalog_cards": len(catalog_cards),
             "missing_arts": [
-                c["card_id"] for c in classic_cat if c["card_id"] not in art_manifest
-            ],
-            "missing_arts_rebalance": [
-                c["card_id"] for c in rebal_cat if c["card_id"] not in art_manifest
+                c["card_id"] for c in catalog_cards if c["card_id"] not in art_manifest
             ],
         }
     )
@@ -1125,15 +1117,28 @@ async def on_cleanup(app: web.Application) -> None:
     db.close()
 
 
+@web.middleware
+async def api_json_error_middleware(request: web.Request, handler: Any) -> web.StreamResponse:
+    try:
+        return await handler(request)
+    except web.HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Unhandled error on %s %s", request.method, request.path)
+        if request.path.startswith("/api/"):
+            return json_err(f"Внутренняя ошибка сервера ({type(exc).__name__}).", status=500)
+        raise
+
+
 def create_app() -> web.Application:
     global art_manifest, board_manifest, catalog_cards, catalogs_by_ruleset, ambient_audio_url, sfx_manifest
     art_manifest, board_manifest = optimize_assets()
     catalogs_by_ruleset = load_catalogs_by_ruleset()
-    catalog_cards = catalogs_by_ruleset.get("classic", [])
+    catalog_cards = catalogs_by_ruleset.get(cards_db.DEFAULT_RULESET, [])
     ambient_audio_url = find_ambient_audio()
     sfx_manifest = find_sfx_files()
 
-    app = web.Application()
+    app = web.Application(middlewares=[api_json_error_middleware])
     app.on_startup.append(on_startup)
     app.on_cleanup.append(on_cleanup)
 
