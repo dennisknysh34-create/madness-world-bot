@@ -109,7 +109,8 @@
     prevSanity: { me: null, opp: null },
     prevPool: { influence: 0, madness: 0, trash: 0 },
     prevHandUids: new Set(),
-    lastMarketSig: "",
+    lastMarketUids: "",
+    lastHandUids: "",
     lastEventId: 0,
     replaying: false,
     skipReplayFlag: false,
@@ -134,11 +135,25 @@
       .trim();
   }
 
-  function renderCardArt(cardId, faction) {
+  function renderCardArt(cardId, faction, opts) {
     if (window.CardArt && typeof window.CardArt.render === "function") {
-      return window.CardArt.render(cardId, faction);
+      return window.CardArt.render(cardId, faction, opts);
     }
     return "";
+  }
+
+  function isAutoStrikeEnabled() {
+    if (window.GameSettings && typeof window.GameSettings.get === "function") {
+      return Boolean(window.GameSettings.get().autoStrike);
+    }
+    return true;
+  }
+
+  function isCard3dEnabled() {
+    if (window.GameSettings && typeof window.GameSettings.get === "function") {
+      return Boolean(window.GameSettings.get().card3dGlare);
+    }
+    return true;
   }
 
   function injectStaticIcons() {
@@ -814,7 +829,7 @@
   function startPolling() {
     stopPolling();
     store.pollTimer = setInterval(async () => {
-      if (!store.roomCode || !store.game || store.replaying) return;
+      if (document.hidden || !store.roomCode || !store.game || store.replaying) return;
       const st = store.game;
       if (st.status === "finished" || st.status === "cancelled") {
         stopPolling();
@@ -965,7 +980,8 @@
     store.selectedHandUid = null;
     store.lastEventId = 0;
     store.prevHandUids = new Set();
-    store.lastMarketSig = "";
+    store.lastMarketUids = "";
+    store.lastHandUids = "";
     store.prevSanity = { me: null, opp: null };
     store.prevPool = { influence: 0, madness: 0, trash: 0 };
     showView("lobby");
@@ -1037,7 +1053,8 @@
       store.roomCode = data.code;
       store.lastEventId = 0;
       store.prevHandUids = new Set();
-      store.lastMarketSig = "";
+      store.lastMarketUids = "";
+    store.lastHandUids = "";
       store.prevSanity = { me: null, opp: null };
       if (store.boardPref === "random") applyBoard(true);
       showView("game");
@@ -1077,7 +1094,8 @@
       store.roomCode = data.code;
       store.lastEventId = 0;
       store.prevHandUids = new Set();
-      store.lastMarketSig = "";
+      store.lastMarketUids = "";
+    store.lastHandUids = "";
       store.prevSanity = { me: null, opp: null };
       if (store.boardPref === "random") applyBoard(true);
       showView("game");
@@ -1192,7 +1210,7 @@
     return `
       <div class="${classes.join(" ")}" data-uid="${esc(card.uid)}" ${delayStyle}>
         <div class="tcg-full-bg">
-          ${renderCardArt(card.card_id, card.faction)}
+          ${renderCardArt(card.card_id, card.faction, { lazy: Boolean(opts.galleryMode) })}
         </div>
         <div class="tcg-scrim"></div>
         <div class="tcg-top-bar">
@@ -1271,10 +1289,10 @@
   }
 
   function logRowClass(line) {
-    if (/^Комбо /i.test(line)) return "log-combo";
-    if (/^Жертва /i.test(line)) return "log-sac";
+    if (/^Комбо/i.test(line)) return "log-combo";
+    if (/^Жертва/i.test(line)) return "log-sac";
     if (/(наносит \d+ урона|разрушает локацию|сводит соперника с ума)/i.test(line)) return "log-dmg";
-    if (/(покупает|нанимает) /i.test(line)) return "log-buy";
+    if (/(покупает|нанимает)/i.test(line)) return "log-buy";
     return "";
   }
 
@@ -1381,6 +1399,206 @@
     $("gallery-modal").classList.remove("hidden");
   }
 
+  /* =========================
+     2.5D ИНТЕРАКТИВНОЕ СТЕКЛО И ГИРОСКОП (ТОЛЬКО ПРИ ПРОСМОТРЕ КАРТЫ)
+     ========================= */
+  const preview3d = {
+    el: null,
+    isMythic: false,
+    active: false,
+    pointerDown: false,
+    rafId: 0,
+    targetRx: 0,
+    targetRy: 0,
+    targetGx: 50,
+    targetGy: 28,
+    targetGop: 0.14,
+    targetHolo: 0,
+    baseBeta: null,
+    baseGamma: null,
+    usingTgGyro: false,
+    tgHandler: null,
+    winHandler: null,
+    cleanupPointer: null,
+  };
+
+  function _applyPreview3dVars() {
+    preview3d.rafId = 0;
+    const el = preview3d.el;
+    if (!el) return;
+    el.style.setProperty("--rx", `${preview3d.targetRx.toFixed(2)}deg`);
+    el.style.setProperty("--ry", `${preview3d.targetRy.toFixed(2)}deg`);
+    el.style.setProperty("--gx", `${preview3d.targetGx.toFixed(1)}%`);
+    el.style.setProperty("--gy", `${preview3d.targetGy.toFixed(1)}%`);
+    const angle = 132 + preview3d.targetRy * 2.2 - preview3d.targetRx * 1.4;
+    el.style.setProperty("--glare-angle", `${angle.toFixed(1)}deg`);
+    el.style.setProperty("--g-op", preview3d.targetGop.toFixed(3));
+    el.style.setProperty("--holo-op", preview3d.targetHolo.toFixed(3));
+  }
+
+  function _schedulePreview3d(rx, ry, intensity) {
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    preview3d.targetRx = clamp(rx, -14, 14);
+    preview3d.targetRy = clamp(ry, -14, 14);
+    // Свет скользит по стеклу противоположно наклону
+    preview3d.targetGx = clamp(50 - preview3d.targetRy * 3.1, 8, 92);
+    preview3d.targetGy = clamp(42 + preview3d.targetRx * 3.1, 8, 92);
+    const mag = clamp(intensity, 0, 1);
+    preview3d.targetGop = 0.14 + mag * 0.72;
+    preview3d.targetHolo = preview3d.isMythic ? mag * 0.78 : 0;
+    if (!preview3d.rafId) {
+      preview3d.rafId = requestAnimationFrame(_applyPreview3dVars);
+    }
+  }
+
+  function _resetPreview3dRest() {
+    if (preview3d.el) preview3d.el.classList.remove("is-tilting");
+    _schedulePreview3d(0, 0, 0);
+  }
+
+  function stopPreview3D() {
+    if (preview3d.rafId) {
+      cancelAnimationFrame(preview3d.rafId);
+      preview3d.rafId = 0;
+    }
+    if (preview3d.cleanupPointer) {
+      try { preview3d.cleanupPointer(); } catch (_) {}
+      preview3d.cleanupPointer = null;
+    }
+    if (preview3d.usingTgGyro && tg) {
+      try {
+        if (preview3d.tgHandler && typeof tg.offEvent === "function") {
+          tg.offEvent("deviceOrientationChanged", preview3d.tgHandler);
+        }
+        if (tg.DeviceOrientation && typeof tg.DeviceOrientation.stop === "function") {
+          tg.DeviceOrientation.stop();
+        }
+      } catch (_) {}
+    }
+    if (preview3d.winHandler) {
+      window.removeEventListener("deviceorientation", preview3d.winHandler);
+      preview3d.winHandler = null;
+    }
+    preview3d.usingTgGyro = false;
+    preview3d.tgHandler = null;
+    preview3d.pointerDown = false;
+    preview3d.active = false;
+    preview3d.baseBeta = null;
+    preview3d.baseGamma = null;
+    preview3d.el = null;
+  }
+
+  function startPreview3D(wrapEl, isMythic) {
+    stopPreview3D();
+    if (!wrapEl || !isCard3dEnabled() || document.hidden) return;
+    preview3d.el = wrapEl;
+    preview3d.isMythic = Boolean(isMythic);
+    preview3d.active = true;
+    preview3d.baseBeta = null;
+    preview3d.baseGamma = null;
+
+    // 1. Взаимодействие от пальца / курсора
+    const updateFromClient = (clientX, clientY) => {
+      const rect = wrapEl.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const nx = ((clientX - rect.left) / rect.width) * 2 - 1; // -1..1
+      const ny = ((clientY - rect.top) / rect.height) * 2 - 1; // -1..1
+      const rx = -ny * 13;
+      const ry = nx * 13;
+      const mag = Math.min(1, Math.hypot(nx, ny));
+      wrapEl.classList.add("is-tilting");
+      _schedulePreview3d(rx, ry, Math.max(0.28, mag));
+    };
+
+    const onPointerDown = (e) => {
+      preview3d.pointerDown = true;
+      try { wrapEl.setPointerCapture(e.pointerId); } catch (_) {}
+      updateFromClient(e.clientX, e.clientY);
+    };
+    const onPointerMove = (e) => {
+      if (preview3d.pointerDown || e.pointerType === "mouse") {
+        updateFromClient(e.clientX, e.clientY);
+      }
+    };
+    const onPointerUp = () => {
+      preview3d.pointerDown = false;
+      _resetPreview3dRest();
+    };
+
+    wrapEl.addEventListener("pointerdown", onPointerDown);
+    wrapEl.addEventListener("pointermove", onPointerMove);
+    wrapEl.addEventListener("pointerup", onPointerUp);
+    wrapEl.addEventListener("pointercancel", onPointerUp);
+    wrapEl.addEventListener("pointerleave", onPointerUp);
+    preview3d.cleanupPointer = () => {
+      wrapEl.removeEventListener("pointerdown", onPointerDown);
+      wrapEl.removeEventListener("pointermove", onPointerMove);
+      wrapEl.removeEventListener("pointerup", onPointerUp);
+      wrapEl.removeEventListener("pointercancel", onPointerUp);
+      wrapEl.removeEventListener("pointerleave", onPointerUp);
+    };
+
+    // 2. Гироскоп телефона (только пока открыта модалка просмотра карты!)
+    const applyGyroDeg = (betaDeg, gammaDeg) => {
+      if (!preview3d.active || preview3d.pointerDown) return;
+      if (!Number.isFinite(betaDeg) || !Number.isFinite(gammaDeg)) return;
+      if (preview3d.baseBeta === null) {
+        preview3d.baseBeta = betaDeg;
+        preview3d.baseGamma = gammaDeg;
+        return;
+      }
+      // Медленная адаптация базового угла, чтобы не застревало при смене позы
+      const dBeta = betaDeg - preview3d.baseBeta;
+      const dGamma = gammaDeg - preview3d.baseGamma;
+      preview3d.baseBeta += dBeta * 0.015;
+      preview3d.baseGamma += dGamma * 0.015;
+
+      const rx = -dBeta * 0.55;
+      const ry = dGamma * 0.55;
+      const mag = Math.min(1, Math.hypot(rx, ry) / 11);
+      if (mag > 0.04) {
+        wrapEl.classList.add("is-tilting");
+        _schedulePreview3d(rx, ry, mag);
+      }
+    };
+
+    const hasTgOrientation = Boolean(
+      tg && tg.DeviceOrientation && typeof tg.DeviceOrientation.start === "function" && typeof tg.onEvent === "function"
+    );
+    if (hasTgOrientation) {
+      preview3d.tgHandler = () => {
+        const o = tg.DeviceOrientation;
+        if (!o) return;
+        // Telegram DeviceOrientation отдаёт beta/gamma в радианах
+        const betaDeg = Number(o.beta) * (180 / Math.PI);
+        const gammaDeg = Number(o.gamma) * (180 / Math.PI);
+        applyGyroDeg(betaDeg, gammaDeg);
+      };
+      try {
+        tg.onEvent("deviceOrientationChanged", preview3d.tgHandler);
+        tg.DeviceOrientation.start({ refresh_rate: 60, need_absolute: false });
+        preview3d.usingTgGyro = true;
+      } catch (_) {
+        preview3d.usingTgGyro = false;
+      }
+    } else if (
+      typeof window.DeviceOrientationEvent !== "undefined" &&
+      typeof window.DeviceOrientationEvent.requestPermission !== "function"
+    ) {
+      // На Android/десктопе без iOS-запроса разрешений
+      preview3d.winHandler = (e) => {
+        if (e.beta == null || e.gamma == null) return;
+        applyGyroDeg(Number(e.beta), Number(e.gamma));
+      };
+      window.addEventListener("deviceorientation", preview3d.winHandler, { passive: true });
+    }
+  }
+
+  function closeCardModal() {
+    stopPreview3D();
+    $("card-modal").classList.add("hidden");
+  }
+
   function openCardModal(card, context = "view") {
     const st = store.game;
     const effRows = getEffectRows(card.effect);
@@ -1445,9 +1663,14 @@
         <h3>${esc(card.name)}</h3>
         <button id="btn-close-card-modal" class="icon-btn icon-btn-sm">✕</button>
       </div>
-      <div class="preview-art-wrap ${mythicClass}">
-        ${renderCardArt(card.card_id, card.faction)}
+      <div class="preview-art-stage">
+        <div class="preview-art-wrap ${mythicClass}" id="preview-art-card">
+          ${renderCardArt(card.card_id, card.faction)}
+          ${card.cost >= 6 ? `<div class="preview-holo-foil"></div>` : ""}
+          <div class="preview-glass-glare"></div>
+        </div>
       </div>
+      <div class="preview-3d-hint">Поверните телефон или проведите пальцем по карте</div>
       <div class="preview-meta-row">
         <span class="preview-faction-pill">${esc(card.faction_name)}</span>
         <span class="preview-cost-pill">Цена: ${card.cost} Влияния</span>
@@ -1476,21 +1699,22 @@
     `;
 
     $("card-modal").classList.remove("hidden");
-    $("btn-close-card-modal").onclick = () => $("card-modal").classList.add("hidden");
+    startPreview3D($("preview-art-card"), card.cost >= 6);
+    $("btn-close-card-modal").onclick = () => closeCardModal();
 
     const buyBtn = $("btn-modal-buy");
-    if (buyBtn) buyBtn.onclick = () => { $("card-modal").classList.add("hidden"); haptic("medium"); sendAction({ action: "buy", uid: card.uid }); };
+    if (buyBtn) buyBtn.onclick = () => { closeCardModal(); haptic("medium"); sendAction({ action: "buy", uid: card.uid }); };
 
     const trashMarketBtn = $("btn-modal-trash-market");
-    if (trashMarketBtn) trashMarketBtn.onclick = () => { $("card-modal").classList.add("hidden"); haptic("warning"); sendAction({ action: "trash", zone: "market", uid: card.uid }); };
+    if (trashMarketBtn) trashMarketBtn.onclick = () => { closeCardModal(); haptic("warning"); sendAction({ action: "trash", zone: "market", uid: card.uid }); };
 
     const playBtn = $("btn-modal-play");
-    if (playBtn) playBtn.onclick = () => { $("card-modal").classList.add("hidden"); store.selectedHandUid = null; haptic("light"); sendAction({ action: "play", uid: card.uid }); };
+    if (playBtn) playBtn.onclick = () => { closeCardModal(); store.selectedHandUid = null; haptic("light"); sendAction({ action: "play", uid: card.uid }); };
 
     $("card-modal-body").querySelectorAll("[data-modal-choice]").forEach((btn) => {
       btn.onclick = () => {
         const idx = Number(btn.getAttribute("data-modal-choice"));
-        $("card-modal").classList.add("hidden");
+        closeCardModal();
         store.selectedHandUid = null;
         haptic("medium");
         sendAction({ action: "play", uid: card.uid, choice_idx: idx });
@@ -1498,12 +1722,12 @@
     });
 
     const trashBtn = $("btn-modal-trash");
-    if (trashBtn) trashBtn.onclick = () => { $("card-modal").classList.add("hidden"); store.selectedHandUid = null; haptic("warning"); sendAction({ action: "trash", zone: "hand", uid: card.uid }); };
+    if (trashBtn) trashBtn.onclick = () => { closeCardModal(); store.selectedHandUid = null; haptic("warning"); sendAction({ action: "trash", zone: "hand", uid: card.uid }); };
 
     const sacBtn = $("btn-modal-sacrifice");
     if (sacBtn) {
       sacBtn.onclick = () => {
-        $("card-modal").classList.add("hidden");
+        closeCardModal();
         haptic("heavy");
         sendAction({ action: "sacrifice", zone: context === "my_loc" ? "locations" : "in_play", uid: card.uid });
       };
@@ -1706,12 +1930,21 @@
       }
       return { card, extra };
     });
-    const marketSig = marketItems.map((x) => `${x.card.uid}:${x.extra}`).join("|");
-    if (marketSig !== store.lastMarketSig) {
-      store.lastMarketSig = marketSig;
-      $("market-cards").innerHTML = marketItems
+    const marketUids = marketItems.map((x) => x.card.uid).join("|");
+    const marketWrap = $("market-cards");
+    if (marketUids !== store.lastMarketUids || marketWrap.children.length !== marketItems.length) {
+      store.lastMarketUids = marketUids;
+      marketWrap.innerHTML = marketItems
         .map((x) => renderTcgCard(x.card, { showCost: true, extraClass: x.extra }))
         .join("");
+    } else {
+      for (let i = 0; i < marketItems.length; i++) {
+        const el = marketWrap.children[i];
+        if (!el) continue;
+        const ex = marketItems[i].extra;
+        el.classList.toggle("affordable", ex === "affordable");
+        el.classList.toggle("trash-target", ex === "trash-target");
+      }
     }
 
     // 3. Мои локации и сыгранные карты
@@ -1820,8 +2053,7 @@
     endBtn.disabled = !st.is_my_turn || pendingDiscard > 0;
     const autoMad = st.is_my_turn && pendingDiscard === 0 ? (st.pool.madness || 0) : 0;
     const oppGuarded = Boolean(st.opponent && st.opponent.has_guardian);
-    const canKillGuard = oppGuarded && (st.opponent.locations || []).some((l) => l.guardian && l.hp <= autoMad);
-    const willAutoStrike = autoMad > 0 && (!oppGuarded || canKillGuard);
+    const willAutoStrike = autoMad > 0 && isAutoStrikeEnabled() && !oppGuarded;
     endBtn.classList.toggle("auto-strike", willAutoStrike);
     if (!st.is_my_turn) {
       endBtn.textContent = "Ход врага";
@@ -1847,35 +2079,54 @@
     turnBadge.textContent = st.is_my_turn ? `Ход ${st.turn} · Ваш` : `Ход ${st.turn} · Враг`;
     turnBadge.classList.toggle("wait", !st.is_my_turn);
 
-    let newCardCounter = 0;
-    const nextHandUids = new Set();
-    $("my-hand").innerHTML = (st.me.hand || [])
-      .map((card) => {
-        nextHandUids.add(card.uid);
-        const isNewCard = !store.prevHandUids.has(card.uid);
-        const delay = isNewCard ? newCardCounter++ * 45 : 0;
+    const handArr = st.me.hand || [];
+    const handUids = handArr.map((c) => c.uid).join("|");
+    const handWrap = $("my-hand");
+    const handMeta = handArr.map((card) => {
+      let cls = "";
+      if (st.is_my_turn) {
+        if (pendingDiscard > 0) cls = "discard-target";
+        else if (store.trashMode) cls = "trash-target";
+      }
+      const wouldCombo =
+        (card.combo_req === "exiled" && st.turn_flags && st.turn_flags.exiled) ||
+        (card.combo_req === "discarded" && st.turn_flags && st.turn_flags.discarded) ||
+        (card.combo_req === "location" && myLocs.length >= 1) ||
+        (card.combo_req === "faction" && card.faction !== "starter" && (af[card.faction] || 0) >= 1);
+      const selected = pendingDiscard === 0 && store.selectedHandUid === card.uid;
+      return { card, cls, wouldCombo, selected };
+    });
 
-        let cls = "";
-        if (st.is_my_turn) {
-          if (pendingDiscard > 0) cls = "discard-target";
-          else if (store.trashMode) cls = "trash-target";
-        }
-        const wouldCombo =
-          (card.combo_req === "exiled" && st.turn_flags && st.turn_flags.exiled) ||
-          (card.combo_req === "discarded" && st.turn_flags && st.turn_flags.discarded) ||
-          (card.combo_req === "location" && myLocs.length >= 1) ||
-          (card.combo_req === "faction" && card.faction !== "starter" && (af[card.faction] || 0) >= 1);
-
-        return renderTcgCard(card, {
-          showCost: false,
-          extraClass: cls,
-          selected: pendingDiscard === 0 && store.selectedHandUid === card.uid,
-          comboLit: wouldCombo,
-          animateEnter: isNewCard,
-          enterDelay: delay,
-        });
-      })
-      .join("");
+    const nextHandUids = new Set(handArr.map((c) => c.uid));
+    if (handUids !== store.lastHandUids || handWrap.children.length !== handMeta.length) {
+      store.lastHandUids = handUids;
+      let newCardCounter = 0;
+      handWrap.innerHTML = handMeta
+        .map(({ card, cls, wouldCombo, selected }) => {
+          const isNewCard = !store.prevHandUids.has(card.uid);
+          const delay = isNewCard ? newCardCounter++ * 45 : 0;
+          return renderTcgCard(card, {
+            showCost: false,
+            extraClass: cls,
+            selected,
+            comboLit: wouldCombo,
+            animateEnter: isNewCard,
+            enterDelay: delay,
+          });
+        })
+        .join("");
+    } else {
+      for (let i = 0; i < handMeta.length; i++) {
+        const el = handWrap.children[i];
+        if (!el) continue;
+        const { cls, wouldCombo, selected } = handMeta[i];
+        el.classList.toggle("selected", selected);
+        el.classList.toggle("discard-target", cls === "discard-target");
+        el.classList.toggle("trash-target", cls === "trash-target");
+        const comboEl = el.querySelector(".tcg-combo-mini");
+        if (comboEl) comboEl.classList.toggle("active-combo", Boolean(wouldCombo));
+      }
+    }
     store.prevHandUids = nextHandUids;
 
     // Финал партии
@@ -2119,7 +2370,13 @@
         btn.classList.toggle("active", btn.getAttribute("data-val") === s[key]);
       });
     });
+    const asEl = $("set-auto-strike");
+    if (asEl) asEl.checked = Boolean(s.autoStrike);
     $("set-card-fx").checked = Boolean(s.cardFx);
+    const ubEl = $("set-ui-blur");
+    if (ubEl) ubEl.checked = Boolean(s.uiBlur);
+    const c3dEl = $("set-card-3d");
+    if (c3dEl) c3dEl.checked = Boolean(s.card3dGlare);
     $("set-music-enabled").checked = Boolean(s.musicEnabled);
     $("set-sfx-enabled").checked = Boolean(s.sfxEnabled);
     const ceEl = $("set-confirm-end");
@@ -2153,11 +2410,37 @@
     };
   });
 
+  if ($("set-auto-strike")) {
+    $("set-auto-strike").onchange = (e) => {
+      if (!window.GameSettings) return;
+      haptic("light");
+      window.GameSettings.update({ autoStrike: e.target.checked });
+      if (store.game) renderGame();
+    };
+  }
+
   $("set-card-fx").onchange = (e) => {
     if (!window.GameSettings) return;
     haptic("light");
     window.GameSettings.update({ cardFx: e.target.checked });
   };
+
+  if ($("set-ui-blur")) {
+    $("set-ui-blur").onchange = (e) => {
+      if (!window.GameSettings) return;
+      haptic("light");
+      window.GameSettings.update({ uiBlur: e.target.checked });
+    };
+  }
+
+  if ($("set-card-3d")) {
+    $("set-card-3d").onchange = (e) => {
+      if (!window.GameSettings) return;
+      haptic("light");
+      window.GameSettings.update({ card3dGlare: e.target.checked });
+      if (!e.target.checked) stopPreview3D();
+    };
+  }
 
   $("set-music-enabled").onchange = (e) => {
     if (!window.GameSettings) return;
@@ -2443,6 +2726,28 @@
       }
     }
 
+    // 6. Непотраченный урон, который сгорит при завершении хода
+    const remMad = pool.madness || 0;
+    if (remMad > 0) {
+      const oppGuarded = Boolean(st.opponent && st.opponent.has_guardian);
+      if (oppGuarded) {
+        const canBreakGuard = oppLocs.some((l) => l.guardian && l.hp <= remMad);
+        if (canBreakGuard) {
+          warnings.push({
+            icon: ICONS.madness,
+            high: true,
+            text: `Остался урон (${remMad}) — хватает на пробой Стража, иначе он сгорит`,
+          });
+        }
+      } else if (!isAutoStrikeEnabled()) {
+        warnings.push({
+          icon: ICONS.madness,
+          high: true,
+          text: `Остался неиспользованный урон: ${remMad} (авто-удар отключён)`,
+        });
+      }
+    }
+
     return warnings;
   }
 
@@ -2452,7 +2757,7 @@
     store.trashMode = false;
     store.destroyMode = false;
     haptic("medium");
-    sendAction({ action: "end_turn" });
+    sendAction({ action: "end_turn", auto_attack: isAutoStrikeEnabled() });
   }
 
   function openConfirmEndModal(warnings) {
@@ -2471,8 +2776,7 @@
     const okBtn = $("btn-confirm-end-ok");
     const autoMad = st && st.pool ? st.pool.madness || 0 : 0;
     const oppGuarded = Boolean(st && st.opponent && st.opponent.has_guardian);
-    const canKillGuard = oppGuarded && (st.opponent.locations || []).some((l) => l.guardian && l.hp <= autoMad);
-    const willAutoStrike = autoMad > 0 && (!oppGuarded || canKillGuard);
+    const willAutoStrike = autoMad > 0 && isAutoStrikeEnabled() && !oppGuarded;
     okBtn.textContent = willAutoStrike ? `Удар -${autoMad} и завершить` : "Всё равно завершить";
 
     haptic("warning");
@@ -2541,7 +2845,23 @@
   };
 
   document.querySelectorAll(".modal-backdrop").forEach((bg) => {
-    bg.onclick = () => bg.parentElement.classList.add("hidden");
+    bg.onclick = () => {
+      if (bg.parentElement && bg.parentElement.id === "card-modal") {
+        closeCardModal();
+      } else if (bg.parentElement) {
+        bg.parentElement.classList.add("hidden");
+      }
+    };
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    document.body.classList.toggle("app-paused", document.hidden);
+    if (document.hidden) {
+      stopPreview3D();
+    } else if (!$("card-modal").classList.contains("hidden") && isCard3dEnabled()) {
+      const wrapEl = $("preview-art-card");
+      if (wrapEl) startPreview3D(wrapEl, wrapEl.classList.contains("card-mythic"));
+    }
   });
 
   async function boot() {
