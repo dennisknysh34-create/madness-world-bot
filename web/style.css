@@ -97,7 +97,6 @@ body.in-game #app {
    ========================= */
 .art-breathe {
   animation: artBreathe 12s ease-in-out infinite;
-  will-change: transform;
 }
 
 @keyframes artBreathe {
@@ -447,6 +446,7 @@ body.in-game #app {
 .my-fill { background: linear-gradient(90deg, #16855a, #47e3a2); }
 
 .btn-strike {
+  position: relative;
   background: linear-gradient(135deg, #d9383a, #8c1a1f);
   border: 1px solid rgba(255, 140, 140, 0.65);
   color: #fff;
@@ -458,12 +458,23 @@ body.in-game #app {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  animation: strikePulse 1.4s infinite;
+  box-shadow: 0 0 9px rgba(224, 70, 70, 0.42);
 }
-.btn-strike.guarded { background: rgba(23, 34, 44, 0.85); border-color: var(--border); color: var(--text-dim); animation: none; }
+.btn-strike::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 10px;
+  pointer-events: none;
+  box-shadow: 0 0 16px rgba(255, 92, 92, 0.85);
+  opacity: 0.25;
+  animation: strikePulse 1.4s ease-in-out infinite;
+}
+.btn-strike.guarded { background: rgba(23, 34, 44, 0.85); border-color: var(--border); color: var(--text-dim); box-shadow: none; }
+.btn-strike.guarded::after { display: none; animation: none; }
 @keyframes strikePulse {
-  0%, 100% { box-shadow: 0 0 8px rgba(224, 70, 70, 0.45); }
-  50% { box-shadow: 0 0 18px rgba(224, 70, 70, 0.85); }
+  0%, 100% { opacity: 0.18; }
+  50% { opacity: 0.92; }
 }
 
 .turn-pill { font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; padding: 1px 6px; border-radius: 999px; background: rgba(46, 196, 134, 0.18); border: 1px solid rgba(46, 196, 134, 0.45); color: #55e8ab; }
@@ -777,22 +788,32 @@ body.in-game #app {
 
 .tcg-card.card-mythic,
 .preview-art-wrap.card-mythic {
-  border-color: #ecc36e;
-  box-shadow: 0 0 0 1px rgba(236, 195, 110, 0.45), 0 10px 22px rgba(0, 0, 0, 0.78), 0 0 16px rgba(214, 174, 99, 0.32);
+  border-color: #f0ca78;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 246, 214, 0.45),
+    0 0 0 1px rgba(236, 195, 110, 0.42),
+    0 10px 22px rgba(0, 0, 0, 0.8),
+    0 0 14px rgba(214, 174, 99, 0.26);
 }
 
-.tcg-card.card-mythic::after,
-.preview-art-wrap.card-mythic::after {
+/* Благородный статичный стеклянный край для карт 6-8⚡ (без дёрганой бесконечной полосы) */
+.tcg-card.card-mythic::after {
   content: "";
   position: absolute;
   inset: 0;
   z-index: 5;
   pointer-events: none;
-  background: linear-gradient(115deg, transparent 24%, rgba(255, 240, 194, 0.25) 48%, rgba(123, 245, 199, 0.12) 55%, transparent 74%);
-  background-size: 260% 100%;
-  animation: mythicSheen 4.6s ease-in-out infinite;
+  border-radius: inherit;
+  background: linear-gradient(
+    138deg,
+    rgba(255, 245, 214, 0.22) 0%,
+    rgba(255, 232, 174, 0.06) 24%,
+    transparent 44%,
+    transparent 82%,
+    rgba(214, 174, 99, 0.1) 100%
+  );
+  box-shadow: inset 0 0 0 1px rgba(255, 238, 190, 0.18);
 }
-@keyframes mythicSheen { 0% { background-position: 165% 0; } 45%, 100% { background-position: -95% 0; } }
 
 .tcg-card.affordable {
   border-color: #62b0ff;
@@ -1150,7 +1171,7 @@ button.res-chip { cursor: pointer; }
 .gal-tab.active { background: rgba(214, 174, 99, 0.18); border-color: var(--gold); color: #fff2d4; }
 .gallery-hint { font-size: 12px; color: var(--text-dim); margin-bottom: 12px; }
 .gallery-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-.gallery-grid .tcg-card { width: 100%; height: auto; flex: none; aspect-ratio: 2 / 3; }
+.gallery-grid .tcg-card { width: 100%; height: auto; flex: none; aspect-ratio: 2 / 3; content-visibility: auto; contain-intrinsic-size: 140px 210px; }
 
 /* Boards grid */
 .boards-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
@@ -1164,8 +1185,84 @@ button.res-chip { cursor: pointer; }
 .board-card-title { font-family: var(--font-display); font-size: 13.5px; font-weight: 700; color: #fff4dd; line-height: 1.15; }
 .board-card-sub { font-size: 10.5px; color: var(--text-dim); margin-top: 2px; }
 
-/* Card Preview Modal */
-.preview-art-wrap { width: min(100%, 230px); aspect-ratio: 2 / 3; margin: 0 auto 12px; border-radius: 14px; overflow: hidden; border: 1.5px solid var(--border-strong); position: relative; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.78); }
+/* Card Preview Modal + 2.5D интерактивное стекло и голография */
+.preview-art-stage {
+  perspective: 920px;
+  display: flex;
+  justify-content: center;
+  margin: 0 auto 12px;
+}
+.preview-art-wrap {
+  width: min(100%, 230px);
+  aspect-ratio: 2 / 3;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1.5px solid var(--border-strong);
+  position: relative;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.8);
+  transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.preview-art-wrap.is-tilting {
+  transition: transform 0.06s linear;
+  box-shadow:
+    0 20px 42px rgba(0, 0, 0, 0.88),
+    0 0 22px rgba(214, 174, 99, 0.24);
+}
+.preview-glass-glare {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  border-radius: inherit;
+  background:
+    radial-gradient(
+      circle 145px at var(--gx, 50%) var(--gy, 28%),
+      rgba(255, 252, 240, 0.42) 0%,
+      rgba(255, 244, 214, 0.16) 32%,
+      transparent 72%
+    ),
+    linear-gradient(
+      var(--glare-angle, 132deg),
+      rgba(255, 255, 255, 0.16) 0%,
+      transparent 42%,
+      transparent 100%
+    );
+  opacity: var(--g-op, 0.14);
+  transition: opacity 0.24s ease;
+}
+.preview-holo-foil {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  border-radius: inherit;
+  mix-blend-mode: color-dodge;
+  background:
+    radial-gradient(
+      circle 170px at var(--gx, 50%) var(--gy, 35%),
+      rgba(255, 224, 148, 0.36) 0%,
+      rgba(104, 238, 192, 0.22) 34%,
+      rgba(164, 120, 255, 0.2) 60%,
+      transparent 82%
+    );
+  opacity: var(--holo-op, 0);
+  transition: opacity 0.24s ease;
+}
+.preview-art-wrap.is-tilting .preview-glass-glare,
+.preview-art-wrap.is-tilting .preview-holo-foil {
+  transition: opacity 0.08s linear;
+}
+.preview-3d-hint {
+  text-align: center;
+  font-size: 10.5px;
+  color: var(--text-dim);
+  margin: -6px 0 10px;
+  opacity: 0.72;
+}
 .preview-meta-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
 .preview-faction-pill { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--border); }
 .preview-cost-pill { font-size: 12px; font-weight: 800; color: #7cc0ff; }
@@ -1607,19 +1704,77 @@ button.res-chip { cursor: pointer; }
 }
 .btn-del-room:active { transform: scale(0.92); background: rgba(224, 70, 70, 0.35); }
 
-/* Режим без активных анимаций на картах (для слабых телефонов) */
+/* Пауза всех CSS-анимаций при сворачивании Mini App (экономия батареи) */
+body.app-paused *,
+body.app-paused *::before,
+body.app-paused *::after {
+  animation-play-state: paused !important;
+}
+
+/* Режим без активных анимаций на картах (Настройки -> Графика) */
 body.no-card-fx .art-breathe,
 body.no-card-fx .opt-fx,
 body.no-card-fx .svg-pulse,
 body.no-card-fx .svg-spin-slow,
-body.no-card-fx .tcg-card.card-mythic::after,
-body.no-card-fx .preview-art-wrap.card-mythic::after {
+body.no-card-fx .btn-strike::after {
   animation: none !important;
 }
 body.no-card-fx .opt-fx,
-body.no-card-fx .tcg-card.card-mythic::after,
-body.no-card-fx .preview-art-wrap.card-mythic::after {
+body.no-card-fx .btn-strike::after {
   display: none !important;
+}
+
+/* Режим без размытия интерфейса backdrop-filter (Настройки -> Графика) */
+body.no-ui-blur .toast,
+body.no-ui-blur .glass-panel,
+body.no-ui-blur .hud-strip,
+body.no-ui-blur .loc-pill,
+body.no-ui-blur .arena-command,
+body.no-ui-blur .mode-banner,
+body.no-ui-blur .waiting-banner,
+body.no-ui-blur .modal-backdrop,
+body.no-ui-blur .replay-bar {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+body.no-ui-blur .glass-panel { background: rgba(10, 16, 22, 0.91); }
+body.no-ui-blur .hud-strip { background: rgba(8, 13, 19, 0.90); }
+body.no-ui-blur .loc-pill { background: rgba(10, 15, 22, 0.93); }
+body.no-ui-blur .arena-command { background: rgba(9, 14, 21, 0.92); }
+body.no-ui-blur .waiting-banner { background: rgba(12, 24, 38, 0.94); }
+body.no-ui-blur .modal-backdrop { background: rgba(3, 6, 9, 0.87); }
+
+/* Режим без 3D-наклона и блика на просмотре карты (Настройки -> Графика) */
+body.no-card-3d .preview-art-wrap {
+  transform: none !important;
+  transition: none !important;
+}
+body.no-card-3d .preview-glass-glare,
+body.no-card-3d .preview-holo-foil,
+body.no-card-3d .preview-3d-hint {
+  display: none !important;
+}
+
+/* Заголовки разделов в модалке Настроек */
+.settings-section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 2px 0;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.9px;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.settings-section-title:first-child {
+  margin-top: 0;
+}
+.settings-section-title::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(214, 174, 99, 0.38), transparent);
 }
 
 /* Модалка настроек */
@@ -2476,4 +2631,4 @@ body.no-card-fx .preview-art-wrap.card-mythic::after {
 .ruleset-btn,
 .res-chip {
   touch-action: manipulation;
-  }
+}
