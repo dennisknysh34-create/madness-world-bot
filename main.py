@@ -745,6 +745,8 @@ async def handle_room_action(request: web.Request) -> web.Response:
     zone = str(body.get("zone", "")).strip()
     raw_choice = body.get("choice_idx", None)
     choice_idx = int(raw_choice) if isinstance(raw_choice, (int, float)) else None
+    raw_auto = body.get("auto_attack", True)
+    auto_attack = True if raw_auto is None else bool(raw_auto)
 
     async with get_room_lock(code):
         def _action_sync() -> tuple[dict[str, Any] | None, dict[str, Any] | None, list[dict[str, Any]], str, int]:
@@ -777,7 +779,7 @@ async def handle_room_action(request: web.Request) -> web.Response:
                 elif action == "attack_player":
                     attack_player(st, user["user_id"])
                 elif action == "end_turn":
-                    end_turn(st, user["user_id"])
+                    end_turn(st, user["user_id"], auto_attack=auto_attack)
                 else:
                     return None, None, [], f"Неизвестное действие: {action}", 400
             except GameError as exc:
