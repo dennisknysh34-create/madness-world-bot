@@ -1,0 +1,102 @@
+name: Build AI Project Bundle
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build PROJECT_BUNDLE.txt
+        run: |
+          python3 - << 'EOF'
+          import os
+          from datetime import datetime, timezone
+
+          ALLOWED_EXTS = {
+              ".py", ".html", ".css", ".js", ".json",
+              ".md", ".txt", ".toml", ".ini", ".cfg",
+          }
+          ALLOWED_NAMES = {"Dockerfile", "Procfile", "Makefile"}
+          SKIP_DIRS = {
+              ".git", ".github", "__pycache__", "node_modules",
+              "venv", ".venv", "env", "dist", "build", ".idea", ".vscode",
+          }
+          SKIP_NAMES = {"PROJECT_BUNDLE.txt"}
+          MAX_FILE_BYTES = 500 * 1024  # 500 KB per file
+
+          files = []
+          for root, dirs, filenames in os.walk("."):
+              dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+              for fname in sorted(filenames):
+                  if fname in SKIP_NAMES:
+                      continue
+                  lower = fname.lower()
+                  if lower == ".env" or lower.startswith(".env.") or lower.endswith((".sql", ".db", ".sqlite", ".sqlite3", ".pem", ".key")):
+                      continue
+                  _, ext = os.path.splitext(lower)
+                  if ext not in ALLOWED_EXTS and fname not in ALLOWED_NAMES:
+                      continue
+                  full_path = os.path.join(root, fname)
+                  rel_path = os.path.relpath(full_path, ".").replace("\\", "/")
+                  try:
+                      size = os.path.getsize(full_path)
+                  except OSError:
+                      continue
+                  if size > MAX_FILE_BYTES:
+                      continue
+                  files.append((rel_path, full_path, size))
+
+          files.sort(key=lambda x: x[0])
+
+          now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+          sha = os.environ.get("GITHUB_SHA", "")[:7]
+          ref = os.environ.get("GITHUB_REF_NAME", "")
+
+          lines = [
+              "# PROJECT_BUNDLE",
+              f"# Generated: {now_utc}",
+              f"# Branch: {ref} | Commit: {sha}",
+              f"# Files: {len(files)}",
+              "# List:",
+          ]
+          for rel_path, _, size in files:
+              lines.append(f"#   - {rel_path} ({size} bytes)")
+          lines.append("")
+
+          for rel_path, full_path, _ in files:
+              with open(full_path, "r", encoding="utf-8", errors="replace") as fh:
+                  content = fh.read()
+              lines.append("=" * 80)
+              lines.append(f"FILE: {rel_path}")
+              lines.append("=" * 80)
+              lines.append(content.rstrip("\n"))
+              lines.append("")
+
+          with open("/tmp/PROJECT_BUNDLE.txt", "w", encoding="utf-8") as out:
+              out.write("\n".join(lines) + "\n")
+
+          print(f"Bundled {len(files)} files into /tmp/PROJECT_BUNDLE.txt ({os.path.getsize('/tmp/PROJECT_BUNDLE.txt')} bytes)")
+          EOF
+
+      - name: Publish to ai-bundle branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan ai-bundle-tmp
+          git rm -rf --quiet . || true
+          git clean -fdx
+          cp /tmp/PROJECT_BUNDLE.txt ./PROJECT_BUNDLE.txt
+          git add PROJECT_BUNDLE.txt
+          git commit -m "Update PROJECT_BUNDLE.txt from ${{ github.ref_name }} (${{ github.sha }})"
+          git push --force origin HEAD:refs/heads/ai-bundle
