@@ -988,26 +988,20 @@ def _finish_turn_cycle(state: dict[str, Any]) -> None:
 
 
 def _auto_spend_remaining_madness(state: dict[str, Any], user_id: int) -> None:
-    """Перед завершением хода автоматически наносит оставшийся урон (пробивая добиваемых Стражей, затем соперника)."""
+    """Перед завершением хода автоматически наносит оставшийся урон по сопернику, если путь не перекрыт Стражем."""
     _, opp = _get_active_and_opp(state, user_id)
-    while state["status"] == "active" and state["pool"]["madness"] > 0:
-        guardians = [loc for loc in opp["locations"] if _card(state, loc["card_id"]).get("guardian")]
-        if guardians:
-            killable = [loc for loc in guardians if loc["hp"] <= state["pool"]["madness"]]
-            if killable:
-                target = max(killable, key=lambda l: l["hp"])
-                attack_location(state, user_id, target["uid"])
-                continue
-            break
-        attack_player(state, user_id)
-        break
+    if state["status"] != "active" or state["pool"]["madness"] <= 0:
+        return
+    if _has_guardian(state, opp):
+        return
+    attack_player(state, user_id)
 
 
-def end_turn(state: dict[str, Any], user_id: int) -> dict[str, Any]:
+def end_turn(state: dict[str, Any], user_id: int, auto_attack: bool = True) -> dict[str, Any]:
     _get_active_and_opp(state, user_id)
 
-    # Автоматически наносим неиспользованный урон перед передачей хода
-    if state["pool"]["madness"] > 0:
+    # Автоматически наносим неиспользованный урон по сопернику, если включён авто-удар и путь не перекрыт Стражем
+    if auto_attack and state["pool"]["madness"] > 0:
         _auto_spend_remaining_madness(state, user_id)
 
     if state["status"] != "active":
