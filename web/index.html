@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Philosopher:wght@700&family=Rubik+Wet+Paint&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=21" />
+  <link rel="stylesheet" href="/static/style.css?v=22" />
 </head>
 <body>
   <!-- Фиксированный фон поля боя -->
@@ -98,22 +98,6 @@
       </div>
 
       <div class="lobby-cta">
-        <div class="ruleset-box">
-          <div class="ruleset-head">
-            <span class="ruleset-label">Набор правил и колода</span>
-            <span id="ruleset-desc" class="ruleset-desc">40 карт · 66 копий</span>
-          </div>
-          <div id="ruleset-bar" class="ruleset-bar" role="group" aria-label="Режим баланса">
-            <button class="ruleset-btn active" data-ruleset="classic">
-              <span class="rs-title">Классика</span>
-              <span class="rs-sub">66 карт · база</span>
-            </button>
-            <button class="ruleset-btn" data-ruleset="rebalance">
-              <span class="rs-title">Баланс 2.0 <span class="rs-tag-new">NEW</span></span>
-              <span class="rs-sub">78 карт · +9 из оригинала</span>
-            </button>
-          </div>
-        </div>
         <div class="solo-cta-box">
           <button id="btn-create-solo" class="btn btn-eldritch">
             <span class="btn-ico" data-icon="bot"></span>
@@ -179,7 +163,6 @@
               <div class="hud-name-line">
                 <span id="opp-name" class="hud-name">Соперник</span>
                 <span id="room-badge" class="code-chip">-----</span>
-                <span id="ruleset-badge" class="ruleset-badge-hud hidden">2.0</span>
               </div>
               <div id="opp-counts" class="hud-sub">К:0 · Р:0 · С:0</div>
             </div>
@@ -387,10 +370,6 @@
           <h3 id="gallery-title">Галерея карт</h3>
           <button id="btn-close-gallery" class="icon-btn icon-btn-sm">✕</button>
         </div>
-        <div id="gallery-ruleset-bar" class="gal-ruleset-bar">
-          <button class="gal-rs-btn active" data-gal-ruleset="classic">Классика (40)</button>
-          <button class="gal-rs-btn" data-gal-ruleset="rebalance">Баланс 2.0 (49)</button>
-        </div>
         <div id="gallery-tabs" class="gallery-tabs"></div>
         <p class="gallery-hint">Нажми на карту, чтобы рассмотреть арт и все механики.</p>
         <div id="gallery-grid" class="gallery-grid"></div>
@@ -561,7 +540,7 @@
         </div>
         <div class="ach-summary-box">
           <div class="ach-summary-row">
-            <span class="ach-summary-sub">Открываются в режиме «Баланс 2.0»</span>
+            <span class="ach-summary-sub">Открываются в партиях против ИИ и в дуэлях</span>
             <strong id="ach-summary-cnt" class="ach-summary-cnt">0 / 20</strong>
           </div>
           <div class="ach-summary-track">
@@ -596,7 +575,7 @@
           </div>
           <div class="rule-block">
             <div class="rule-title">Цель партии</div>
-            <p>Снизьте рассудок соперника с <strong>50 до 0</strong>. Весь неиспользованный урон при нажатии «Конец хода» наносится сопернику (и добивает Стражей) <strong>автоматически</strong>. Если колода Рынка (66 карт в Классике или 78 карт в Балансе 2.0) иссякла — побеждает игрок с большим рассудком.</p>
+            <p>Снизьте рассудок соперника с <strong>50 до 0</strong>. Если путь не перекрыт Стражем (и включён авто-удар в настройках), оставшийся урон при нажатии «Конец хода» наносится сопернику <strong>автоматически</strong>. Если колода Рынка (78 карт) иссякла — побеждает игрок с большим рассудком.</p>
           </div>
           <div class="rule-block">
             <div class="rule-title">Механики карт</div>
@@ -616,9 +595,9 @@
     </div>
   </div>
 
-  <script src="/static/card_art.js?v=21"></script>
-  <script src="/static/settings.js?v=21"></script>
-  <script src="/static/audio.js?v=21"></script>
-  <script src="/static/app.js?v=21"></script>
+  <script src="/static/card_art.js?v=22"></script>
+  <script src="/static/settings.js?v=22"></script>
+  <script src="/static/audio.js?v=22"></script>
+  <script src="/static/app.js?v=22"></script>
 </body>
 </html>
