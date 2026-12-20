@@ -9,6 +9,15 @@
   const BOARD_STORAGE_KEY = "cthulhu_board_pref_v1";
   const BOT_DIFF_STORAGE_KEY = "cthulhu_bot_diff_v1";
   const CONFIRM_END_STORAGE_KEY = "cthulhu_confirm_end_v1";
+  const PLAY_MODE_STORAGE_KEY = "cthulhu_play_mode_v1";
+  const LEARN_NUDGE_STORAGE_KEY = "cthulhu_learn_nudge_v1";
+
+  const BOT_DIFF_HINTS = {
+    easy: "Спокойный ритм — идеально для первых партий",
+    normal: "Сбалансированный ИИ для комфортной партии",
+    hard: "Умный тактик: чистит колоду, бережёт комбо и Стражей",
+    madness: "Беспощадный просчёт колоды, рынка и добиваний",
+  };
 
   const BOARD_LIST = [
     { id: "random", name: "Случайное поле", sub: "Новое на каждую партию" },
@@ -40,6 +49,8 @@
     bot: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none"><rect x="4" y="7" width="16" height="12" rx="3" stroke="currentColor" stroke-width="1.8"/><path d="M12 3V7M9 12.5H9.01M15 12.5H15.01M9.5 16H14.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
     swords: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none"><path d="M14.5 17.5L3 6V3H6L17.5 14.5M13 19L19 13M16 16L21 21M9.5 6.5L18 3H21V6L12.5 14.5M5 13L11 19M8 16L3 21" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
     trophy: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none"><path d="M8 4H16V9C16 11.8 14.2 14 12 14C9.8 14 8 11.8 8 9V4Z" stroke="#f0cc7c" stroke-width="1.7" fill="rgba(214,174,99,0.22)"/><path d="M8 6H5V8.5C5 10.2 6.2 11.5 8 11.5M16 6H19V8.5C19 10.2 17.8 11.5 16 11.5M12 14V18M8.5 20H15.5M9.5 18H14.5" stroke="#f0cc7c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    play: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none"><path d="M7.5 5.5L18.5 12L7.5 18.5V5.5Z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>`,
+    learn: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none"><path d="M4 6.5C4 5.4 4.9 4.5 6 4.5H11C12.1 4.5 13 5.4 13 6.5V19.5C13 18.7 12.1 18 11 18H6C4.9 18 4 17.1 4 16V6.5Z" stroke="currentColor" stroke-width="1.7"/><path d="M20 6.5C20 5.4 19.1 4.5 18 4.5H13C11.9 4.5 11 5.4 11 6.5V19.5C11 18.7 11.9 18 13 18H18C19.1 18 20 17.1 20 16V6.5Z" stroke="currentColor" stroke-width="1.7"/><path d="M16.5 9H17.5M6.5 9H8.5M6.5 12H8.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
     crown: `<svg viewBox="0 0 64 64" width="68" height="68" fill="none"><circle cx="32" cy="32" r="29" fill="rgba(214,174,99,0.12)" stroke="#d6ae63" stroke-width="2"/><path d="M14 42L18 22L28 31L32 18L36 31L46 22L50 42H14Z" fill="#d6ae63" stroke="#fff3d1" stroke-width="1.5" stroke-linejoin="round"/><rect x="16" y="45" width="32" height="4" rx="2" fill="#f2d598"/></svg>`,
     defeat: `<svg viewBox="0 0 64 64" width="68" height="68" fill="none"><circle cx="32" cy="32" r="29" fill="rgba(224,70,70,0.12)" stroke="#e04646" stroke-width="2"/><path d="M20 26C20 19 25.4 15 32 15C38.6 15 44 19 44 26C44 31.5 41 35 39 38V45H25V38C23 35 20 31.5 20 26Z" fill="#2b1114" stroke="#ff7e7e" stroke-width="2"/><circle cx="27" cy="28" r="3" fill="#ff5e5e"/><circle cx="37" cy="28" r="3" fill="#ff5e5e"/><path d="M29 45V40M35 45V40" stroke="#ff7e7e" stroke-width="2"/></svg>`,
     sigil: `<svg viewBox="0 0 100 100" fill="none"><circle cx="50" cy="50" r="44" stroke="#2ec486" stroke-opacity="0.35" stroke-width="1.5" stroke-dasharray="4 4" class="svg-spin-slow" style="transform-origin:50px 50px"/><circle cx="50" cy="50" r="34" stroke="#d6ae63" stroke-opacity="0.55" stroke-width="1.5"/><path d="M50 18C38 18 30 27 30 39C30 48 35 55 41 59C37 64 31 70 28 78C34 75 40 70 44 63C44 71 42 78 40 84C46 79 49 71 50 64C51 71 54 79 60 84C58 78 56 71 56 63C60 70 66 75 72 78C69 70 63 64 59 59C65 55 70 48 70 39C70 27 62 18 50 18Z" fill="url(#sg)" stroke="#9cf5d0" stroke-width="1.4"/><ellipse cx="42" cy="40" rx="4" ry="2.2" fill="#060a0d"/><ellipse cx="58" cy="40" rx="4" ry="2.2" fill="#060a0d"/><circle cx="42" cy="40" r="1.4" fill="#ff6b6b" class="svg-pulse"/><circle cx="58" cy="40" r="1.4" fill="#ff6b6b" class="svg-pulse"/><defs><linearGradient id="sg" x1="50" y1="18" x2="50" y2="84" gradientUnits="userSpaceOnUse"><stop stop-color="#3cd397"/><stop offset="1" stop-color="#0f4739"/></linearGradient></defs></svg>`,
@@ -69,9 +80,25 @@
   function saveConfirmEndPref(flag) {
     try { localStorage.setItem(CONFIRM_END_STORAGE_KEY, flag ? "1" : "0"); } catch (_) {}
   }
+  function getSavedPlayMode() {
+    try {
+      const v = localStorage.getItem(PLAY_MODE_STORAGE_KEY) || "solo";
+      return v === "pvp" ? "pvp" : "solo";
+    } catch (_) { return "solo"; }
+  }
+  function savePlayMode(mode) {
+    try { localStorage.setItem(PLAY_MODE_STORAGE_KEY, mode); } catch (_) {}
+  }
+  function getLearnNudgeDismissed() {
+    try { return localStorage.getItem(LEARN_NUDGE_STORAGE_KEY) === "1"; } catch (_) { return false; }
+  }
+  function saveLearnNudgeDismissed() {
+    try { localStorage.setItem(LEARN_NUDGE_STORAGE_KEY, "1"); } catch (_) {}
+  }
 
   const store = {
     user: null,
+    stats: null,
     botUsername: "",
     roomCode: null,
     inviteLink: "",
@@ -81,6 +108,11 @@
     boards: {},
     boardPref: getSavedBoardPref(),
     botDifficulty: getSavedBotDiff(),
+    playMode: getSavedPlayMode(),
+    lobbyTab: "play",
+    colSubTab: "cards",
+    learnIconsBuilt: false,
+    learnNudgeDismissed: getLearnNudgeDismissed(),
     confirmEndTurn: getConfirmEndPref(),
     activeBoardId: null,
     galleryFilter: "all",
@@ -144,14 +176,18 @@
   }
 
   function injectStaticIcons() {
-
-    $("btn-rules").innerHTML = ICONS.book;
-    $("btn-back-lobby").innerHTML = ICONS.back;
-    $("btn-game-board").innerHTML = ICONS.board;
-    $("btn-open-log").innerHTML = ICONS.log;
-    $("btn-lobby-settings").innerHTML = ICONS.gear;
-    $("btn-game-settings").innerHTML = ICONS.gear;
-    $("btn-surrender").innerHTML = ICONS.flag;
+    const map = {
+      "btn-back-lobby": ICONS.back,
+      "btn-game-board": ICONS.board,
+      "btn-open-log": ICONS.log,
+      "btn-lobby-settings": ICONS.gear,
+      "btn-game-settings": ICONS.gear,
+      "btn-surrender": ICONS.flag,
+    };
+    Object.keys(map).forEach((id) => {
+      const el = $(id);
+      if (el) el.innerHTML = map[id];
+    });
 
     document.querySelectorAll("[data-icon]").forEach((el) => {
       const key = el.getAttribute("data-icon");
@@ -186,8 +222,9 @@
     }
   }
 
-  function openBoardsModal() {
-    const grid = $("boards-grid");
+  function renderBoardsInto(containerId) {
+    const grid = $(containerId);
+    if (!grid) return;
     grid.innerHTML = BOARD_LIST.map((b) => {
       const isSelected = store.boardPref === b.id;
       const url = b.id === "random" ? "" : store.boards[b.id] || "";
@@ -205,6 +242,22 @@
         </div>
       `;
     }).join("");
+  }
+
+  function handleBoardChoice(id, closeModal = false) {
+    store.boardPref = id || "random";
+    saveBoardPref(store.boardPref);
+    applyBoard(store.boardPref === "random");
+    renderBoardsInto("collection-boards-grid");
+    renderBoardsInto("boards-grid");
+    haptic("success");
+    if (closeModal && $("boards-modal")) $("boards-modal").classList.add("hidden");
+    const found = BOARD_LIST.find((b) => b.id === store.boardPref);
+    if (found) showToast(`Поле боя: ${found.name}`);
+  }
+
+  function openBoardsModal() {
+    renderBoardsInto("boards-grid");
     $("boards-modal").classList.remove("hidden");
   }
 
@@ -263,26 +316,156 @@
     store.achToastRunning = false;
   }
 
-  function renderLobbyAchievementsSummary() {
+  function getUserInitials(name) {
+    const clean = String(name || "Игрок").trim();
+    if (!clean) return "И";
+    const parts = clean.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return (parts[0][0] + parts[1][0]).toUpperCase();
+    }
+    return clean.slice(0, 2).toUpperCase();
+  }
+
+  function getActiveTitleInfo() {
     const ach = store.achievements;
-    const total = (ach && ach.total) || 20;
-    const unlocked = (ach && ach.unlocked) || 0;
-    const pct = total > 0 ? Math.round((unlocked / total) * 100) : 0;
+    if (!ach || !ach.active_title) {
+      return { label: "", tier: "", icon: "" };
+    }
+    let tier = ach.active_title_tier || "";
+    let icon = ach.active_title_icon || "";
+    if ((!tier || !icon) && Array.isArray(ach.items) && ach.active_title_id) {
+      const found = ach.items.find((it) => it.id === ach.active_title_id);
+      if (found) {
+        tier = tier || found.tier || "";
+        icon = icon || found.icon || "";
+      }
+    }
+    return { label: ach.active_title, tier, icon };
+  }
 
-    const cntEl = $("ach-entry-count");
-    if (cntEl) cntEl.textContent = `${unlocked} / ${total}`;
-    const fillEl = $("ach-entry-fill");
-    if (fillEl) fillEl.style.width = `${pct}%`;
-
-    const titleBadge = $("player-title-badge");
-    if (titleBadge) {
-      const t = (ach && ach.active_title) || "";
-      titleBadge.classList.toggle("hidden", !t);
-      if (t) titleBadge.textContent = t;
+  function applyTitleBadgeEl(el, info, emptyText = "Без титула", isLarge = false) {
+    if (!el) return;
+    const base = isLarge ? "title-badge title-badge-lg" : "title-badge";
+    if (info && info.label) {
+      const tCls = info.tier ? `tier-${info.tier}` : "tier-gold";
+      el.className = `${base} ${tCls}`;
+      el.textContent = info.icon ? `${info.icon} ${info.label}` : info.label;
+    } else {
+      el.className = `${base} tier-none`;
+      el.textContent = emptyText;
     }
   }
 
-  function renderAchievementsModal() {
+  function applyAvatarWidget(ringId, imgId, fbId, photoUrl, name, tier, isLarge = false) {
+    const ring = $(ringId);
+    const img = $(imgId);
+    const fb = $(fbId);
+    if (ring) {
+      const sizeCls = isLarge ? "avatar-ring avatar-ring-lg" : "avatar-ring";
+      ring.className = `${sizeCls} ${tier ? `tier-${tier}` : "tier-default"}`;
+    }
+    if (fb) fb.textContent = getUserInitials(name);
+    if (!img || !fb) return;
+
+    const url = String(photoUrl || "").trim();
+    if (url && (url.startsWith("https://") || url.startsWith("http://"))) {
+      if (img.getAttribute("data-src-loaded") !== url) {
+        img.setAttribute("data-src-loaded", url);
+        img.onerror = () => {
+          img.classList.add("hidden");
+          fb.classList.remove("hidden");
+        };
+        img.onload = () => {
+          img.classList.remove("hidden");
+          fb.classList.add("hidden");
+        };
+        img.src = url;
+      } else if (img.complete && img.naturalWidth > 0) {
+        img.classList.remove("hidden");
+        fb.classList.add("hidden");
+      }
+    } else {
+      img.removeAttribute("data-src-loaded");
+      img.classList.add("hidden");
+      fb.classList.remove("hidden");
+    }
+  }
+
+  function renderProfileUI() {
+    const tgUser = tg && tg.initDataUnsafe && tg.initDataUnsafe.user ? tg.initDataUnsafe.user : null;
+    const u = store.user || {};
+    const name = u.name || (tgUser ? [tgUser.first_name, tgUser.last_name].filter(Boolean).join(" ") || tgUser.username : "") || "Игрок";
+    const username = u.username || (tgUser && tgUser.username) || "";
+    const photoUrl = u.photo_url || (tgUser && tgUser.photo_url) || "";
+    const tInfo = getActiveTitleInfo();
+
+    if ($("player-name")) $("player-name").textContent = name;
+    applyAvatarWidget("corner-avatar-ring", "corner-avatar-img", "corner-avatar-fallback", photoUrl, name, tInfo.tier, false);
+    applyTitleBadgeEl($("player-title-badge"), tInfo, "Без титула", false);
+
+    if ($("prof-name")) $("prof-name").textContent = name;
+    const uEl = $("prof-username");
+    if (uEl) {
+      uEl.classList.toggle("hidden", !username);
+      if (username) uEl.textContent = `@${username}`;
+    }
+    applyAvatarWidget("prof-avatar-ring", "prof-avatar-img", "prof-avatar-fallback", photoUrl, name, tInfo.tier, true);
+    applyTitleBadgeEl($("prof-title-badge"), tInfo, "Без титула", true);
+
+    const st = store.stats || {};
+    const solo = Number(st.solo_wins || 0);
+    const pvp = Number(st.wins || 0);
+    const losses = Number(st.losses || 0);
+    const totalGames = solo + pvp + losses;
+    if ($("stat-solo")) $("stat-solo").textContent = String(solo);
+    if ($("stat-wins")) $("stat-wins").textContent = String(pvp);
+    if ($("stat-losses")) $("stat-losses").textContent = String(losses);
+    if ($("stat-winrate")) $("stat-winrate").textContent = totalGames > 0 ? `${Math.round(((solo + pvp) / totalGames) * 100)}%` : "—";
+    if ($("stat-streak")) $("stat-streak").textContent = String(st.win_streak || 0);
+    if ($("stat-best-streak")) $("stat-best-streak").textContent = String(st.best_win_streak || 0);
+
+    const ach = store.achievements;
+    const totalAch = (ach && ach.total) || 20;
+    const unlockedAch = (ach && ach.unlocked) || 0;
+    const pct = totalAch > 0 ? Math.round((unlockedAch / totalAch) * 100) : 0;
+
+    if ($("prof-ach-cnt")) $("prof-ach-cnt").textContent = `${unlockedAch} / ${totalAch}`;
+    if ($("prof-ach-fill")) $("prof-ach-fill").style.width = `${pct}%`;
+
+    const dockBadge = $("dock-ach-badge");
+    if (dockBadge) {
+      dockBadge.textContent = `${unlockedAch}/${totalAch}`;
+      dockBadge.classList.toggle("hidden", !ach);
+    }
+
+    syncLearnNudge(totalGames);
+  }
+
+  function syncLearnNudge(totalGamesOverride) {
+    const st = store.stats || {};
+    const totalGames = typeof totalGamesOverride === "number"
+      ? totalGamesOverride
+      : Number(st.solo_wins || 0) + Number(st.wins || 0) + Number(st.losses || 0);
+    const showNudge = !store.learnNudgeDismissed && store.stats !== null && totalGames === 0;
+    const card = $("learn-nudge-card");
+    if (card) card.classList.toggle("hidden", !showNudge);
+    const dot = $("dock-learn-dot");
+    if (dot) dot.classList.toggle("hidden", !showNudge);
+  }
+
+  function openProfileModal() {
+    renderProfileUI();
+    $("profile-modal").classList.remove("hidden");
+  }
+
+  function renderLobbyAchievementsSummary() {
+    renderProfileUI();
+    if (store.lobbyTab === "achievements") {
+      renderAchievementsPage();
+    }
+  }
+
+  function renderAchievementsPage() {
     const ach = store.achievements;
     if (!ach || !Array.isArray(ach.items)) return;
 
@@ -291,19 +474,14 @@
     const locked = Math.max(0, total - unlocked);
     const pct = total > 0 ? Math.round((unlocked / total) * 100) : 0;
 
-    $("ach-modal-title").textContent = `Достижения (${unlocked}/${total})`;
-    $("ach-summary-cnt").textContent = `${unlocked} / ${total}`;
-    $("ach-summary-fill").style.width = `${pct}%`;
+    if ($("ach-summary-cnt")) $("ach-summary-cnt").textContent = `${unlocked} / ${total}`;
+    if ($("ach-summary-pct")) $("ach-summary-pct").textContent = `${pct}%`;
+    if ($("ach-summary-fill")) $("ach-summary-fill").style.width = `${pct}%`;
 
-    const tRow = $("ach-active-title-row");
-    const tVal = $("ach-active-title-val");
-    if (tRow && tVal) {
-      if (ach.active_title) {
-        tRow.classList.remove("hidden");
-        tVal.textContent = ach.active_title;
-      } else {
-        tRow.classList.add("hidden");
-      }
+    const tInfo = getActiveTitleInfo();
+    applyTitleBadgeEl($("ach-active-title-pill"), tInfo, "Не выбран", false);
+    if ($("btn-clear-title")) {
+      $("btn-clear-title").classList.toggle("hidden", !tInfo.label);
     }
 
     const tabs = [
@@ -311,9 +489,11 @@
       { id: "unlocked", label: `Открытые (${unlocked})` },
       { id: "locked", label: `Закрытые (${locked})` },
     ];
-    $("ach-tabs").innerHTML = tabs
-      .map((t) => `<button class="gal-tab ${store.achFilter === t.id ? "active" : ""}" data-ach-filter="${t.id}">${t.label}</button>`)
-      .join("");
+    if ($("ach-tabs")) {
+      $("ach-tabs").innerHTML = tabs
+        .map((t) => `<button class="gal-tab ${store.achFilter === t.id ? "active" : ""}" data-ach-filter="${t.id}" type="button">${t.label}</button>`)
+        .join("");
+    }
 
     const filtered = ach.items.filter((it) => {
       if (store.achFilter === "unlocked") return it.unlocked;
@@ -322,12 +502,14 @@
     });
 
     const tierRu = { bronze: "Бронза", silver: "Серебро", gold: "Золото", mythic: "Мифик" };
+    const listEl = $("achievements-list");
+    if (!listEl) return;
     if (filtered.length === 0) {
-      $("achievements-list").innerHTML = `<p class="ach-empty">В этой категории пока пусто.</p>`;
+      listEl.innerHTML = `<p class="ach-empty">В этой категории пока пусто.</p>`;
       return;
     }
 
-    $("achievements-list").innerHTML = filtered
+    listEl.innerHTML = filtered
       .map((it) => {
         const cls = [
           "ach-card",
@@ -372,13 +554,86 @@
       .join("");
   }
 
-  function openAchievementsModal() {
-    if (!store.achievements) {
-      showToast("Достижения загружаются...");
-      return;
+  function renderLearnIcons() {
+    if (store.learnIconsBuilt) return;
+    const grid = $("learn-icons-grid");
+    if (!grid) return;
+    const rows = [
+      { icon: ICONS.influence, name: "Влияние", desc: "Валюта хода для покупки новых карт с Рынка и найма Послушника." },
+      { icon: ICONS.madness, name: "Урон (Безумие)", desc: "Снижает рассудок соперника или пробивает его локации и Стражей." },
+      { icon: ICONS.heal, name: "Восстановление", desc: "Возвращает ваш рассудок (вплоть до 99)." },
+      { icon: ICONS.draw, name: "Добор (+N)", desc: "Берёте дополнительные карты из своей колоды прямо в этот ход." },
+      { icon: ICONS.loot, name: "Прокрутка (+1/-1)", desc: "Берёте карту из колоды, затем выбираете и сбрасываете лишнюю из руки." },
+      { icon: ICONS.trash, name: "Очистка (Изгнание)", desc: "Навсегда удаляет слабую карту из руки/сброса или карту с Рынка ценой ≤6." },
+      { icon: ICONS.discard, name: "Сброс врагу", desc: "Соперник начнёт следующий ход со сброса 1 карты из руки." },
+      { icon: ICONS.destroy, name: "Разрушение", desc: "Мгновенно сносит любую локацию соперника, игнорируя прочность и Стражей." },
+      { icon: ICONS.return, name: "Возврат изгнанной", desc: "Кладёт карту, изгнанную в этот ход (в том числе с Рынка!), на верх вашей колоды." },
+    ];
+    grid.innerHTML = rows
+      .map(
+        (r) => `
+        <div class="learn-ico-row">
+          <div class="learn-ico-box">${r.icon}</div>
+          <div>
+            <div class="learn-ico-name">${esc(r.name)}</div>
+            <div class="learn-ico-desc">${esc(r.desc)}</div>
+          </div>
+        </div>`
+      )
+      .join("");
+    store.learnIconsBuilt = true;
+  }
+
+  function switchCollectionSubTab(sub) {
+    store.colSubTab = sub === "boards" ? "boards" : "cards";
+    document.querySelectorAll("[data-col-tab]").forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-col-tab") === store.colSubTab);
+    });
+    if ($("col-pane-cards")) $("col-pane-cards").classList.toggle("hidden", store.colSubTab !== "cards");
+    if ($("col-pane-boards")) $("col-pane-boards").classList.toggle("hidden", store.colSubTab !== "boards");
+    if (store.colSubTab === "cards") renderGalleryContent();
+    else renderBoardsInto("collection-boards-grid");
+  }
+
+  function switchLobbyTab(tabName) {
+    const valid = ["play", "achievements", "collection", "learn"];
+    const next = valid.includes(tabName) ? tabName : "play";
+    store.lobbyTab = next;
+
+    valid.forEach((t) => {
+      const page = $(`tab-${t}`);
+      if (page) {
+        page.classList.toggle("active", t === next);
+        if (t === next) page.scrollTop = 0;
+      }
+    });
+
+    document.querySelectorAll("[data-lobby-tab]").forEach((btn) => {
+      const isAct = btn.getAttribute("data-lobby-tab") === next;
+      btn.classList.toggle("active", isAct);
+      btn.setAttribute("aria-selected", isAct ? "true" : "false");
+    });
+
+    if (next === "achievements") {
+      renderAchievementsPage();
+    } else if (next === "collection") {
+      switchCollectionSubTab(store.colSubTab);
+    } else if (next === "learn") {
+      renderLearnIcons();
+      if (!store.learnNudgeDismissed) {
+        store.learnNudgeDismissed = true;
+        saveLearnNudgeDismissed();
+        syncLearnNudge();
+      }
     }
-    renderAchievementsModal();
-    $("achievements-modal").classList.remove("hidden");
+  }
+
+  function syncPlayModeUI() {
+    document.querySelectorAll("[data-play-mode]").forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-play-mode") === store.playMode);
+    });
+    if ($("mode-pane-solo")) $("mode-pane-solo").classList.toggle("hidden", store.playMode !== "solo");
+    if ($("mode-pane-pvp")) $("mode-pane-pvp").classList.toggle("hidden", store.playMode !== "pvp");
   }
 
   async function setPlayerTitle(titleId) {
@@ -388,8 +643,8 @@
       const data = await api("/api/profile/title", { method: "POST", body: { title_id: titleId || "" } });
       if (data.achievements) {
         store.achievements = data.achievements;
-        renderLobbyAchievementsSummary();
-        renderAchievementsModal();
+        renderProfileUI();
+        renderAchievementsPage();
       }
       haptic("success");
       showToast(titleId ? `Титул обновлён` : "Титул снят");
@@ -953,6 +1208,10 @@
       store.catalog = data.catalogs.rebalance;
     }
     syncGalleryButtonLabel();
+    if (store.lobbyTab === "collection") {
+      if (store.colSubTab === "cards") renderGalleryContent();
+      else renderBoardsInto("collection-boards-grid");
+    }
   }
 
   async function loadArtManifest() {
@@ -985,15 +1244,14 @@
       const data = await api("/api/bootstrap");
       syncAssets(data);
       store.user = data.user;
+      store.stats = data.stats || {};
       store.botUsername = data.bot_username || "";
-      $("player-name").textContent = data.user.name;
-      $("stat-wins").textContent = data.stats.wins;
-      $("stat-solo").textContent = data.stats.solo_wins;
-      $("stat-losses").textContent = data.stats.losses;
       if (data.achievements) {
         store.achievements = data.achievements;
-        renderLobbyAchievementsSummary();
       }
+      renderProfileUI();
+      if (store.lobbyTab === "achievements") renderAchievementsPage();
+      else if (store.lobbyTab === "collection") switchCollectionSubTab(store.colSubTab);
 
       const rooms = data.active_rooms || [];
       const block = $("active-rooms-block");
@@ -1350,24 +1608,23 @@
       { id: "elder", label: "Древние" },
     ];
 
-    $("gallery-title").textContent = `Галерея карт (${allCards.length})`;
-    $("gallery-tabs").innerHTML = tabs
-      .map((t) => {
-        const cnt = allCards.filter((c) => matchFaction(c, t.id)).length;
-        const active = store.galleryFilter === t.id ? "active" : "";
-        return `<button class="gal-tab ${active}" data-gal-filter="${t.id}">${t.label} (${cnt})</button>`;
-      })
-      .join("");
+    syncGalleryButtonLabel();
+    if ($("gallery-tabs")) {
+      $("gallery-tabs").innerHTML = tabs
+        .map((t) => {
+          const cnt = allCards.filter((c) => matchFaction(c, t.id)).length;
+          const active = store.galleryFilter === t.id ? "active" : "";
+          return `<button class="gal-tab ${active}" data-gal-filter="${t.id}" type="button">${t.label} (${cnt})</button>`;
+        })
+        .join("");
+    }
 
     const filtered = allCards.filter((c) => matchFaction(c, store.galleryFilter));
-    $("gallery-grid").innerHTML = filtered
-      .map((card) => renderTcgCard(card, { showCost: card.cost > 0, galleryMode: true }))
-      .join("");
-  }
-
-  function openGalleryModal() {
-    renderGalleryContent();
-    $("gallery-modal").classList.remove("hidden");
+    if ($("gallery-grid")) {
+      $("gallery-grid").innerHTML = filtered
+        .map((card) => renderTcgCard(card, { showCost: card.cost > 0, galleryMode: true }))
+        .join("");
+    }
   }
 
   /* =========================
@@ -1806,8 +2063,24 @@
     if (isWaiting) $("wait-code").textContent = st.code;
 
     // 1. Соперник
+    const renderHudTitle = (elId, p) => {
+      const el = $(elId);
+      if (!el) return;
+      const t = (p && p.title) || "";
+      if (!t) {
+        el.className = "hud-title-chip hidden";
+        el.textContent = "";
+        return;
+      }
+      const tier = (p && p.title_tier) ? `tier-${p.title_tier}` : "";
+      const ico = (p && p.title_icon) ? `${p.title_icon} ` : "";
+      el.className = `hud-title-chip ${tier}`.trim();
+      el.textContent = `${ico}${t}`;
+    };
+
     if (st.opponent) {
       $("opp-name").textContent = st.opponent.name;
+      renderHudTitle("opp-title-chip", st.opponent);
       updateSanityMeter("opp", st.opponent.sanity);
       $("opp-counts").textContent = `К:${st.opponent.deck_count} · Р:${st.opponent.hand_count} · С:${st.opponent.discard_count}`;
 
@@ -1870,6 +2143,7 @@
         .join("");
     } else {
       $("opp-name").textContent = "Ожидание...";
+      renderHudTitle("opp-title-chip", null);
       updateSanityMeter("opp", 50);
       $("opp-counts").textContent = "Пригласите друга";
       $("btn-attack-player").classList.add("hidden");
@@ -2035,6 +2309,7 @@
 
     // 6. Моя рука и HUD (с плавным входом новых карт)
     $("my-name").textContent = st.me.name;
+    renderHudTitle("my-title-chip", st.me);
     updateSanityMeter("me", st.me.sanity);
     $("my-deck-cnt").textContent = st.me.deck_count;
     $("my-discard-cnt").textContent = st.me.discard_count;
@@ -2181,15 +2456,42 @@
     document.querySelectorAll("[data-bot-diff]").forEach((btn) => {
       btn.classList.toggle("active", btn.getAttribute("data-bot-diff") === store.botDifficulty);
     });
+    const hintEl = $("bot-diff-hint");
+    if (hintEl) {
+      hintEl.textContent = BOT_DIFF_HINTS[store.botDifficulty] || BOT_DIFF_HINTS.normal;
+      hintEl.classList.toggle("is-madness", store.botDifficulty === "madness");
+    }
   }
 
   function syncGalleryButtonLabel() {
-    const lbl = $("btn-gallery-label");
+    const lbl = $("col-cards-label");
     if (lbl) {
       const cnt = (store.catalog && store.catalog.length) || 49;
       lbl.textContent = `Карты (${cnt})`;
     }
   }
+
+  $("lobby-dock").onclick = (e) => {
+    const btn = e.target.closest("[data-lobby-tab]");
+    if (!btn) return;
+    const tab = btn.getAttribute("data-lobby-tab");
+    if (tab && tab !== store.lobbyTab) {
+      haptic("light");
+      switchLobbyTab(tab);
+    }
+  };
+
+  $("play-mode-switch").onclick = (e) => {
+    const btn = e.target.closest("[data-play-mode]");
+    if (!btn) return;
+    const mode = btn.getAttribute("data-play-mode") === "pvp" ? "pvp" : "solo";
+    if (mode !== store.playMode) {
+      store.playMode = mode;
+      savePlayMode(mode);
+      haptic("light");
+      syncPlayModeUI();
+    }
+  };
 
   $("bot-diff-bar").onclick = (e) => {
     const btn = e.target.closest("[data-bot-diff]");
@@ -2201,23 +2503,69 @@
     syncBotDiffUI();
   };
 
+  $("btn-open-profile").onclick = () => { haptic("light"); openProfileModal(); };
+  $("btn-close-profile").onclick = () => $("profile-modal").classList.add("hidden");
+  $("btn-prof-change-title").onclick = () => {
+    $("profile-modal").classList.add("hidden");
+    haptic("light");
+    switchLobbyTab("achievements");
+  };
+  $("btn-prof-open-ach").onclick = () => {
+    $("profile-modal").classList.add("hidden");
+    haptic("light");
+    switchLobbyTab("achievements");
+  };
+
+  if ($("btn-nudge-learn")) {
+    $("btn-nudge-learn").onclick = () => {
+      haptic("light");
+      switchLobbyTab("learn");
+    };
+  }
+  if ($("btn-dismiss-nudge")) {
+    $("btn-dismiss-nudge").onclick = (e) => {
+      e.stopPropagation();
+      store.learnNudgeDismissed = true;
+      saveLearnNudgeDismissed();
+      haptic("light");
+      syncLearnNudge();
+    };
+  }
+
+  document.querySelectorAll("[data-lesson]").forEach((btn) => {
+    btn.onclick = () => {
+      haptic("light");
+      showToast("Интерактивный курс появится на следующем шаге — пока можно изучить значки ниже");
+    };
+  });
+
+  $("col-subtabs").onclick = (e) => {
+    const btn = e.target.closest("[data-col-tab]");
+    if (!btn) return;
+    const sub = btn.getAttribute("data-col-tab") || "cards";
+    if (sub !== store.colSubTab) {
+      haptic("light");
+      switchCollectionSubTab(sub);
+    }
+  };
+
   $("btn-create-solo").onclick = () => createRoom("solo");
   $("btn-create-pvp").onclick = () => createRoom("pvp");
   $("btn-join-room").onclick = () => joinRoom($("input-room-code").value);
+  $("input-room-code").onkeydown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      joinRoom($("input-room-code").value);
+    }
+  };
 
-  if ($("btn-achievements")) {
-    $("btn-achievements").onclick = () => { haptic("light"); openAchievementsModal(); };
-  }
-  if ($("btn-close-achievements")) {
-    $("btn-close-achievements").onclick = () => $("achievements-modal").classList.add("hidden");
-  }
   if ($("ach-tabs")) {
     $("ach-tabs").onclick = (e) => {
       const btn = e.target.closest("[data-ach-filter]");
       if (!btn) return;
       store.achFilter = btn.getAttribute("data-ach-filter") || "all";
       haptic("light");
-      renderAchievementsModal();
+      renderAchievementsPage();
     };
   }
   if ($("achievements-list")) {
@@ -2231,10 +2579,6 @@
     $("btn-clear-title").onclick = () => setPlayerTitle("");
   }
 
-  $("btn-gallery").onclick = () => { haptic("light"); openGalleryModal(); };
-  $("btn-close-gallery").onclick = () => $("gallery-modal").classList.add("hidden");
-
-  $("btn-boards").onclick = () => { haptic("light"); openBoardsModal(); };
   $("btn-game-board").onclick = () => { haptic("light"); openBoardsModal(); };
   $("btn-close-boards").onclick = () => $("boards-modal").classList.add("hidden");
 
@@ -2254,14 +2598,13 @@
   $("boards-grid").onclick = (e) => {
     const card = e.target.closest("[data-board-id]");
     if (!card) return;
-    const id = card.getAttribute("data-board-id") || "random";
-    store.boardPref = id;
-    saveBoardPref(id);
-    applyBoard(id === "random");
-    haptic("success");
-    $("boards-modal").classList.add("hidden");
-    const found = BOARD_LIST.find((b) => b.id === id);
-    if (found) showToast(`Поле боя: ${found.name}`);
+    handleBoardChoice(card.getAttribute("data-board-id") || "random", true);
+  };
+
+  $("collection-boards-grid").onclick = (e) => {
+    const card = e.target.closest("[data-board-id]");
+    if (!card) return;
+    handleBoardChoice(card.getAttribute("data-board-id") || "random", false);
   };
 
   $("gallery-tabs").onclick = (e) => {
@@ -2440,8 +2783,7 @@
 
   $("btn-back-lobby").onclick = () => loadLobby();
   $("btn-go-lobby").onclick = () => { $("gameover-modal").classList.add("hidden"); loadLobby(); };
-  $("btn-rules").onclick = () => $("rules-modal").classList.remove("hidden");
-  $("btn-close-rules").onclick = () => $("rules-modal").classList.add("hidden");
+
 
   $("btn-buy-staple").onclick = () => {
     const st = store.game;
@@ -2799,8 +3141,10 @@
   async function boot() {
     if (window.GameSettings) window.GameSettings.applyToDom();
     injectStaticIcons();
+    syncPlayModeUI();
     syncBotDiffUI();
     syncGalleryButtonLabel();
+    renderProfileUI();
     await loadArtManifest();
 
     const urlParams = new URLSearchParams(window.location.search);

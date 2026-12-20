@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Philosopher:wght@700&family=Rubik+Wet+Paint&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=22" />
+  <link rel="stylesheet" href="/static/style.css?v=23" />
 </head>
 <body>
   <!-- Фиксированный фон поля боя -->
@@ -47,106 +47,246 @@
   <div id="ach-toast-host" class="ach-toast-host" aria-live="polite"></div>
 
   <div id="app">
-    <!-- ЭКРАН 1: ЛОББИ -->
-    <section id="lobby-view" class="view">
-      <header class="lobby-hero">
-        <button id="btn-lobby-settings" class="icon-btn hero-settings-btn" title="Настройки" aria-label="Настройки"></button>
-        <button id="btn-rules" class="icon-btn hero-rules-btn" title="Правила" aria-label="Правила"></button>
-        <div class="hero-sigil" id="hero-sigil"><img src="/static/emblem.png?v=20" alt="Миры Безумия" /></div>
-        <h1 class="hero-title">Миры Безумия</h1>
-        <div class="hero-divider" aria-hidden="true"><span></span></div>
+    <!-- ЭКРАН 1: СОВРЕМЕННОЕ ЛОББИ (ФИКСИРОВАННЫЙ TOPBAR + 4 ВКЛАДКИ + НИЖНИЙ ДОК) -->
+    <section id="lobby-view" class="view lobby-shell">
+      <!-- ВЕРХНЯЯ ПАНЕЛЬ: ПРОФИЛЬ TELEGRAM В УГЛУ + НАСТРОЙКИ -->
+      <header class="lobby-topbar">
+        <button id="btn-open-profile" class="profile-corner-btn" type="button" aria-label="Открыть профиль">
+          <div id="corner-avatar-ring" class="avatar-ring tier-default">
+            <img id="corner-avatar-img" class="avatar-img hidden" alt="" referrerpolicy="no-referrer" />
+            <span id="corner-avatar-fallback" class="avatar-initials">И</span>
+          </div>
+          <div class="profile-corner-meta">
+            <span id="player-name" class="profile-corner-name">Игрок</span>
+            <span id="player-title-badge" class="title-badge tier-none">Без титула</span>
+          </div>
+        </button>
+
+        <div class="topbar-actions">
+          <button id="btn-lobby-settings" class="icon-btn" title="Настройки" aria-label="Настройки"></button>
+        </div>
       </header>
 
-      <div class="glass-panel stats-card">
-        <div class="stats-header">
-          <div class="player-id">
-            <span class="player-dot"></span>
-            <div class="player-name-wrap">
-              <span id="player-name" class="player-name-text">Игрок</span>
-              <span id="player-title-badge" class="player-title-pill hidden"></span>
+      <!-- КОНТЕЙНЕР ВКЛАДОК ЛОББИ -->
+      <main class="lobby-pages">
+        <!-- ВКЛАДКА 1: ИГРАТЬ (1 ЭКРАН БЕЗ СКРОЛЛА, ВОЗДУХ ПОД ФОН ПОЛЯ) -->
+        <div id="tab-play" class="lobby-page tab-play-page active">
+          <div class="play-hero">
+            <div class="hero-sigil" id="hero-sigil"><img src="/static/emblem.png?v=20" alt="Миры Безумия" /></div>
+            <h1 class="hero-title">Миры Безумия</h1>
+            <div class="hero-divider" aria-hidden="true"><span></span></div>
+          </div>
+
+          <div class="play-middle">
+            <!-- Мягкое приглашение в обучение для новичков (0 побед) -->
+            <div id="learn-nudge-card" class="nudge-card hidden">
+              <div class="nudge-main" id="btn-nudge-learn" role="button" tabindex="0">
+                <span class="nudge-ico" data-icon="learn"></span>
+                <div class="nudge-text">
+                  <div class="nudge-title">Впервые в Мирах Безумия?</div>
+                  <div class="nudge-sub">Разбери иконки карт и ход боя за 1 минуту →</div>
+                </div>
+              </div>
+              <button id="btn-dismiss-nudge" class="nudge-close" type="button" aria-label="Скрыть">✕</button>
+            </div>
+
+            <!-- Активные партии (показывается только если есть) -->
+            <div id="active-rooms-block" class="glass-panel active-rooms-compact hidden">
+              <div class="rooms-header-row">
+                <div class="section-label" style="margin-bottom:0;">Активные партии</div>
+                <button id="btn-clear-rooms" class="btn-clear-rooms" type="button">Очистить</button>
+              </div>
+              <div id="active-rooms-list" class="rooms-list"></div>
             </div>
           </div>
-          <span class="sanity-tag">Старт: 50 рассудка</span>
+
+          <!-- ЕДИНАЯ КОНСОЛЬ ЗАПУСКА ПАРТИИ -->
+          <div class="play-console">
+            <div class="mode-switch" id="play-mode-switch" role="tablist" aria-label="Режим игры">
+              <button class="mode-tab active" data-play-mode="solo" type="button">
+                <span class="btn-ico" data-icon="bot"></span>
+                <span>Против ИИ</span>
+              </button>
+              <button class="mode-tab" data-play-mode="pvp" type="button">
+                <span class="btn-ico" data-icon="swords"></span>
+                <span>Дуэль 1 на 1</span>
+              </button>
+            </div>
+
+            <!-- Режим: Против ИИ -->
+            <div id="mode-pane-solo" class="mode-pane">
+              <div id="bot-diff-bar" class="diff-bar" role="group" aria-label="Сложность ИИ">
+                <button class="diff-btn" data-bot-diff="easy" type="button">Новичок</button>
+                <button class="diff-btn active" data-bot-diff="normal" type="button">Обычный</button>
+                <button class="diff-btn" data-bot-diff="hard" type="button">Мастер</button>
+                <button class="diff-btn diff-btn-madness" data-bot-diff="madness" type="button"><span class="madness-lbl">Безумие</span><svg class="madness-drips" viewBox="0 0 80 12" preserveAspectRatio="none" aria-hidden="true"><path d="M8,0 C8,5 6.5,7 8,9.5 C9.5,7 9,5 9.5,0 Z M22,0 C22,3.5 20.8,5 22,6.5 C23.2,5 22.8,3.5 23.2,0 Z M39,0 C39,6 37.2,8.5 39,11.5 C40.8,8.5 40.2,6 40.8,0 Z M56,0 C56,4 54.8,5.8 56,7.5 C57.2,5.8 56.8,4 57.3,0 Z M69,0 C69,5.2 67.6,7.2 69,9.8 C70.4,7.2 69.9,5.2 70.4,0 Z" fill="currentColor"/></svg></button>
+              </div>
+              <div id="bot-diff-hint" class="diff-hint">Сбалансированный ИИ для комфортной партии</div>
+              <button id="btn-create-solo" class="btn btn-eldritch btn-play-primary" type="button">
+                <span class="btn-ico" data-icon="play"></span>
+                <span>В бой</span>
+              </button>
+            </div>
+
+            <!-- Режим: Дуэль 1 на 1 -->
+            <div id="mode-pane-pvp" class="mode-pane hidden">
+              <button id="btn-create-pvp" class="btn btn-crimson btn-play-primary" type="button">
+                <span class="btn-ico" data-icon="swords"></span>
+                <span>Создать дуэль 1 на 1</span>
+              </button>
+              <div class="pvp-join-divider"><span>или войти по коду</span></div>
+              <div class="join-row">
+                <input
+                  id="input-room-code"
+                  type="text"
+                  maxlength="8"
+                  placeholder="КОД КОМНАТЫ"
+                  autocomplete="off"
+                />
+                <button id="btn-join-room" class="btn btn-ghost" type="button">Войти</button>
+              </div>
+            </div>
+          </div>
         </div>
-        <div class="stats-grid">
-          <div class="stat-cell">
-            <span class="stat-num" id="stat-wins">0</span>
-            <span class="stat-label">Побед PvP</span>
+
+        <!-- ВКЛАДКА 2: ДОСТИЖЕНИЯ И ТИТУЛЫ (ОТДЕЛЬНЫЙ ПОЛНОЦЕННЫЙ ЭКРАН) -->
+        <div id="tab-achievements" class="lobby-page">
+          <div class="page-head">
+            <h2 id="ach-page-title">Достижения</h2>
+            <strong id="ach-summary-cnt" class="ach-summary-cnt">0 / 20</strong>
           </div>
-          <div class="stat-cell">
-            <span class="stat-num stat-emerald" id="stat-solo">0</span>
-            <span class="stat-label">Побед ИИ</span>
+
+          <div class="ach-hero-card">
+            <div class="ach-summary-row">
+              <span class="ach-summary-sub">Открываются против ИИ и в дуэлях 1 на 1</span>
+              <span id="ach-summary-pct" class="ach-summary-pct">0%</span>
+            </div>
+            <div class="ach-summary-track">
+              <div id="ach-summary-fill" class="ach-summary-fill" style="width: 0%"></div>
+            </div>
+            <div id="ach-title-showcase" class="ach-title-showcase">
+              <div class="ach-showcase-left">
+                <span class="ach-showcase-kicker">Активный титул</span>
+                <div id="ach-active-title-pill" class="title-badge tier-none">Не выбран</div>
+              </div>
+              <button id="btn-clear-title" class="ach-clear-title-btn hidden" type="button">Снять</button>
+            </div>
           </div>
-          <div class="stat-cell">
-            <span class="stat-num stat-muted" id="stat-losses">0</span>
-            <span class="stat-label">Поражений</span>
+
+          <div id="ach-tabs" class="gallery-tabs">
+            <button class="gal-tab active" data-ach-filter="all" type="button">Все (20)</button>
+            <button class="gal-tab" data-ach-filter="unlocked" type="button">Открытые (0)</button>
+            <button class="gal-tab" data-ach-filter="locked" type="button">Закрытые (20)</button>
+          </div>
+          <div id="achievements-list" class="ach-list"></div>
+        </div>
+
+        <!-- ВКЛАДКА 3: КОЛЛЕКЦИЯ (КАРТЫ + ПОЛЯ БОЯ) -->
+        <div id="tab-collection" class="lobby-page">
+          <div class="col-subtabs" id="col-subtabs" role="tablist">
+            <button class="col-subtab active" data-col-tab="cards" type="button">
+              <span class="btn-ico" data-icon="cards"></span>
+              <span id="col-cards-label">Карты (49)</span>
+            </button>
+            <button class="col-subtab" data-col-tab="boards" type="button">
+              <span class="btn-ico" data-icon="board"></span>
+              <span>Поле боя</span>
+            </button>
+          </div>
+
+          <div id="col-pane-cards" class="col-pane">
+            <div id="gallery-tabs" class="gallery-tabs"></div>
+            <p class="gallery-hint">Нажмите на карту, чтобы рассмотреть 3D-арт и все механики.</p>
+            <div id="gallery-grid" class="gallery-grid"></div>
+          </div>
+
+          <div id="col-pane-boards" class="col-pane hidden">
+            <p class="gallery-hint">Выберите оформление игрового стола — фон меняется сразу в лобби и в бою.</p>
+            <div id="collection-boards-grid" class="boards-grid"></div>
           </div>
         </div>
-        <button id="btn-achievements" class="ach-entry-btn" type="button">
-          <div class="ach-entry-left">
-            <span class="ach-entry-ico" data-icon="trophy"></span>
-            <span class="ach-entry-label">Достижения</span>
+
+        <!-- ВКЛАДКА 4: ОБУЧЕНИЕ И СПРАВОЧНИК МЕХАНИК -->
+        <div id="tab-learn" class="lobby-page">
+          <div class="page-head">
+            <h2>Обучение</h2>
+            <span class="page-head-sub">Основы и тактика</span>
           </div>
-          <div class="ach-entry-right">
-            <span id="ach-entry-count" class="ach-entry-count">0 / 20</span>
-            <span class="ach-entry-arrow">›</span>
+
+          <!-- Карточки интерактивного обучения (под Этап 2) -->
+          <div class="learn-lessons-grid">
+            <button class="lesson-card lesson-basic" data-lesson="basic" type="button">
+              <div class="lesson-top">
+                <span class="lesson-kicker">Базовый курс · 4 хода</span>
+                <span class="lesson-pill-soon">Скоро</span>
+              </div>
+              <div class="lesson-title">Первый Ритуал</div>
+              <div class="lesson-desc">Интерактивный бой с подсказками: влияние, рынок, комбо, очистка колоды, Стражи и жертвы.</div>
+            </button>
+
+            <button class="lesson-card lesson-adv" data-lesson="advanced" type="button">
+              <div class="lesson-top">
+                <span class="lesson-kicker">Продвинутый курс · 2 хода</span>
+                <span class="lesson-pill-soon">Скоро</span>
+              </div>
+              <div class="lesson-title">Тайные приёмы</div>
+              <div class="lesson-desc">Кража карт с рынка через изгнание и возврат, прокрутка под перетасовку и расчёт летала.</div>
+            </button>
           </div>
-          <div class="ach-entry-bar">
-            <div id="ach-entry-fill" class="ach-entry-fill" style="width: 0%"></div>
+
+          <div class="learn-section-title">Цель и цикл хода</div>
+          <div class="learn-card">
+            <p class="learn-lead">Снизьте рассудок соперника с <strong>50 до 0</strong>. Если колода Рынка (78 карт) иссякла — побеждает игрок с большим рассудком.</p>
+            <div class="turn-flow-grid">
+              <div class="flow-step"><span class="flow-num">1</span><span>Разыграй карты с руки (2 тапа)</span></div>
+              <div class="flow-step"><span class="flow-num">2</span><span>Купи усиления с Рынка в Сброс</span></div>
+              <div class="flow-step"><span class="flow-num">3</span><span>Очистка, Снос и Жертвы со стола</span></div>
+              <div class="flow-step"><span class="flow-num">4</span><span>Пробей Стража и атакуй врага</span></div>
+            </div>
           </div>
+
+          <div class="learn-section-title">Значки эффектов на картах</div>
+          <div id="learn-icons-grid" class="learn-icons-grid"></div>
+
+          <div class="learn-section-title">Комбо, локации и управление</div>
+          <div class="learn-card learn-rules-compact">
+            <div class="learn-rule-row">
+              <strong>★ 4 условия Комбо:</strong>
+              <span>2+ карты одной фракции на столе · наличие своей локации · изгнание карты в этот ход · сброс карты в этот ход.</span>
+            </div>
+            <div class="learn-rule-row">
+              <strong>Локации и Стражи:</strong>
+              <span>Локация остаётся на столе и даёт эффект каждый ход. Локация со <strong>щитом (Страж)</strong> перекрывает прямой урон по игроку, пока её не разрушат.</span>
+            </div>
+            <div class="learn-rule-row">
+              <strong>Управление в бою:</strong>
+              <span><strong>Удерживайте</strong> любую карту, чтобы открыть её крупный арт и полное описание. 1-й тап в руке — выбор, 2-й тап — розыгрыш.</span>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- НИЖНИЙ ДОК НАВИГАЦИИ (4 ВКЛАДКИ) -->
+      <nav class="lobby-dock" id="lobby-dock" role="tablist" aria-label="Навигация лобби">
+        <button class="dock-btn active" data-lobby-tab="play" type="button" role="tab" aria-selected="true">
+          <span class="dock-ico" data-icon="play"></span>
+          <span class="dock-lbl">Играть</span>
         </button>
-      </div>
-
-      <div class="lobby-cta">
-        <div class="solo-cta-box">
-          <button id="btn-create-solo" class="btn btn-eldritch">
-            <span class="btn-ico" data-icon="bot"></span>
-            <span>Партия против ИИ</span>
-          </button>
-          <div id="bot-diff-bar" class="diff-bar" role="group" aria-label="Сложность ИИ">
-            <button class="diff-btn" data-bot-diff="easy">Новичок</button>
-            <button class="diff-btn active" data-bot-diff="normal">Обычный</button>
-            <button class="diff-btn" data-bot-diff="hard">Мастер</button>
-            <button class="diff-btn diff-btn-madness" data-bot-diff="madness"><span class="madness-lbl">Безумие</span><svg class="madness-drips" viewBox="0 0 80 12" preserveAspectRatio="none" aria-hidden="true"><path d="M8,0 C8,5 6.5,7 8,9.5 C9.5,7 9,5 9.5,0 Z M22,0 C22,3.5 20.8,5 22,6.5 C23.2,5 22.8,3.5 23.2,0 Z M39,0 C39,6 37.2,8.5 39,11.5 C40.8,8.5 40.2,6 40.8,0 Z M56,0 C56,4 54.8,5.8 56,7.5 C57.2,5.8 56.8,4 57.3,0 Z M69,0 C69,5.2 67.6,7.2 69,9.8 C70.4,7.2 69.9,5.2 70.4,0 Z" fill="currentColor"/></svg></button>
-          </div>
-        </div>
-        <button id="btn-create-pvp" class="btn btn-crimson">
-          <span class="btn-ico" data-icon="swords"></span>
-          <span>Создать дуэль 1 на 1</span>
+        <button class="dock-btn" data-lobby-tab="achievements" type="button" role="tab" aria-selected="false">
+          <span class="dock-ico" data-icon="trophy"></span>
+          <span id="dock-ach-badge" class="dock-badge hidden">0/20</span>
+          <span class="dock-lbl">Ачивки</span>
         </button>
-        <div class="lobby-secondary-row">
-          <button id="btn-gallery" class="btn btn-gold-outline btn-sm-tall">
-            <span class="btn-ico" data-icon="cards"></span>
-            <span id="btn-gallery-label">Галерея карт</span>
-          </button>
-          <button id="btn-boards" class="btn btn-ghost btn-sm-tall">
-            <span class="btn-ico" data-icon="board"></span>
-            <span>Поле боя</span>
-          </button>
-        </div>
-      </div>
-
-      <div class="glass-panel join-card">
-        <label for="input-room-code" class="section-label">Войти по коду комнаты</label>
-        <div class="join-row">
-          <input
-            id="input-room-code"
-            type="text"
-            maxlength="8"
-            placeholder="КОД КОМНАТЫ"
-            autocomplete="off"
-          />
-          <button id="btn-join-room" class="btn btn-ghost">Войти</button>
-        </div>
-      </div>
-
-      <div id="active-rooms-block" class="glass-panel hidden">
-        <div class="rooms-header-row">
-          <div class="section-label" style="margin-bottom:0;">Активные партии</div>
-          <button id="btn-clear-rooms" class="btn-clear-rooms">Очистить всё</button>
-        </div>
-        <div id="active-rooms-list" class="rooms-list"></div>
-      </div>
+        <button class="dock-btn" data-lobby-tab="collection" type="button" role="tab" aria-selected="false">
+          <span class="dock-ico" data-icon="cards"></span>
+          <span class="dock-lbl">Коллекция</span>
+        </button>
+        <button class="dock-btn" data-lobby-tab="learn" type="button" role="tab" aria-selected="false">
+          <span class="dock-ico" data-icon="learn"></span>
+          <span id="dock-learn-dot" class="dock-dot hidden"></span>
+          <span class="dock-lbl">Обучение</span>
+        </button>
+      </nav>
     </section>
 
     <!-- ЭКРАН 2: ОДНОЭКРАННЫЙ ИГРОВОЙ СТОЛ (100dvh БЕЗ СКРОЛЛА) -->
@@ -164,6 +304,7 @@
                 <span id="opp-name" class="hud-name">Соперник</span>
                 <span id="room-badge" class="code-chip">-----</span>
               </div>
+              <div id="opp-title-chip" class="hud-title-chip hidden"></div>
               <div id="opp-counts" class="hud-sub">К:0 · Р:0 · С:0</div>
             </div>
           </div>
@@ -277,6 +418,7 @@
                 <span id="my-name" class="hud-name">Вы</span>
                 <span id="turn-indicator" class="turn-pill">Ход 1</span>
               </div>
+              <div id="my-title-chip" class="hud-title-chip hidden"></div>
               <div class="hud-sub">
                 Кол:<strong id="my-deck-cnt">0</strong> ·
                 <button id="btn-open-discard" class="inline-link">Сброс:<strong id="my-discard-cnt">0</strong></button> ·
@@ -300,6 +442,74 @@
         </div>
       </footer>
     </section>
+
+    <!-- МОДАЛКА: ПРОФИЛЬ ИГРОКА TELEGRAM -->
+    <div id="profile-modal" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-sheet profile-sheet">
+        <div class="modal-header sticky-header">
+          <h3>Профиль</h3>
+          <button id="btn-close-profile" class="icon-btn icon-btn-sm">✕</button>
+        </div>
+
+        <div class="prof-hero">
+          <div id="prof-avatar-ring" class="avatar-ring avatar-ring-lg tier-default">
+            <img id="prof-avatar-img" class="avatar-img hidden" alt="" referrerpolicy="no-referrer" />
+            <span id="prof-avatar-fallback" class="avatar-initials">И</span>
+          </div>
+          <div id="prof-name" class="prof-name">Игрок</div>
+          <div id="prof-username" class="prof-username hidden"></div>
+          <div class="prof-title-bar">
+            <span id="prof-title-badge" class="title-badge title-badge-lg tier-none">Без титула</span>
+            <button id="btn-prof-change-title" class="prof-link-btn" type="button">Сменить</button>
+          </div>
+        </div>
+
+        <div class="prof-stats-grid">
+          <div class="stat-cell">
+            <span class="stat-num stat-emerald" id="stat-solo">0</span>
+            <span class="stat-label">Побед ИИ</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-num" id="stat-wins">0</span>
+            <span class="stat-label">Побед PvP</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-num stat-muted" id="stat-losses">0</span>
+            <span class="stat-label">Поражений</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-num stat-sapphire" id="stat-winrate">—</span>
+            <span class="stat-label">Винрейт</span>
+          </div>
+        </div>
+
+        <div class="prof-streak-row">
+          <div class="prof-streak-pill">
+            <span class="prof-streak-lbl">Текущая серия</span>
+            <strong id="stat-streak">0</strong>
+          </div>
+          <div class="prof-streak-pill">
+            <span class="prof-streak-lbl">Лучшая серия</span>
+            <strong id="stat-best-streak">0</strong>
+          </div>
+        </div>
+
+        <button id="btn-prof-open-ach" class="ach-entry-btn" type="button">
+          <div class="ach-entry-left">
+            <span class="ach-entry-ico" data-icon="trophy"></span>
+            <span class="ach-entry-label">Достижения</span>
+          </div>
+          <div class="ach-entry-right">
+            <span id="prof-ach-cnt" class="ach-entry-count">0 / 20</span>
+            <span class="ach-entry-arrow">›</span>
+          </div>
+          <div class="ach-entry-bar">
+            <div id="prof-ach-fill" class="ach-entry-fill" style="width: 0%"></div>
+          </div>
+        </button>
+      </div>
+    </div>
 
     <!-- МОДАЛКА: ЗАЩИТА ОТ ПРЕЖДЕВРЕМЕННОГО КОНЦА ХОДА -->
     <div id="confirm-end-modal" class="modal hidden">
@@ -349,7 +559,7 @@
       </div>
     </div>
 
-    <!-- МОДАЛКА: ВЫБОР ПОЛЯ БОЯ -->
+    <!-- МОДАЛКА: ВЫБОР ПОЛЯ БОЯ (ВО ВРЕМЯ ПАРТИИ) -->
     <div id="boards-modal" class="modal hidden">
       <div class="modal-backdrop"></div>
       <div class="modal-sheet gallery-sheet">
@@ -359,20 +569,6 @@
         </div>
         <p class="gallery-hint">Переключайте стиль игрового стола в любой момент прямо во время партии.</p>
         <div id="boards-grid" class="boards-grid"></div>
-      </div>
-    </div>
-
-    <!-- МОДАЛКА: ГАЛЕРЕЯ FULL-ART КАРТ -->
-    <div id="gallery-modal" class="modal hidden">
-      <div class="modal-backdrop"></div>
-      <div class="modal-sheet gallery-sheet">
-        <div class="modal-header sticky-header">
-          <h3 id="gallery-title">Галерея карт</h3>
-          <button id="btn-close-gallery" class="icon-btn icon-btn-sm">✕</button>
-        </div>
-        <div id="gallery-tabs" class="gallery-tabs"></div>
-        <p class="gallery-hint">Нажми на карту, чтобы рассмотреть арт и все механики.</p>
-        <div id="gallery-grid" class="gallery-grid"></div>
       </div>
     </div>
 
@@ -529,75 +725,11 @@
         </div>
       </div>
     </div>
-
-    <!-- МОДАЛКА: ДОСТИЖЕНИЯ -->
-    <div id="achievements-modal" class="modal hidden">
-      <div class="modal-backdrop"></div>
-      <div class="modal-sheet gallery-sheet ach-sheet">
-        <div class="modal-header sticky-header">
-          <h3 id="ach-modal-title">Достижения</h3>
-          <button id="btn-close-achievements" class="icon-btn icon-btn-sm">✕</button>
-        </div>
-        <div class="ach-summary-box">
-          <div class="ach-summary-row">
-            <span class="ach-summary-sub">Открываются в партиях против ИИ и в дуэлях</span>
-            <strong id="ach-summary-cnt" class="ach-summary-cnt">0 / 20</strong>
-          </div>
-          <div class="ach-summary-track">
-            <div id="ach-summary-fill" class="ach-summary-fill" style="width: 0%"></div>
-          </div>
-          <div id="ach-active-title-row" class="ach-active-title-row hidden">
-            <span>Титул: <strong id="ach-active-title-val"></strong></span>
-            <button id="btn-clear-title" class="ach-clear-title-btn" type="button">Снять</button>
-          </div>
-        </div>
-        <div id="ach-tabs" class="gallery-tabs">
-          <button class="gal-tab active" data-ach-filter="all">Все (20)</button>
-          <button class="gal-tab" data-ach-filter="unlocked">Открытые (0)</button>
-          <button class="gal-tab" data-ach-filter="locked">Закрытые (20)</button>
-        </div>
-        <div id="achievements-list" class="ach-list"></div>
-      </div>
-    </div>
-
-    <!-- МОДАЛКА: ПРАВИЛА -->
-    <div id="rules-modal" class="modal hidden">
-      <div class="modal-backdrop"></div>
-      <div class="modal-sheet rules-sheet">
-        <div class="modal-header sticky-header">
-          <h3>Правила игры</h3>
-          <button id="btn-close-rules" class="icon-btn icon-btn-sm">✕</button>
-        </div>
-        <div class="rules-body">
-          <div class="rule-block">
-            <div class="rule-title">Управление</div>
-            <p><strong>Удерживайте</strong> любую карту (рука, рынок, стол), чтобы открыть её крупный арт и полное описание. В руке: 1-й тап выбирает карту, 2-й — разыгрывает.</p>
-          </div>
-          <div class="rule-block">
-            <div class="rule-title">Цель партии</div>
-            <p>Снизьте рассудок соперника с <strong>50 до 0</strong>. Если путь не перекрыт Стражем (и включён авто-удар в настройках), оставшийся урон при нажатии «Конец хода» наносится сопернику <strong>автоматически</strong>. Если колода Рынка (78 карт) иссякла — побеждает игрок с большим рассудком.</p>
-          </div>
-          <div class="rule-block">
-            <div class="rule-title">Механики карт</div>
-            <p><strong>Выбор «ИЛИ»:</strong> при розыгрыше выберите один из двух вариантов эффекта.</p>
-            <p><strong>Жертва (Отречение):</strong> разыгранную карту или локацию с огненной меткой можно сжечь со стола навсегда ради мощного эффекта.</p>
-            <p><strong>Очистка:</strong> изгоняйте слабые карты из руки/сброса или сильные карты с Рынка (ценой 6 или меньше).</p>
-            <p><strong>Прокрутка (+1/-1):</strong> доберите карту и сами выберите, какую сбросить из руки.</p>
-            <p><strong>Возврат:</strong> верните любую карту, изгнанную в этом ходу, прямо на верх своей колоды.</p>
-            <p><strong>Разрушение:</strong> мгновенно сносит любую локацию соперника, игнорируя прочность и Стражей.</p>
-          </div>
-          <div class="rule-block">
-            <div class="rule-title">Условия Комбо</div>
-            <p>Комбо срабатывает при выполнении условия карты: <strong>2+ карты одной фракции</strong> на столе, наличие <strong>локации</strong>, совершённое <strong>изгнание</strong> или <strong>сброс</strong> в текущем ходу.</p>
-          </div>
-        </div>
-      </div>
-    </div>
   </div>
 
-  <script src="/static/card_art.js?v=22"></script>
-  <script src="/static/settings.js?v=22"></script>
-  <script src="/static/audio.js?v=22"></script>
-  <script src="/static/app.js?v=22"></script>
+  <script src="/static/card_art.js?v=23"></script>
+  <script src="/static/settings.js?v=23"></script>
+  <script src="/static/audio.js?v=23"></script>
+  <script src="/static/app.js?v=23"></script>
 </body>
 </html>
