@@ -72,7 +72,7 @@ last_notify_ts: dict[str, float] = {}
 PLAYER_UPSERT_TTL_SEC = 300.0
 PLAYER_TITLE_TTL_SEC = 300.0
 _player_seen_cache: dict[int, tuple[float, str, str]] = {}
-_player_title_cache: dict[int, tuple[float, str]] = {}
+_player_title_cache: dict[int, tuple[float, dict[str, str]]] = {}
 bot_info: dict[str, Any] = {"username": "", "first_name": "Миры Безумия"}
 art_manifest: dict[str, str] = {}
 board_manifest: dict[str, str] = {}
@@ -337,10 +337,13 @@ def verify_telegram_init_data(init_data: str) -> dict[str, Any]:
     last_name = (user_obj.get("last_name") or "").strip()
     full_name = f"{first_name} {last_name}".strip() or user_obj.get("username") or "Игрок"
 
+    raw_photo = str(user_obj.get("photo_url") or "").strip()
+    photo_url = raw_photo[:500] if raw_photo.startswith(("https://", "http://")) else ""
     return {
         "user_id": int(user_obj["id"]),
         "name": full_name[:35],
         "username": (user_obj.get("username") or "").strip(),
+        "photo_url": photo_url,
     }
 
 
@@ -441,28 +444,36 @@ async def notify_player_turn(
     await tg_api_call(session, "sendMessage", payload, timeout_sec=10)
 
 
-def _get_cached_title_label(user_id: int) -> str:
+def _get_cached_title_meta(user_id: int) -> dict[str, str]:
     if user_id <= 0:
-        return ""
+        return {"id": "", "label": "", "tier": "", "icon": ""}
     now = time.time()
     cached = _player_title_cache.get(user_id)
     if cached is not None and (now - cached[0]) < PLAYER_TITLE_TTL_SEC:
         return cached[1]
     st = db.get_player_stats(user_id)
-    label = ach_mod.get_title_label(st.get("title_id"))
-    _player_title_cache[user_id] = (now, label)
-    return label
+    meta = ach_mod.get_title_meta(st.get("title_id"))
+    _player_title_cache[user_id] = (now, meta)
+    return meta
 
 
 def _attach_player_titles(public_state: dict[str, Any]) -> dict[str, Any]:
     me = public_state.get("me")
     if me and int(me.get("user_id") or 0) > 0:
-        me["title"] = _get_cached_title_label(int(me["user_id"]))
+        tm = _get_cached_title_meta(int(me["user_id"]))
+        me["title"] = tm["label"]
+        me["title_tier"] = tm["tier"]
+        me["title_icon"] = tm["icon"]
     opp = public_state.get("opponent")
     if opp and int(opp.get("user_id") or 0) > 0 and not opp.get("is_bot"):
-        opp["title"] = _get_cached_title_label(int(opp["user_id"]))
+        tm = _get_cached_title_meta(int(opp["user_id"]))
+        opp["title"] = tm["label"]
+        opp["title_tier"] = tm["tier"]
+        opp["title_icon"] = tm["icon"]
     elif opp:
         opp["title"] = ""
+        opp["title_tier"] = ""
+        opp["title_icon"] = ""
     return public_state
 
 
@@ -560,7 +571,7 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
         uid = user["user_id"]
         st_row = db.get_player_stats(uid)
         title_id = str(st_row.get("title_id") or "")
-        _player_title_cache[uid] = (time.time(), ach_mod.get_title_label(title_id))
+        _player_title_cache[uid] = (time.time(), ach_mod.get_title_meta(title_id))
         unlocked = db.get_player_achievements(uid)
         cnts = db.get_player_counters(uid)
         ach_p = ach_mod.build_player_achievements_payload(unlocked, cnts, active_title_id=title_id)
@@ -909,7 +920,7 @@ async def handle_set_title(request: web.Request) -> web.Response:
             if title_id not in unlocked_map:
                 return None, "Сначала откройте это достижение."
         db.set_player_title(user["user_id"], title_id)
-        _player_title_cache[user["user_id"]] = (time.time(), ach_mod.get_title_label(title_id))
+        _player_title_cache[user["user_id"]] = (time.time(), ach_mod.get_title_meta(title_id))
         counters = db.get_player_counters(user["user_id"])
         return ach_mod.build_player_achievements_payload(unlocked_map, counters, active_title_id=title_id), ""
 
@@ -1199,3 +1210,4 @@ if __name__ == "__main__":
         asyncio.run(main())
     except KeyboardInterrupt:
         pass
+# stage1-v23

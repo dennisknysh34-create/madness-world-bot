@@ -277,11 +277,23 @@ ACHIEVEMENTS: list[dict[str, Any]] = [
 ACHIEVEMENTS_BY_ID: dict[str, dict[str, Any]] = {a["id"]: a for a in ACHIEVEMENTS}
 
 
-def get_title_label(title_id: str | None) -> str:
+def get_title_meta(title_id: str | None) -> dict[str, str]:
     if not title_id:
-        return ""
-    ach = ACHIEVEMENTS_BY_ID.get(str(title_id).strip())
-    return str(ach.get("title") or "") if ach else ""
+        return {"id": "", "label": "", "tier": "", "icon": ""}
+    aid = str(title_id).strip()
+    ach = ACHIEVEMENTS_BY_ID.get(aid)
+    if not ach or not ach.get("title"):
+        return {"id": "", "label": "", "tier": "", "icon": ""}
+    return {
+        "id": aid,
+        "label": str(ach.get("title") or ""),
+        "tier": str(ach.get("tier") or ""),
+        "icon": str(ach.get("icon") or ""),
+    }
+
+
+def get_title_label(title_id: str | None) -> str:
+    return get_title_meta(title_id)["label"]
 
 
 def build_player_achievements_payload(
@@ -324,11 +336,15 @@ def build_player_achievements_payload(
             }
         )
 
+    valid_title_id = active_title_id if active_title_id in unlocked_map else ""
+    t_meta = get_title_meta(valid_title_id)
     return {
         "total": len(ACHIEVEMENTS),
         "unlocked": unlocked_count,
-        "active_title_id": active_title_id if active_title_id in unlocked_map else "",
-        "active_title": get_title_label(active_title_id) if active_title_id in unlocked_map else "",
+        "active_title_id": t_meta["id"],
+        "active_title": t_meta["label"],
+        "active_title_tier": t_meta["tier"],
+        "active_title_icon": t_meta["icon"],
         "items": items,
     }
 
@@ -493,3 +509,4 @@ def evaluate_match_achievements(
                 ]
 
     return newly_by_user
+# stage1-v23
