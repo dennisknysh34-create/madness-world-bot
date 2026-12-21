@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Philosopher:wght@700&family=Rubik+Wet+Paint&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=23" />
+  <link rel="stylesheet" href="/static/style.css?v=24" />
 </head>
 <body>
   <!-- Фиксированный фон поля боя -->
@@ -508,6 +508,16 @@
             <div id="prof-ach-fill" class="ach-entry-fill" style="width: 0%"></div>
           </div>
         </button>
+
+        <div class="prof-recent-block">
+          <div class="prof-recent-head">
+            <span class="section-label" style="margin-bottom:0;">Последние партии (3)</span>
+            <span id="prof-recent-status" class="prof-recent-status"></span>
+          </div>
+          <div id="prof-recent-list" class="prof-recent-list">
+            <div class="prof-recent-empty">Загрузка...</div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -547,14 +557,18 @@
       </div>
     </div>
 
-    <!-- МОДАЛКА: ЖУРНАЛ ХОДА -->
-    <div id="log-modal" class="modal hidden">
+    <!-- МОДАЛКА: ЖУРНАЛ ХОДА / ИСТОРИИ ПАРТИИ -->
+    <div id="log-modal" class="modal log-modal-layer hidden">
       <div class="modal-backdrop"></div>
-      <div class="modal-sheet">
+      <div class="modal-sheet log-sheet">
         <div class="modal-header sticky-header">
-          <h3>Журнал партии</h3>
-          <button id="btn-close-log" class="icon-btn icon-btn-sm">✕</button>
+          <h3 id="log-modal-title">Журнал партии</h3>
+          <div class="log-head-actions">
+            <button id="btn-toggle-log-order" class="log-order-btn" type="button" title="Переключить порядок ходов">С конца</button>
+            <button id="btn-close-log" class="icon-btn icon-btn-sm">✕</button>
+          </div>
         </div>
+        <div id="log-modal-meta" class="log-modal-meta hidden"></div>
         <div id="log-modal-list" class="log-modal-list"></div>
       </div>
     </div>
@@ -597,7 +611,10 @@
         <div id="gameover-icon" class="go-emblem"></div>
         <h2 id="gameover-title" class="go-title">Победа</h2>
         <p id="gameover-desc" class="go-desc"></p>
-        <button id="btn-go-lobby" class="btn btn-eldritch">Вернуться в лобби</button>
+        <div class="go-actions">
+          <button id="btn-go-lobby" class="btn btn-eldritch">Вернуться в лобби</button>
+          <button id="btn-go-log" class="btn btn-ghost btn-sm" type="button">Журнал боя</button>
+        </div>
       </div>
     </div>
 
@@ -727,9 +744,9 @@
     </div>
   </div>
 
-  <script src="/static/card_art.js?v=23"></script>
-  <script src="/static/settings.js?v=23"></script>
-  <script src="/static/audio.js?v=23"></script>
-  <script src="/static/app.js?v=23"></script>
+  <script src="/static/card_art.js?v=24"></script>
+  <script src="/static/settings.js?v=24"></script>
+  <script src="/static/audio.js?v=24"></script>
+  <script src="/static/app.js?v=24"></script>
 </body>
 </html>

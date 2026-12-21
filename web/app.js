@@ -135,6 +135,11 @@
     skipReplayFlag: false,
     myEchoTimer: null,
     longPressBlockUntil: 0,
+    recentGames: [],
+    recentGamesLoaded: false,
+    recentGamesLoading: false,
+    logModalState: null,
+    logNewestFirst: true,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -453,9 +458,134 @@
     if (dot) dot.classList.toggle("hidden", !showNudge);
   }
 
+  function formatRecentDate(ts) {
+    const sec = Number(ts || 0);
+    if (!sec) return "";
+    try {
+      const d = new Date(sec * 1000);
+      return d.toLocaleString("ru-RU", {
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function formatWinReasonShort(reason) {
+    if (reason === "surrender") return "Сдача";
+    if (reason === "market_exhausted") return "Колода";
+    return "";
+  }
+
+  function renderRecentGamesList(errText = "") {
+    const listEl = $("prof-recent-list");
+    const statusEl = $("prof-recent-status");
+    if (!listEl) return;
+
+    if (statusEl) {
+      statusEl.textContent = store.recentGamesLoading ? "Обновляем..." : "";
+    }
+
+    if (errText && (!store.recentGames || store.recentGames.length === 0)) {
+      listEl.innerHTML = `<div class="prof-recent-empty">${esc(errText)}</div>`;
+      return;
+    }
+
+    if (store.recentGamesLoading && !store.recentGamesLoaded) {
+      listEl.innerHTML = `<div class="prof-recent-empty">Загрузка последних партий...</div>`;
+      return;
+    }
+
+    const games = store.recentGames || [];
+    if (games.length === 0) {
+      listEl.innerHTML = `<div class="prof-recent-empty">Завершённых партий пока нет.</div>`;
+      return;
+    }
+
+    const diffRu = { easy: "Новичок", normal: "Обычный", hard: "Мастер", madness: "Безумие" };
+    listEl.innerHTML = games
+      .map((g, idx) => {
+        const resCls = g.won ? "is-win" : "is-loss";
+        const resTxt = g.won ? "Победа" : "Поражение";
+        let oppLabel = g.opponent_name || "Соперник";
+        if (g.mode === "pvp") {
+          oppLabel = `PvP · ${oppLabel}`;
+        } else if (g.bot_difficulty && !oppLabel.includes("(") && diffRu[g.bot_difficulty]) {
+          oppLabel = `${oppLabel} (${diffRu[g.bot_difficulty]})`;
+        }
+        const metaParts = [
+          `Ходов: ${g.turn || 1}`,
+          `${g.my_sanity ?? 0}:${g.opponent_sanity ?? 0}`,
+        ];
+        const reasonTxt = formatWinReasonShort(g.win_reason);
+        if (reasonTxt) metaParts.push(reasonTxt);
+        const dt = formatRecentDate(g.updated_at);
+        if (dt) metaParts.push(dt);
+
+        return `
+          <div class="recent-game-row ${resCls}">
+            <div class="recent-game-main">
+              <div class="recent-game-top">
+                <span class="recent-res-pill ${resCls}">${resTxt}</span>
+                <span class="recent-opp-name">${esc(oppLabel)}</span>
+              </div>
+              <div class="recent-game-sub">${esc(metaParts.join(" · "))}</div>
+            </div>
+            <button class="recent-log-btn" data-recent-log-idx="${idx}" type="button">Лог</button>
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  async function loadRecentGames() {
+    if (store.recentGamesLoading) return;
+    store.recentGamesLoading = true;
+    renderRecentGamesList();
+    try {
+      const data = await api("/api/profile/recent_games");
+      store.recentGames = Array.isArray(data.games) ? data.games : [];
+      store.recentGamesLoaded = true;
+      store.recentGamesLoading = false;
+      renderRecentGamesList();
+    } catch (err) {
+      store.recentGamesLoading = false;
+      renderRecentGamesList("Не удалось загрузить историю партий");
+    }
+  }
+
+  function openRecentGameLog(idx) {
+    const g = (store.recentGames || [])[idx];
+    if (!g) return;
+    const resCls = g.won ? "is-win" : "is-loss";
+    const resTxt = g.won ? "Победа" : "Поражение";
+    const dt = formatRecentDate(g.updated_at);
+    const reasonTxt = formatWinReasonShort(g.win_reason);
+    const metaHtml = [
+      `<span class="recent-res-pill ${resCls}">${resTxt}</span>`,
+      `<strong>${esc(g.opponent_name || "Соперник")}</strong>`,
+      `<span class="log-meta-sep">·</span>`,
+      `<span>Рассудок ${esc(g.my_sanity)}:${esc(g.opponent_sanity)}</span>`,
+      `<span class="log-meta-sep">·</span>`,
+      `<span>Ходов: ${esc(g.turn || 1)}</span>`,
+      reasonTxt ? `<span class="log-meta-sep">·</span><span>${esc(reasonTxt)}</span>` : "",
+      dt ? `<span class="log-meta-sep">·</span><span>${esc(dt)}</span>` : "",
+    ].filter(Boolean).join(" ");
+
+    openLogModal({
+      title: `Партия ${g.code || ""}`.trim(),
+      logs: Array.isArray(g.log) ? g.log : [],
+      metaHtml,
+    });
+  }
+
   function openProfileModal() {
     renderProfileUI();
     $("profile-modal").classList.remove("hidden");
+    loadRecentGames();
   }
 
   function renderLobbyAchievementsSummary() {
@@ -852,9 +982,9 @@
 
   async function playOpponentReplay(oppEvents, finalState, prevMeSanity, prevOppSanity) {
     const oppMult = window.GameSettings ? window.GameSettings.getOppSpeedMult() : 1.0;
-    if (oppMult <= 0) return;
+    if (oppMult <= 0) return { skipped: false, holdFinishBanner: false };
     const collapsed = collapseStarterEvents(oppEvents);
-    if (collapsed.length === 0) return;
+    if (collapsed.length === 0) return { skipped: false, holdFinishBanner: false };
 
     store.replaying = true;
     store.skipReplayFlag = false;
@@ -1003,12 +1133,26 @@
       }
     }
 
+    const wasSkipped = store.skipReplayFlag;
+    if (finalState && finalState.status === "finished" && !wasSkipped) {
+      // Оставляем верхнюю полосу с итоговым уроном хода и снимаем затемнение стола для финальной паузы
+      stage.classList.remove("blocking");
+      slot.innerHTML = "";
+      if (actorLabel) {
+        actorLabel.textContent = finalState.turn
+          ? `Ход ${finalState.turn} · Итог хода`
+          : "Итог хода";
+      }
+      return { skipped: false, holdFinishBanner: true };
+    }
+
     store.replaying = false;
     store.skipReplayFlag = false;
     replayBar.classList.add("hidden");
     stage.classList.remove("blocking");
     stage.classList.add("hidden");
     slot.innerHTML = "";
+    return { skipped: wasSkipped, holdFinishBanner: false };
   }
 
   async function api(path, options = {}) {
@@ -1135,8 +1279,9 @@
     // Если есть события соперника (ход бота или PvP-соперника) — сначала пошагово проигрываем их!
     const oppMult = window.GameSettings ? window.GameSettings.getOppSpeedMult() : 1.0;
     const playedOppReplay = !isInitialLoad && oppEvents.length > 0 && oppMult > 0;
+    let replayResult = { skipped: false, holdFinishBanner: false };
     if (playedOppReplay) {
-      await playOpponentReplay(oppEvents, nextState, startMeSan, startOppSan);
+      replayResult = await playOpponentReplay(oppEvents, nextState, startMeSan, startOppSan);
     }
 
     store.game = nextState;
@@ -1146,7 +1291,13 @@
       store.selectedHandUid = null;
     }
 
-    renderGame();
+    const shouldPauseBeforeGameOver =
+      nextState.status === "finished" &&
+      playedOppReplay &&
+      !replayResult.skipped &&
+      Boolean(replayResult.holdFinishBanner);
+
+    renderGame({ deferGameOver: shouldPauseBeforeGameOver });
 
     // Подсветка и живые дельты для собственных действий игрока
     if (!isInitialLoad && !playedOppReplay) {
@@ -1186,6 +1337,22 @@
       madness: (nextState.pool && nextState.pool.madness) || 0,
       trash: (nextState.pool && nextState.pool.trash) || 0,
     };
+
+    if (shouldPauseBeforeGameOver) {
+      // Пауза ~1150 мс: игрок видит финальный стол (0 рассудка, снесённые локации) и итоговый урон хода
+      await waitMs(1150);
+      store.replaying = false;
+      store.skipReplayFlag = false;
+      if ($("replay-bar")) $("replay-bar").classList.add("hidden");
+      if ($("action-stage")) {
+        $("action-stage").classList.remove("blocking");
+        $("action-stage").classList.add("hidden");
+      }
+      if ($("stage-slot")) $("stage-slot").innerHTML = "";
+      if (store.roomCode === nextState.code && store.game === nextState && nextState.status === "finished") {
+        showGameOverModal(nextState);
+      }
+    }
   }
 
   function syncAssets(data) {
@@ -1226,7 +1393,10 @@
     stopPolling();
     store.skipReplayFlag = true;
     store.replaying = false;
+    if ($("replay-bar")) $("replay-bar").classList.add("hidden");
+    $("action-stage").classList.remove("blocking");
     $("action-stage").classList.add("hidden");
+    if ($("stage-slot")) $("stage-slot").innerHTML = "";
     store.roomCode = null;
     store.game = null;
     store.trashMode = false;
@@ -1535,19 +1705,36 @@
   }
 
   function logRowClass(line) {
-    if (/^Комбо/i.test(line)) return "log-combo";
-    if (/^Жертва/i.test(line)) return "log-sac";
+    if (/^Комбо(?:\s|«|$)/i.test(line)) return "log-combo";
+    if (/^Жертва(?:\s|«|$)/i.test(line)) return "log-sac";
     if (/(наносит \d+ урона|разрушает локацию|сводит соперника с ума)/i.test(line)) return "log-dmg";
-    if (/(покупает|нанимает)/i.test(line)) return "log-buy";
+    if (/(покупает|нанимает)(?:\s|«)/i.test(line)) return "log-buy";
     return "";
   }
 
-  function openLogModal() {
-    const st = store.game;
-    const logs = ((st && st.log) || []).map(cleanLogText).filter(Boolean);
+  function renderLogModalBody() {
+    const data = store.logModalState || { title: "Журнал партии", logs: [], metaHtml: "" };
+    if ($("log-modal-title")) $("log-modal-title").textContent = data.title || "Журнал партии";
+
+    const metaEl = $("log-modal-meta");
+    if (metaEl) {
+      if (data.metaHtml) {
+        metaEl.innerHTML = data.metaHtml;
+        metaEl.classList.remove("hidden");
+      } else {
+        metaEl.innerHTML = "";
+        metaEl.classList.add("hidden");
+      }
+    }
+
+    const orderBtn = $("btn-toggle-log-order");
+    if (orderBtn) {
+      orderBtn.textContent = store.logNewestFirst ? "С конца ↓" : "С начала ↑";
+    }
+
+    const logs = (data.logs || []).map(cleanLogText).filter(Boolean);
     if (!logs.length) {
       $("log-modal-list").innerHTML = `<p style="color:var(--text-dim)">Событий пока нет.</p>`;
-      $("log-modal").classList.remove("hidden");
       return;
     }
 
@@ -1567,9 +1754,9 @@
       }
     }
 
-    const html = groups
-      .filter((g) => g.items.length > 0)
-      .reverse()
+    const nonEmpty = groups.filter((g) => g.items.length > 0);
+    const ordered = store.logNewestFirst ? [...nonEmpty].reverse() : nonEmpty;
+    const html = ordered
       .map(
         (g) => `
         <div class="log-turn-group">
@@ -1584,6 +1771,26 @@
       .join("");
 
     $("log-modal-list").innerHTML = html || `<p style="color:var(--text-dim)">Событий пока нет.</p>`;
+  }
+
+  function openLogModal(customPayload = null) {
+    if (customPayload && typeof customPayload === "object") {
+      store.logModalState = {
+        title: customPayload.title || "Журнал партии",
+        logs: Array.isArray(customPayload.logs) ? customPayload.logs : [],
+        metaHtml: customPayload.metaHtml || "",
+      };
+    } else {
+      const st = store.game;
+      store.logModalState = {
+        title: st && st.code ? `Журнал · ${st.code}` : "Журнал партии",
+        logs: (st && st.log) || [],
+        metaHtml: "",
+      };
+    }
+    renderLogModalBody();
+    const sheet = $("log-modal") && $("log-modal").querySelector(".modal-sheet");
+    if (sheet) sheet.scrollTop = 0;
     $("log-modal").classList.remove("hidden");
   }
 
@@ -2050,7 +2257,20 @@
     renderModeBanner();
   }
 
-  function renderGame() {
+  function showGameOverModal(st) {
+    if (!st || st.status !== "finished") return;
+    stopPolling();
+    store.recentGamesLoaded = false;
+    const won = Number(st.winner_id) === Number(st.me.user_id);
+    $("gameover-icon").innerHTML = won ? ICONS.crown : ICONS.defeat;
+    $("gameover-title").textContent = won ? "Победа!" : "Поражение";
+    $("gameover-desc").textContent = won
+      ? `Вы сокрушили рассудок соперника (${st.opponent ? st.opponent.name : ""}).`
+      : "Ваш рассудок не выдержал шёпота Древних.";
+    $("gameover-modal").classList.remove("hidden");
+  }
+
+  function renderGame(opts = {}) {
     const st = store.game;
     if (!st) return;
 
@@ -2372,13 +2592,10 @@
     // Финал партии
     if (st.status === "finished") {
       stopPolling();
-      const won = Number(st.winner_id) === Number(st.me.user_id);
-      $("gameover-icon").innerHTML = won ? ICONS.crown : ICONS.defeat;
-      $("gameover-title").textContent = won ? "Победа!" : "Поражение";
-      $("gameover-desc").textContent = won
-        ? `Вы сокрушили рассудок соперника (${st.opponent ? st.opponent.name : ""}).`
-        : "Ваш рассудок не выдержал шёпота Древних.";
-      $("gameover-modal").classList.remove("hidden");
+      store.recentGamesLoaded = false;
+      if (!opts.deferGameOver) {
+        showGameOverModal(st);
+      }
     } else {
       $("gameover-modal").classList.add("hidden");
     }
@@ -2584,6 +2801,24 @@
 
   $("btn-open-log").onclick = () => { haptic("light"); openLogModal(); };
   $("btn-close-log").onclick = () => $("log-modal").classList.add("hidden");
+  if ($("btn-toggle-log-order")) {
+    $("btn-toggle-log-order").onclick = () => {
+      store.logNewestFirst = !store.logNewestFirst;
+      haptic("light");
+      renderLogModalBody();
+    };
+  }
+  if ($("prof-recent-list")) {
+    $("prof-recent-list").onclick = (e) => {
+      const btn = e.target.closest("[data-recent-log-idx]");
+      if (!btn) return;
+      const idx = Number(btn.getAttribute("data-recent-log-idx"));
+      if (Number.isFinite(idx)) {
+        haptic("light");
+        openRecentGameLog(idx);
+      }
+    };
+  }
 
   $("btn-close-return").onclick = () => $("return-modal").classList.add("hidden");
   $("return-cards-list").onclick = (e) => {
@@ -2783,6 +3018,9 @@
 
   $("btn-back-lobby").onclick = () => loadLobby();
   $("btn-go-lobby").onclick = () => { $("gameover-modal").classList.add("hidden"); loadLobby(); };
+  if ($("btn-go-log")) {
+    $("btn-go-log").onclick = () => { haptic("light"); openLogModal(); };
+  }
 
 
   $("btn-buy-staple").onclick = () => {
