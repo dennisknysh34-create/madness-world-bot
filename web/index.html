@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Philosopher:wght@700&family=Rubik+Wet+Paint&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=24" />
+  <link rel="stylesheet" href="/static/style.css?v=25" />
 </head>
 <body>
   <!-- Фиксированный фон поля боя -->
@@ -376,6 +376,16 @@
             <span class="res-ico" data-icon="madness"></span>
             <strong id="pool-mad">0</strong>
           </div>
+          <button id="btn-use-draw" class="res-chip res-draw hidden" type="button" title="Взять 1 карту из колоды">
+            <span class="res-ico" data-icon="draw"></span>
+            <strong id="pool-draw">0</strong>
+            <span class="chip-lbl">Добор</span>
+          </button>
+          <button id="btn-use-loot" class="res-chip res-loot hidden" type="button" title="Прокрутка: взять 1 карту и сбросить 1 на выбор">
+            <span class="res-ico" data-icon="loot"></span>
+            <strong id="pool-loot">0</strong>
+            <span class="chip-lbl">Прокрутка</span>
+          </button>
           <button id="btn-mode-trash" class="res-chip res-trash hidden" title="Режим очистки (рука, рынок ≤6 или сброс)">
             <span class="res-ico" data-icon="trash"></span>
             <strong id="pool-trash">0</strong>
@@ -744,9 +754,9 @@
     </div>
   </div>
 
-  <script src="/static/card_art.js?v=24"></script>
-  <script src="/static/settings.js?v=24"></script>
-  <script src="/static/audio.js?v=24"></script>
-  <script src="/static/app.js?v=24"></script>
+  <script src="/static/card_art.js?v=25"></script>
+  <script src="/static/settings.js?v=25"></script>
+  <script src="/static/audio.js?v=25"></script>
+  <script src="/static/app.js?v=25"></script>
 </body>
 </html>

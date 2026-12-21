@@ -126,7 +126,7 @@
     selectedHandUid: null,
     busy: false,
     prevSanity: { me: null, opp: null },
-    prevPool: { influence: 0, madness: 0, trash: 0 },
+    prevPool: { influence: 0, madness: 0, trash: 0, draw: 0, loot: 0 },
     prevHandUids: new Set(),
     lastMarketUids: "",
     lastHandUids: "",
@@ -877,6 +877,8 @@
       case "return_exiled": return { text: "Возврат в колоду", cls: "t-return", glow: "glow-gold" };
       case "destroy_loc": return { text: "Разрушил локацию", cls: "t-destroy", glow: "glow-crimson" };
       case "attack_loc": return { text: "Атака локации", cls: "t-attack", glow: "glow-crimson" };
+      case "draw": return { text: "Добор", cls: "t-buy", glow: "" };
+      case "loot": return { text: "Прокрутка", cls: "t-buy", glow: "" };
       case "discard": return { text: "Сброс", cls: "t-trash", glow: "" };
       default: return { text: "Действие", cls: "", glow: "" };
     }
@@ -1314,6 +1316,8 @@
       if ((np.influence || 0) > prevPool.influence) pulseResource("pool-inf", (np.influence || 0) - prevPool.influence, "inf");
       if ((np.madness || 0) > prevPool.madness) pulseResource("pool-mad", (np.madness || 0) - prevPool.madness, "mad");
       if ((np.trash || 0) > prevPool.trash) pulseResource("pool-trash", (np.trash || 0) - prevPool.trash, "gold");
+      if ((np.draw || 0) > (prevPool.draw || 0)) pulseResource("pool-draw", (np.draw || 0) - (prevPool.draw || 0), "gold");
+      if ((np.loot || 0) > (prevPool.loot || 0)) pulseResource("pool-loot", (np.loot || 0) - (prevPool.loot || 0), "inf");
 
       // Показываем красивый короткий отклик для последнего важного события игрока (комбо имеет приоритет!)
       if (myEvents.length > 0) {
@@ -1336,6 +1340,8 @@
       influence: (nextState.pool && nextState.pool.influence) || 0,
       madness: (nextState.pool && nextState.pool.madness) || 0,
       trash: (nextState.pool && nextState.pool.trash) || 0,
+      draw: (nextState.pool && nextState.pool.draw) || 0,
+      loot: (nextState.pool && nextState.pool.loot) || 0,
     };
 
     if (shouldPauseBeforeGameOver) {
@@ -1407,7 +1413,7 @@
     store.lastMarketUids = "";
     store.lastHandUids = "";
     store.prevSanity = { me: null, opp: null };
-    store.prevPool = { influence: 0, madness: 0, trash: 0 };
+    store.prevPool = { influence: 0, madness: 0, trash: 0, draw: 0, loot: 0 };
     showView("lobby");
 
     try {
@@ -2477,19 +2483,36 @@
     $("pool-inf").textContent = st.pool.influence || 0;
     $("pool-mad").textContent = st.pool.madness || 0;
 
+    const canDrawFromDeck = ((st.me.deck_count || 0) + (st.me.discard_count || 0)) > 0;
+
+    const hasDraw = st.is_my_turn && (st.pool.draw || 0) > 0;
+    const drawBtn = $("btn-use-draw");
+    drawBtn.classList.toggle("hidden", !hasDraw);
+    drawBtn.disabled = !hasDraw || pendingDiscard > 0 || !canDrawFromDeck;
+    $("pool-draw").textContent = st.pool.draw || 0;
+
+    const hasLoot = st.is_my_turn && (st.pool.loot || 0) > 0;
+    const lootBtn = $("btn-use-loot");
+    lootBtn.classList.toggle("hidden", !hasLoot);
+    lootBtn.disabled = !hasLoot || pendingDiscard > 0 || !canDrawFromDeck;
+    $("pool-loot").textContent = st.pool.loot || 0;
+
     const hasTrash = st.is_my_turn && (st.pool.trash || 0) > 0;
     $("btn-mode-trash").classList.toggle("hidden", !hasTrash);
     $("btn-mode-trash").classList.toggle("active", store.trashMode);
+    $("btn-mode-trash").disabled = !hasTrash || pendingDiscard > 0;
     $("pool-trash").textContent = st.pool.trash || 0;
-    $("btn-trash-discard").classList.toggle("hidden", !hasTrash);
+    $("btn-trash-discard").classList.toggle("hidden", !hasTrash || pendingDiscard > 0);
 
     const hasDestroy = st.is_my_turn && (st.pool.destroy_loc || 0) > 0;
     $("btn-mode-destroy").classList.toggle("hidden", !hasDestroy);
     $("btn-mode-destroy").classList.toggle("active", store.destroyMode);
+    $("btn-mode-destroy").disabled = !hasDestroy || pendingDiscard > 0;
     $("pool-destroy").textContent = st.pool.destroy_loc || 0;
 
     const hasReturn = st.is_my_turn && (st.pool.return_exiled || 0) > 0 && (st.exiled_this_turn || []).length > 0;
     $("btn-mode-return").classList.toggle("hidden", !hasReturn);
+    $("btn-mode-return").disabled = !hasReturn || pendingDiscard > 0;
     $("pool-return").textContent = st.pool.return_exiled || 0;
 
     const synMap = [
@@ -3135,6 +3158,42 @@
     if (card) openCardModal(card, "view");
   };
 
+  $("btn-use-draw").onclick = () => {
+    const st = store.game;
+    if (!st || !st.is_my_turn || store.busy || store.replaying) return;
+    if ((st.me && st.me.pending_self_discard) > 0) {
+      showToast("Сначала сбросьте карту из руки", true);
+      return;
+    }
+    if (((st.me && st.me.deck_count) || 0) + ((st.me && st.me.discard_count) || 0) <= 0) {
+      showToast("В колоде и сбросе не осталось карт", true);
+      return;
+    }
+    store.trashMode = false;
+    store.destroyMode = false;
+    store.selectedHandUid = null;
+    haptic("light");
+    sendAction({ action: "use_draw" });
+  };
+
+  $("btn-use-loot").onclick = () => {
+    const st = store.game;
+    if (!st || !st.is_my_turn || store.busy || store.replaying) return;
+    if ((st.me && st.me.pending_self_discard) > 0) {
+      showToast("Сначала сбросьте карту из руки", true);
+      return;
+    }
+    if (((st.me && st.me.deck_count) || 0) + ((st.me && st.me.discard_count) || 0) <= 0) {
+      showToast("В колоде и сбросе не осталось карт", true);
+      return;
+    }
+    store.trashMode = false;
+    store.destroyMode = false;
+    store.selectedHandUid = null;
+    haptic("light");
+    sendAction({ action: "use_loot" });
+  };
+
   $("btn-mode-trash").onclick = () => {
     store.trashMode = !store.trashMode;
     store.destroyMode = false;
@@ -3179,6 +3238,16 @@
         icon: ICONS.cards,
         high: true,
         text: `В руке остались неразыгранные карты: ${hand.length} шт.`,
+      });
+    }
+
+    // 1.5. Неиспользованный бесплатный добор из пула
+    const deckAvail = ((st.me && st.me.deck_count) || 0) + ((st.me && st.me.discard_count) || 0);
+    if ((pool.draw || 0) > 0 && deckAvail > 0) {
+      warnings.push({
+        icon: ICONS.draw,
+        high: true,
+        text: `Остался неиспользованный добор: ${pool.draw} карт(ы)`,
       });
     }
 
