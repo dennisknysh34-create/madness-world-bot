@@ -41,6 +41,8 @@ from game_engine import (
     return_exiled_card,
     sacrifice_card,
     trash_card,
+    use_draw,
+    use_loot,
 )
 
 logging.basicConfig(
@@ -765,6 +767,10 @@ async def handle_room_action(request: web.Request) -> web.Response:
                     play_all_cards(st, user["user_id"])
                 elif action == "discard_hand":
                     discard_hand_card(st, user["user_id"], uid)
+                elif action == "use_draw":
+                    use_draw(st, user["user_id"])
+                elif action == "use_loot":
+                    use_loot(st, user["user_id"])
                 elif action == "sacrifice":
                     sacrifice_card(st, user["user_id"], zone, uid)
                 elif action == "buy":

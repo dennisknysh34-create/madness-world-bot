@@ -133,6 +133,8 @@ def _empty_pool() -> dict[str, int]:
         "trash": 0,
         "destroy_loc": 0,
         "return_exiled": 0,
+        "draw": 0,
+        "loot": 0,
     }
 
 
@@ -194,7 +196,7 @@ def _pstat(state: dict[str, Any], user_id: int) -> dict[str, Any]:
 
 def _ensure_state_compat(state: dict[str, Any]) -> None:
     pool = state.setdefault("pool", _empty_pool())
-    for k in ("influence", "madness", "trash", "destroy_loc", "return_exiled"):
+    for k in ("influence", "madness", "trash", "destroy_loc", "return_exiled", "draw", "loot"):
         pool.setdefault(k, 0)
     totals = state.setdefault("turn_totals", _empty_turn_totals())
     for k in ("influence", "madness", "heal"):
@@ -439,15 +441,11 @@ def _apply_effect(
             totals["heal"] = int(totals.get("heal", 0)) + healed
             parts.append(f"+{healed} Рассудок")
     if eff.get("draw", 0) > 0:
-        drawn = _draw_cards(player, eff["draw"])
-        if drawn:
-            parts.append(f"+{len(drawn)} Добор")
+        state["pool"]["draw"] = int(state["pool"].get("draw", 0)) + eff["draw"]
+        parts.append(f"+{eff['draw']} Добор")
     if eff.get("loot", 0) > 0:
-        drawn = _draw_cards(player, eff["loot"])
-        if drawn:
-            need_drop = min(eff["loot"], len(player["hand"]))
-            player["pending_self_discard"] += need_drop
-            parts.append(f"Прокрутка +{len(drawn)}/-{need_drop}")
+        state["pool"]["loot"] = int(state["pool"].get("loot", 0)) + eff["loot"]
+        parts.append(f"+{eff['loot']} Прокрутка")
     if eff.get("trash", 0) > 0:
         state["pool"]["trash"] += eff["trash"]
         parts.append(f"+{eff['trash']} Очистка")
@@ -637,6 +635,44 @@ def discard_hand_card(state: dict[str, Any], user_id: int, uid: str) -> dict[str
     _add_log(state, f"{player['name']} сбрасывает «{card['name']}».")
     _emit_event(state, "discard", player, card=card, summary="Сброс из руки")
     _check_triggers(state, player, opp)
+    return state
+
+
+def _can_draw_from_deck(player: dict[str, Any]) -> bool:
+    return bool(player.get("deck") or player.get("discard"))
+
+
+def use_draw(state: dict[str, Any], user_id: int) -> dict[str, Any]:
+    player, _ = _get_active_and_opp(state, user_id)
+    if player.get("pending_discard", 0) > 0 or player.get("pending_self_discard", 0) > 0:
+        raise GameError("Сначала завершите обязательный сброс карты.")
+    if int(state["pool"].get("draw", 0)) <= 0:
+        raise GameError("Нет доступных зарядов добора в этом ходу.")
+    if not _can_draw_from_deck(player):
+        raise GameError("В колоде и сбросе не осталось карт для добора.")
+
+    state["pool"]["draw"] = int(state["pool"].get("draw", 0)) - 1
+    _draw_cards(player, 1)
+    _add_log(state, f"{player['name']} добирает 1 карту из колоды.")
+    _emit_event(state, "draw", player, card=None, summary="Добор +1 карта")
+    return state
+
+
+def use_loot(state: dict[str, Any], user_id: int) -> dict[str, Any]:
+    player, _ = _get_active_and_opp(state, user_id)
+    if player.get("pending_discard", 0) > 0 or player.get("pending_self_discard", 0) > 0:
+        raise GameError("Сначала завершите обязательный сброс карты.")
+    if int(state["pool"].get("loot", 0)) <= 0:
+        raise GameError("Нет доступных зарядов прокрутки в этом ходу.")
+    if not _can_draw_from_deck(player):
+        raise GameError("В колоде и сбросе не осталось карт для прокрутки.")
+
+    state["pool"]["loot"] = int(state["pool"].get("loot", 0)) - 1
+    drawn = _draw_cards(player, 1)
+    if drawn and player["hand"]:
+        player["pending_self_discard"] += 1
+    _add_log(state, f"{player['name']} использует прокрутку (+1/−1).")
+    _emit_event(state, "loot", player, card=None, summary="Прокрутка +1/−1")
     return state
 
 
@@ -1220,36 +1256,106 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
     opp_dps = _estimate_aggro_pressure(state, human)
     under_aggro = (bot["sanity"] <= 34 and opp_dps >= 6.2) or (bot["sanity"] <= 26) or (bot["sanity"] + 8 <= human["sanity"])
 
+    def _master_has_unfired_disc_combo() -> bool:
+        if state["turn_flags"].get("discarded"):
+            return False
+        for inst in bot["in_play"] + bot["locations"] + bot["hand"]:
+            if inst.get("combo_triggered"):
+                continue
+            c = _card(state, inst["card_id"])
+            if c.get("combo_req") == "discarded" and _has_any_effect(c.get("combo")):
+                return True
+        return False
+
+    def _master_should_use_loot() -> bool:
+        if int(state["pool"].get("loot", 0)) <= 0 or not _can_draw_from_deck(bot):
+            return False
+        if _master_has_unfired_disc_combo():
+            return True
+        if not bot["hand"]:
+            return False
+        worst = _master_pick_discard_target(state, bot, human)
+        wc = _card(state, worst["card_id"])
+        if wc["id"] in ("starter_follower", "starter_whisper"):
+            return True
+        if wc["id"] == STAPLE_CARD_ID and turn >= 5:
+            return True
+        if (
+            wc["cost"] <= 2
+            and wc["type"] != "location"
+            and wc.get("effect", {}).get("draw", 0) == 0
+            and wc.get("effect", {}).get("trash", 0) == 0
+        ):
+            return True
+        return False
+
     def play_and_utils() -> None:
-        for _ in range(10):
+        for _ in range(18):
             if state["status"] != "active":
                 break
             prog = False
+            _bot_resolve_self_discards(state, bot, human, "hard")
 
-            # 1. Тактический порядок розыгрыша руки (локации -> утилиты -> обычные -> выборы «ИЛИ»)
-            safety = 0
-            while bot["hand"] and safety < 25 and state["status"] == "active":
-                safety += 1
-                _bot_resolve_self_discards(state, bot, human, "hard")
-                if not bot["hand"] or state["status"] != "active":
-                    break
+            # 0. Про-комбо: если есть return_exiled и добор, сначала возвращаем лучшую карту на верх колоды (или крадём с рынка), чтобы сразу добрать её!
+            if state["pool"]["return_exiled"] > 0 and state["pool"]["trash"] > 0:
+                exm = [i for i in state["market"] if _card(state, i["card_id"])["cost"] <= MAX_EXILE_MARKET_COST]
+                if exm:
+                    my_fac = _bot_faction_counts(state, bot)
+                    opp_fac = _bot_faction_counts(state, human)
+                    best_st = max(exm, key=lambda it: _master_card_score(_card(state, it["card_id"]), state, bot, human, my_fac, opp_fac))
+                    if _card(state, best_st["card_id"])["cost"] >= 3:
+                        trash_card(state, uid, "market", best_st["uid"])
+                        _bot_resolve_self_discards(state, bot, human, "hard")
+                        if state["status"] == "active" and state["pool"]["return_exiled"] > 0 and state["exiled_this_turn"]:
+                            best_ex = max(
+                                state["exiled_this_turn"],
+                                key=lambda c: _master_card_score(_card(state, c["card_id"]), state, bot, human, my_fac, opp_fac),
+                            )
+                            return_exiled_card(state, uid, best_ex["uid"])
+                        prog = True
+                        continue
 
-                # Про-комбо: при наличии очистки + возврата + добора в руке сначала крадём карту с рынка на верх колоды!
-                if state["pool"]["trash"] > 0 and state["pool"]["return_exiled"] > 0:
-                    if any(_card(state, x["card_id"]).get("effect", {}).get("draw", 0) > 0 for x in bot["hand"]):
-                        break
+            if state["pool"]["return_exiled"] > 0 and state["exiled_this_turn"] and int(state["pool"].get("draw", 0)) > 0:
+                my_fac = _bot_faction_counts(state, bot)
+                opp_fac = _bot_faction_counts(state, human)
+                best_ex = max(
+                    state["exiled_this_turn"],
+                    key=lambda c: _master_card_score(_card(state, c["card_id"]), state, bot, human, my_fac, opp_fac),
+                )
+                if _card(state, best_ex["card_id"])["cost"] >= 2:
+                    return_exiled_card(state, uid, best_ex["uid"])
+                    prog = True
+                    continue
 
+            # 0.5. Всегда тратим pool["draw"] ДО pool["loot"], чтобы расширить выбор в руке
+            if int(state["pool"].get("draw", 0)) > 0 and _can_draw_from_deck(bot):
+                use_draw(state, uid)
+                prog = True
+                continue
+
+            # 1. Тактический порядок розыгрыша руки:
+            # локации -> генераторы (draw/trash/return/loot) -> сильные карты -> выборы «ИЛИ» -> слабые (чтобы слабые остались под прокрутку!)
+            if bot["hand"] and state["status"] == "active":
                 def prio(item: dict[str, Any]) -> int:
                     c = _card(state, item["card_id"])
+                    e = c.get("effect", {})
                     if c["type"] == "location":
                         return 0
-                    if c.get("effect", {}).get("trash", 0) > 0 or c.get("effect", {}).get("loot", 0) > 0:
+                    if e.get("draw", 0) > 0 or e.get("trash", 0) > 0 or e.get("return_exiled", 0) > 0 or e.get("loot", 0) > 0:
                         return 1
                     if c.get("choices"):
                         return 3
+                    if c["id"] in ("starter_follower", "starter_whisper") or c["cost"] <= 2:
+                        return 4
                     return 2
 
                 inst = min(bot["hand"], key=prio)
+                if prio(inst) >= 3 and _master_should_use_loot():
+                    use_loot(state, uid)
+                    _bot_resolve_self_discards(state, bot, human, "hard")
+                    prog = True
+                    continue
+
                 card = _card(state, inst["card_id"])
                 choices = card.get("choices") or []
                 cidx = None
@@ -1295,13 +1401,20 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
                 play_card(state, uid, inst["uid"], choice_idx=cidx)
                 _bot_resolve_self_discards(state, bot, human, "hard")
                 prog = True
+                continue
+
+            # 1.5. Выборочная прокрутка (если осталась с комбо/локации и есть смысл сработать)
+            if _master_should_use_loot():
+                use_loot(state, uid)
+                _bot_resolve_self_discards(state, bot, human, "hard")
+                prog = True
+                continue
 
             # 2. Умная очистка (кража с рынка -> чистка стартовых -> чистка Послушника в лейте -> контр-снос рынка)
-            while state["pool"]["trash"] > 0 and state["status"] == "active":
+            if state["pool"]["trash"] > 0 and state["status"] == "active":
                 tz: str | None = None
                 tu: str | None = None
 
-                # Про-комбо: если доступен возврат изгнанной — крадём лучшую карту <=6⚡ с рынка!
                 if state["pool"]["return_exiled"] > 0:
                     exm = [i for i in state["market"] if _card(state, i["card_id"])["cost"] <= MAX_EXILE_MARKET_COST]
                     if exm:
@@ -1345,14 +1458,14 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
                         best_d = max(cands, key=lambda it: _master_card_score(_card(state, it["card_id"]), state, human, bot, opp_fac, my_fac))
                         tz, tu = "market", best_d["uid"]
 
-                if not tu or not tz:
-                    break
-                trash_card(state, uid, tz, tu)
-                _bot_resolve_self_discards(state, bot, human, "hard")
-                prog = True
+                if tu and tz:
+                    trash_card(state, uid, tz, tu)
+                    _bot_resolve_self_discards(state, bot, human, "hard")
+                    prog = True
+                    continue
 
             # 3. Возврат лучшей изгнанной карты на верх колоды
-            while state["pool"]["return_exiled"] > 0 and state["exiled_this_turn"] and state["status"] == "active":
+            if state["pool"]["return_exiled"] > 0 and state["exiled_this_turn"] and state["status"] == "active":
                 my_fac = _bot_faction_counts(state, bot)
                 opp_fac = _bot_faction_counts(state, human)
                 best_ex = max(
@@ -1362,19 +1475,19 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
                 if _card(state, best_ex["card_id"])["cost"] >= 2:
                     return_exiled_card(state, uid, best_ex["uid"])
                     prog = True
-                else:
-                    break
+                    continue
 
             # 4. Мгновенное разрушение самой опасной локации соперника
-            while state["pool"]["destroy_loc"] > 0 and human["locations"] and state["status"] == "active":
+            if state["pool"]["destroy_loc"] > 0 and human["locations"] and state["status"] == "active":
                 tgt = max(
                     human["locations"],
                     key=lambda l: (1 if _card(state, l["card_id"]).get("guardian") else 0, _location_threat(state, l)),
                 )
                 destroy_opponent_location(state, uid, tgt["uid"])
                 prog = True
+                continue
 
-            if not bot["hand"] or not prog:
+            if not prog:
                 break
 
     play_and_utils()
@@ -1539,7 +1652,7 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
                         sac_happened = True
                         break
 
-        if sac_happened and bot["hand"] and state["status"] == "active":
+        if sac_happened and state["status"] == "active" and (bot["hand"] or int(state["pool"].get("draw", 0)) > 0 or int(state["pool"].get("loot", 0)) > 0 or state["pool"]["trash"] > 0):
             play_and_utils()
 
     # 7. Умная атака (оптимальный пробой Стражей, угроза/HP для локаций, приоритет летала)
@@ -1586,30 +1699,59 @@ def _run_adaptive_easy_or_normal(state: dict[str, Any], diff: str) -> None:
     under_aggro = (bot["sanity"] <= 30 and opp_dps >= 6.4) or (bot["sanity"] <= 24) or (bot["sanity"] + 10 <= human["sanity"])
     late = (turn >= 7) or (human["sanity"] <= 22) or (bot["sanity"] <= 22)
 
+    def _normal_has_weak_hand_card() -> bool:
+        return any(
+            x["card_id"] in ("starter_follower", "starter_whisper", STAPLE_CARD_ID)
+            or _card(state, x["card_id"])["cost"] <= 2
+            for x in bot["hand"]
+        )
+
     def play_and_utils() -> None:
         normal_trashed = 0
-        for _ in range(8):
+        for _ in range(18):
             if state["status"] != "active":
                 break
             prog = False
+            _bot_resolve_self_discards(state, bot, human, diff)
 
-            # 1. Розыгрыш руки (локации сначала; на Обычном утилиты до выборов «ИЛИ»)
-            safety = 0
-            while bot["hand"] and safety < 25 and state["status"] == "active":
-                safety += 1
-                _bot_resolve_self_discards(state, bot, human, diff)
-                if not bot["hand"] or state["status"] != "active":
-                    break
+            # 0. Расход пула добора и прокрутки по уровню сложности
+            if diff == "easy":
+                # Новичок просто тратит draw и loot по мере появления без оптимизации порядка
+                if int(state["pool"].get("draw", 0)) > 0 and _can_draw_from_deck(bot):
+                    use_draw(state, uid)
+                    prog = True
+                    continue
+                if int(state["pool"].get("loot", 0)) > 0 and _can_draw_from_deck(bot):
+                    use_loot(state, uid)
+                    _bot_resolve_self_discards(state, bot, human, diff)
+                    prog = True
+                    continue
+            else:
+                # Обычный всегда тратит draw до loot; пропускает loot, если в руке нет дешёвых/слабых карт
+                if int(state["pool"].get("draw", 0)) > 0 and _can_draw_from_deck(bot):
+                    use_draw(state, uid)
+                    prog = True
+                    continue
+                if int(state["pool"].get("loot", 0)) > 0 and _can_draw_from_deck(bot) and _normal_has_weak_hand_card():
+                    use_loot(state, uid)
+                    _bot_resolve_self_discards(state, bot, human, diff)
+                    prog = True
+                    continue
 
+            # 1. Розыгрыш 1 карты с руки (на Обычном локации и утилиты до выборов/слабых)
+            if bot["hand"] and state["status"] == "active":
                 def prio(item: dict[str, Any]) -> int:
                     c = _card(state, item["card_id"])
                     if c["type"] == "location":
                         return 0
                     if diff == "normal":
-                        if c.get("effect", {}).get("trash", 0) > 0 or c.get("effect", {}).get("loot", 0) > 0:
+                        e = c.get("effect", {})
+                        if e.get("trash", 0) > 0 or e.get("loot", 0) > 0 or e.get("draw", 0) > 0:
                             return 1
                         if c.get("choices"):
                             return 3
+                        if c["id"] in ("starter_follower", "starter_whisper"):
+                            return 4
                     return 2
 
                 inst = min(bot["hand"], key=prio)
@@ -1623,7 +1765,6 @@ def _run_adaptive_easy_or_normal(state: dict[str, Any], diff: str) -> None:
                         dm = ch.get("madness", 0)
                         ai = ch.get("influence", 0)
                         hl = ch.get("heal", 0)
-                        # И Новичок, и Обычный всегда видят прямой летал!
                         if dm > 0 and not _has_guardian(state, human) and state["pool"]["madness"] + dm >= human["sanity"]:
                             return 100.0
                         if diff == "easy":
@@ -1662,6 +1803,7 @@ def _run_adaptive_easy_or_normal(state: dict[str, Any], diff: str) -> None:
                 play_card(state, uid, inst["uid"], choice_idx=choice_idx)
                 _bot_resolve_self_discards(state, bot, human, diff)
                 prog = True
+                continue
 
             # 2. Очистка стартового мусора (Новичок не чистит; Обычный чистит до 1 стартовой с шансом 55%)
             if diff == "normal" and state["pool"]["trash"] > 0 and normal_trashed < 1 and state["status"] == "active":
@@ -1684,27 +1826,27 @@ def _run_adaptive_easy_or_normal(state: dict[str, Any], diff: str) -> None:
                         trash_card(state, uid, tz, tu)
                         _bot_resolve_self_discards(state, bot, human, diff)
                         prog = True
+                        continue
 
             # 3. Возврат лучшей изгнанной карты (Обычный)
-            if diff == "normal":
-                while state["pool"]["return_exiled"] > 0 and state["exiled_this_turn"] and state["status"] == "active":
-                    best_ex = max(state["exiled_this_turn"], key=lambda c: _card(state, c["card_id"])["cost"])
-                    if _card(state, best_ex["card_id"])["cost"] >= 2:
-                        return_exiled_card(state, uid, best_ex["uid"])
-                        prog = True
-                    else:
-                        break
+            if diff == "normal" and state["pool"]["return_exiled"] > 0 and state["exiled_this_turn"] and state["status"] == "active":
+                best_ex = max(state["exiled_this_turn"], key=lambda c: _card(state, c["card_id"])["cost"])
+                if _card(state, best_ex["card_id"])["cost"] >= 2:
+                    return_exiled_card(state, uid, best_ex["uid"])
+                    prog = True
+                    continue
 
             # 4. Мгновенное разрушение локаций соперника
-            while state["pool"]["destroy_loc"] > 0 and human["locations"] and state["status"] == "active":
+            if state["pool"]["destroy_loc"] > 0 and human["locations"] and state["status"] == "active":
                 if diff == "easy":
                     tgt = max(human["locations"], key=lambda l: (1 if _card(state, l["card_id"]).get("guardian") else 0, random.random()))
                 else:
                     tgt = max(human["locations"], key=lambda l: (1 if _card(state, l["card_id"]).get("guardian") else 0, _location_threat(state, l)))
                 destroy_opponent_location(state, uid, tgt["uid"])
                 prog = True
+                continue
 
-            if not bot["hand"] or not prog:
+            if not prog:
                 break
 
     play_and_utils()
@@ -1809,7 +1951,7 @@ def _run_adaptive_easy_or_normal(state: dict[str, Any], diff: str) -> None:
                             _bot_resolve_self_discards(state, bot, human, diff)
                             sac_happened = True
 
-        if sac_happened and bot["hand"] and state["status"] == "active":
+        if sac_happened and state["status"] == "active" and (bot["hand"] or int(state["pool"].get("draw", 0)) > 0 or int(state["pool"].get("loot", 0)) > 0 or state["pool"]["trash"] > 0):
             play_and_utils()
 
     # 7. Атака Стражей, опасных локаций (на Обычном) и игрока
@@ -2966,6 +3108,14 @@ def _madness_fast_rollout_turn(state: dict[str, Any]) -> None:
 
         play_card(state, uid, best_inst["uid"], choice_idx=cidx)
         _fast_discard()
+        while state["status"] == "active" and int(state["pool"].get("draw", 0)) > 0 and _can_draw_from_deck(bot):
+            use_draw(state, uid)
+        while state["status"] == "active" and int(state["pool"].get("loot", 0)) > 0 and _can_draw_from_deck(bot) and bot["hand"]:
+            if any(_card(state, x["card_id"])["cost"] <= 2 for x in bot["hand"]):
+                use_loot(state, uid)
+                _fast_discard()
+            else:
+                break
 
     # 2. Быстрая очистка (кража с рынка при return_exiled -> стартовый мусор)
     while state["status"] == "active" and state["pool"]["trash"] > 0:
@@ -3167,19 +3317,21 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
     turn = state["turn"]
 
     def _has_pure_draw_triggering_reshuffle(hand_cards: list[dict[str, Any]]) -> bool:
-        """Проверяет, есть ли в руке добор/прокрутка БЕЗ Влияния, который вызовет перетасовку колоды."""
-        total_draws = sum(
+        """Проверяет, вызовут ли доступные заряды добора/прокрутки (в пуле и в руке без Влияния) перетасовку колоды."""
+        pool_draws = int(state["pool"].get("draw", 0)) + int(state["pool"].get("loot", 0))
+        hand_draws = sum(
             _card(state, x["card_id"]).get("effect", {}).get("draw", 0)
             + _card(state, x["card_id"]).get("effect", {}).get("loot", 0)
             for x in hand_cards
             if _card(state, x["card_id"]).get("effect", {}).get("influence", 0) == 0
         )
-        return total_draws > len(bot["deck"])
+        total_draws = pool_draws + hand_draws
+        return total_draws > 0 and total_draws > len(bot["deck"])
 
     def _should_hold_draws_for_choices() -> bool:
-        """Придерживаем безвлиятельный добор до выборов «ИЛИ», если добор перетасует колоду, а выборы откроют сильную покупку (4+⚡)."""
+        """Придерживаем трату добора/прокрутки до выборов «ИЛИ», если перетасовка колоды близко, а выборы откроют покупку 4+⚡."""
         non_ch = [x for x in bot["hand"] if not _card(state, x["card_id"]).get("choices")]
-        if not non_ch or not _has_pure_draw_triggering_reshuffle(non_ch):
+        if not _has_pure_draw_triggering_reshuffle(non_ch):
             return False
         ch_inf_cards = [
             x
@@ -3196,60 +3348,120 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
         pot_inf = state["pool"]["influence"] + non_ch_inf + max_ch_inf
         return any(4 <= _card(state, m["card_id"])["cost"] <= pot_inf for m in state["market"])
 
-    def _hand_starter_to_hold(non_choice_list: list[dict[str, Any]]) -> set[str]:
-        """X1: Придерживает стартовые карты в руке под доступную очистку (эффекты, комбо, жертву Фанатика), если сброс пуст."""
+    def _unfired_discarded_combo_value() -> float:
+        """Есть ли на столе или в руке несработавшее комбо с условием discarded."""
+        if state["turn_flags"].get("discarded"):
+            return 0.0
+        val = 0.0
+        for inst in bot["in_play"] + bot["locations"] + bot["hand"]:
+            if inst.get("combo_triggered"):
+                continue
+            c = _card(state, inst["card_id"])
+            if c.get("combo_req") == "discarded" and _has_any_effect(c.get("combo")):
+                cb = c["combo"]
+                val += (
+                    cb.get("madness", 0) * 1.6
+                    + cb.get("influence", 0) * 1.1
+                    + cb.get("heal", 0) * 1.1
+                    + cb.get("trash", 0) * 2.4
+                    + cb.get("loot", 0) * 1.3
+                    + cb.get("draw", 0) * 3.2
+                )
+        return val
+
+    def _is_desperate_lethal_dig() -> bool:
+        """Не хватает 1-4 урона до летала и в руке есть нелетальная/слабая карта — стоит крутить колоду ради добивания."""
+        if not bot["hand"] or not _can_draw_from_deck(bot):
+            return False
+        req_dmg = sum(l["hp"] for l in human["locations"] if _card(state, l["card_id"]).get("guardian")) + human["sanity"]
+        hand_max_dmg = sum(
+            _card(state, x["card_id"]).get("effect", {}).get("madness", 0)
+            + max((opt.get("madness", 0) for opt in (_card(state, x["card_id"]).get("choices") or [])), default=0)
+            for x in bot["hand"]
+        )
+        deficit = req_dmg - (state["pool"]["madness"] + hand_max_dmg)
+        if not (0 < deficit <= 4):
+            return False
+        return any(
+            (
+                _card(state, x["card_id"]).get("effect", {}).get("madness", 0)
+                + max((opt.get("madness", 0) for opt in (_card(state, x["card_id"]).get("choices") or [])), default=0)
+            )
+            <= 2
+            for x in bot["hand"]
+        )
+
+    def _madness_should_use_loot(my_p: dict[str, Any] | None = None) -> bool:
+        """Тратим pool["loot"] только при наличии слабой карты в руке, несработавшего discarded-комбо или копки летала (1-4 урона)."""
+        if int(state["pool"].get("loot", 0)) <= 0 or not _can_draw_from_deck(bot):
+            return False
+        if _unfired_discarded_combo_value() >= 1.5:
+            return True
+        if not bot["hand"]:
+            return False
+        if _is_desperate_lethal_dig():
+            return True
+        worst = _madness_pick_discard_target(state, bot, human)
+        wc = _card(state, worst["card_id"])
+        if wc["id"] in ("starter_follower", "starter_whisper"):
+            return True
+        if my_p is None:
+            my_p = _madness_deck_profile(state, bot, is_self=True)
+        if wc["id"] == STAPLE_CARD_ID and (state["turn"] >= 5 or my_p["deck_draw_quality"] >= 2.55):
+            return True
+        if (
+            wc["cost"] <= 2
+            and wc["type"] != "location"
+            and wc.get("effect", {}).get("draw", 0) == 0
+            and wc.get("effect", {}).get("trash", 0) == 0
+        ):
+            wc_qual = _madness_card_raw_metrics(wc)["quality"]
+            if wc_qual + 0.35 < my_p["deck_draw_quality"]:
+                return True
+        return False
+
+    def _hand_weak_to_hold(non_choice_list: list[dict[str, Any]]) -> tuple[set[str], set[str]]:
+        """Расширение X1: придерживает стартовые карты под trash И слабые карты под доступный/будущий loot."""
+        fac_all = Counter(
+            _card(state, x["card_id"])["faction"]
+            for x in (bot["in_play"] + bot["locations"] + bot["hand"])
+        )
+
+        # --- Часть 1: стартовые под очистку (trash) ---
         avail_trash = int(state["pool"].get("trash", 0)) + sum(
             _card(state, x["card_id"]).get("effect", {}).get("trash", 0)
             for x in non_choice_list
         )
-        fac_all = Counter(
-            _card(state, x["card_id"])["faction"]
-            for x in (bot["in_play"] + bot["locations"] + bot["hand"])
+        # --- Часть 2: доступная/ожидаемая прокрутка (loot) ---
+        avail_loot = int(state["pool"].get("loot", 0)) + sum(
+            _card(state, x["card_id"]).get("effect", {}).get("loot", 0)
+            for x in non_choice_list
         )
         for x in bot["hand"] + bot["in_play"] + bot["locations"]:
             if x.get("combo_triggered"):
                 continue
             c = _card(state, x["card_id"])
-            tr_cb = c.get("combo", {}).get("trash", 0)
-            if tr_cb > 0:
-                req = c.get("combo_req", "faction")
-                if req == "faction" and fac_all[c["faction"]] >= 2:
-                    avail_trash += tr_cb
-                elif req == "discarded" and (
-                    state["turn_flags"].get("discarded")
-                    or any(_card(state, h["card_id"]).get("effect", {}).get("loot", 0) > 0 for h in bot["hand"])
-                ):
-                    avail_trash += tr_cb
+            req = c.get("combo_req", "faction")
+            cb = c.get("combo", {})
+            req_ok = (
+                (req == "faction" and c["faction"] != "starter" and fac_all[c["faction"]] >= 2)
+                or (req == "location" and (len(bot["locations"]) > 0 or any(_card(state, h["card_id"])["type"] == "location" for h in bot["hand"])))
+                or (req == "exiled" and (state["turn_flags"].get("exiled") or avail_trash > 0))
+                or (req == "discarded" and (state["turn_flags"].get("discarded") or avail_loot > 0))
+            )
+            if req_ok:
+                avail_trash += cb.get("trash", 0)
+                avail_loot += cb.get("loot", 0)
+
         z_cnt = sum(1 for x in (bot["hand"] + bot["in_play"]) if x["card_id"] == "cult_zealot")
         if z_cnt > 0 and state["turn"] <= 7:
             avail_trash += z_cnt
-        if avail_trash <= 0:
-            return set()
-        avail_ret = int(state["pool"].get("return_exiled", 0)) + sum(
-            _card(state, x["card_id"]).get("effect", {}).get("return_exiled", 0)
-            for x in non_choice_list
-        )
-        eff_trash = avail_trash - avail_ret
-        if eff_trash <= 0:
-            return set()
-        disc_starters = sum(
-            1 for x in bot["discard"] if x["card_id"] in ("starter_follower", "starter_whisper")
-        )
-        need_from_hand = eff_trash - disc_starters
-        if need_from_hand <= 0:
-            return set()
-        my_p = _madness_deck_profile(state, bot, is_self=True)
-        opp_p = _madness_deck_profile(state, human, is_self=False)
-        sit = _madness_situation(state, bot, human, my_p, opp_p)
-        if sit["horizon"] < 3.2:
-            return set()
-        order = (
-            ("starter_whisper", "starter_follower")
-            if (sit["role"] == "develop" and sit["horizon"] >= 4.8)
-            else ("starter_follower", "starter_whisper")
-        )
-        cands = [x for cid_t in order for x in non_choice_list if x["card_id"] == cid_t]
-        held: set[str] = set()
+
+        held_trash: set[str] = set()
+        held_loot: set[str] = set()
+
+        my_p = None
+        sit = None
         cur_total_inf = state["pool"]["influence"] + sum(
             _card(state, x["card_id"]).get("effect", {}).get("influence", 0) for x in bot["hand"]
         )
@@ -3258,29 +3470,74 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
         )
         guards = [l for l in human["locations"] if _card(state, l["card_id"]).get("guardian")]
         min_g = min((l["hp"] for l in guards), default=0)
-        for x in cands:
-            if len(held) >= need_from_hand:
-                break
-            if x["card_id"] == "starter_follower":
-                if any(4 <= _card(state, m["card_id"])["cost"] == cur_total_inf for m in state["market"]):
+
+        if avail_trash > 0:
+            avail_ret = int(state["pool"].get("return_exiled", 0)) + sum(
+                _card(state, x["card_id"]).get("effect", {}).get("return_exiled", 0)
+                for x in non_choice_list
+            )
+            eff_trash = avail_trash - avail_ret
+            disc_starters = sum(
+                1 for x in bot["discard"] if x["card_id"] in ("starter_follower", "starter_whisper")
+            )
+            need_from_hand = eff_trash - disc_starters
+            if need_from_hand > 0:
+                my_p = _madness_deck_profile(state, bot, is_self=True)
+                opp_p = _madness_deck_profile(state, human, is_self=False)
+                sit = _madness_situation(state, bot, human, my_p, opp_p)
+                if sit["horizon"] >= 3.2:
+                    order = (
+                        ("starter_whisper", "starter_follower")
+                        if (sit["role"] == "develop" and sit["horizon"] >= 4.8)
+                        else ("starter_follower", "starter_whisper")
+                    )
+                    cands = [x for cid_t in order for x in non_choice_list if x["card_id"] == cid_t]
+                    for x in cands:
+                        if len(held_trash) >= need_from_hand:
+                            break
+                        if x["card_id"] == "starter_follower":
+                            if any(4 <= _card(state, m["card_id"])["cost"] == cur_total_inf for m in state["market"]):
+                                continue
+                            cur_total_inf -= 1
+                        elif x["card_id"] == "starter_whisper":
+                            if (not guards and cur_total_mad == human["sanity"]) or (guards and cur_total_mad == min_g):
+                                continue
+                            cur_total_mad -= 1
+                        held_trash.add(x["uid"])
+
+        if avail_loot > 0 and _can_draw_from_deck(bot):
+            if my_p is None:
+                my_p = _madness_deck_profile(state, bot, is_self=True)
+            weak_cands: list[tuple[int, float, dict[str, Any]]] = []
+            for x in non_choice_list:
+                if x["uid"] in held_trash:
                     continue
-                cur_total_inf -= 1
-            elif x["card_id"] == "starter_whisper":
-                if (not guards and cur_total_mad == human["sanity"]) or (guards and cur_total_mad == min_g):
+                c = _card(state, x["card_id"])
+                e = c.get("effect", {})
+                if c["type"] == "location" or e.get("draw", 0) > 0 or e.get("loot", 0) > 0 or e.get("trash", 0) > 0:
                     continue
-                cur_total_mad -= 1
-            held.add(x["uid"])
-        return held
+                if c["id"] in ("starter_follower", "starter_whisper"):
+                    weak_cands.append((0, float(c["cost"]), x))
+                elif c["id"] == STAPLE_CARD_ID and (state["turn"] >= 5 or my_p["deck_draw_quality"] >= 2.55):
+                    weak_cands.append((1, 2.0, x))
+                elif c["cost"] <= 2 and _madness_card_raw_metrics(c)["quality"] + 0.35 < my_p["deck_draw_quality"]:
+                    weak_cands.append((2, _madness_card_raw_metrics(c)["quality"], x))
+            weak_cands.sort(key=lambda t: (t[0], t[1]))
+            need_loot_hold = max(0, avail_loot - len(held_trash))
+            for _, _, x in weak_cands[:need_loot_hold]:
+                held_loot.add(x["uid"])
+
+        return held_trash, held_loot
 
     def play_non_choice_and_utils(*, hold_draws: bool = False) -> None:
-        for _ in range(18):
+        for _ in range(28):
             if state["status"] != "active":
                 break
             prog = False
             _madness_resolve_discards(state, bot, human)
 
-            # A. Про-трюк «покупка до добора»: покупаем сильную карту (4+⚡) ДО добора только когда в руке уже нет несыгранного Влияния!
-            if not hold_draws and state["pool"]["influence"] >= 4 and bot["hand"]:
+            # A. Про-трюк «покупка до перетасовки»: если на руках уже нет несыгранного Влияния, а добор/прокрутка перетасуют колоду — покупаем 4+⚡ ДО добора!
+            if not hold_draws and state["pool"]["influence"] >= 4:
                 has_unplayed_inf = any(
                     _card(state, x["card_id"]).get("effect", {}).get("influence", 0) > 0
                     or any(opt.get("influence", 0) > 0 for opt in (_card(state, x["card_id"]).get("choices") or []))
@@ -3298,7 +3555,7 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
                             prog = True
                             continue
 
-            # B. Про-трюк «кража с рынка до добора» (карта ложится на верх колоды, и добор сразу тянет её в руку!)
+            # B1. Комбо «кража с рынка → возврат → добор»: сначала крадём лучшую карту <=6⚡ и кладём на верх колоды!
             if state["pool"]["trash"] > 0 and state["pool"]["return_exiled"] > 0:
                 exm = [m for m in state["market"] if _card(state, m["card_id"])["cost"] <= MAX_EXILE_MARKET_COST]
                 if exm:
@@ -3320,54 +3577,70 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
                         prog = True
                         continue
 
-            # C. Динамический розыгрыш карт без выбора «ИЛИ»
-            # При hold_draws=True откладываем карты с добором/прокруткой, чтобы сначала решить выборы «ИЛИ» и купить карту до перетасовки!
+            # B2. Комбо «возврат изгнанной → добор»: если есть return_exiled и pool["draw"] > 0, сначала возвращаем лучшую изгнанную карту на верх колоды, чтобы тут же добрать её!
+            if state["pool"]["return_exiled"] > 0 and state["exiled_this_turn"] and int(state["pool"].get("draw", 0)) > 0:
+                my_p = _madness_deck_profile(state, bot)
+                opp_p = _madness_deck_profile(state, human, is_self=False)
+                best_ex = max(
+                    state["exiled_this_turn"],
+                    key=lambda x: _madness_card_score(_card(state, x["card_id"]), state, bot, human, my_p, opp_p),
+                )
+                if _card(state, best_ex["card_id"])["cost"] >= 2:
+                    return_exiled_card(state, uid, best_ex["uid"])
+                    prog = True
+                    continue
+
+            # B3. Всегда тратим pool["draw"] ДО pool["loot"] (если не придерживаем добор до выборов «ИЛИ»/покупки)
+            if not hold_draws and int(state["pool"].get("draw", 0)) > 0 and _can_draw_from_deck(bot):
+                # Если в руке есть несыгранный return_exiled или кража с рынка — сначала сыграем их до добора
+                has_hand_return = any(
+                    _card(state, x["card_id"]).get("effect", {}).get("return_exiled", 0) > 0
+                    for x in bot["hand"]
+                    if not _card(state, x["card_id"]).get("choices")
+                )
+                if not has_hand_return:
+                    use_draw(state, uid)
+                    prog = True
+                    continue
+
+            # C. Динамический розыгрыш карт без выбора «ИЛИ» с придерживанием слабых карт под trash и loot
             non_choice = [x for x in bot["hand"] if not _card(state, x["card_id"]).get("choices")]
-            if hold_draws:
-                non_choice = [
-                    x
-                    for x in non_choice
-                    if (
-                        _card(state, x["card_id"]).get("effect", {}).get("draw", 0) == 0
-                        and _card(state, x["card_id"]).get("effect", {}).get("loot", 0) == 0
-                    )
-                    or _card(state, x["card_id"]).get("effect", {}).get("influence", 0) > 0
-                ]
+            held_trash, held_loot = _hand_weak_to_hold(non_choice)
+            held_all = held_trash | held_loot
+            playable_now = [x for x in non_choice if x["uid"] not in held_all]
 
-            held_starters = _hand_starter_to_hold(non_choice)
-            playable_now = [x for x in non_choice if x["uid"] not in held_starters]
-            loot_first = (
-                [x for x in playable_now if _card(state, x["card_id"]).get("effect", {}).get("loot", 0) > 0]
-                if not hold_draws
-                else []
+            # Координация loot + trash: если есть pool["trash"] > 0, в сбросе НЕТ стартовых, а в руке есть стартовые И доступен pool["loot"] —
+            # сначала крутим стартовую в сброс (получая новую карту!), а затем сжигаем её из сброса через trash!
+            disc_has_starter = any(
+                x["card_id"] in ("starter_follower", "starter_whisper") for x in bot["discard"]
             )
-
-            if loot_first and held_starters and state["pool"]["trash"] > 0:
-                play_card(state, uid, loot_first[0]["uid"])
+            hand_has_starter = any(
+                x["card_id"] in ("starter_follower", "starter_whisper") for x in bot["hand"]
+            )
+            if (
+                not hold_draws
+                and int(state["pool"].get("draw", 0)) == 0
+                and int(state["pool"].get("loot", 0)) > 0
+                and state["pool"]["trash"] > 0
+                and not disc_has_starter
+                and hand_has_starter
+                and _can_draw_from_deck(bot)
+            ):
+                use_loot(state, uid)
                 _madness_resolve_discards(state, bot, human)
                 prog = True
                 continue
-            elif held_starters and state["pool"]["trash"] > 0:
-                pass  # Переходим сразу к блоку D, чтобы сжечь стартовый мусор из сброса/руки
-            elif playable_now:
-                has_steal_setup = (
-                    (state["pool"]["trash"] > 0 or any(_card(state, x["card_id"]).get("effect", {}).get("trash", 0) > 0 for x in playable_now))
-                    and (state["pool"]["return_exiled"] > 0 or any(_card(state, x["card_id"]).get("effect", {}).get("return_exiled", 0) > 0 for x in playable_now))
-                )
 
+            if playable_now:
                 def prio(item: dict[str, Any]) -> int:
                     c = _card(state, item["card_id"])
                     e = c.get("effect", {})
                     if c["type"] == "location":
                         return 0
-                    if e.get("loot", 0) > 0 and not has_steal_setup and len(bot["deck"]) > 1:
-                        return 1
                     if e.get("trash", 0) > 0 or e.get("return_exiled", 0) > 0:
                         return 1
                     if e.get("draw", 0) > 0 or e.get("loot", 0) > 0:
-                        if has_steal_setup or len(bot["deck"]) <= 1:
-                            return 5
-                        return 2 if e.get("loot", 0) > 0 else 3
+                        return 1
                     return 2
 
                 inst = min(playable_now, key=prio)
@@ -3376,7 +3649,19 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
                 prog = True
                 continue
 
-            # D. Умная очистка (стартовый мусор в сбросе/руке -> Послушник из сброса -> анти-кормление рынка)
+            # C2. Выполняем pool["loot"] пока слабые карты ещё придержаны в руке (и только если это выгодно!)
+            if (
+                not hold_draws
+                and int(state["pool"].get("draw", 0)) == 0
+                and int(state["pool"].get("loot", 0)) > 0
+                and _madness_should_use_loot()
+            ):
+                use_loot(state, uid)
+                _madness_resolve_discards(state, bot, human)
+                prog = True
+                continue
+
+            # D. Умная очистка (стартовый мусор в сбросе -> в руке -> Послушник из сброса -> анти-кормление рынка)
             if state["pool"]["trash"] > 0:
                 my_p = _madness_deck_profile(state, bot)
                 opp_p = _madness_deck_profile(state, human, is_self=False)
@@ -3411,25 +3696,10 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
                     continue
 
             # X1: Если Фанатик культа уже на столе и мы придерживали стартовую в руке под его жертву — сжигаем Фанатика сейчас
-            if held_starters and state["pool"]["trash"] == 0 and state["turn"] <= 7:
+            if held_trash and state["pool"]["trash"] == 0 and state["turn"] <= 7:
                 zealot = next((x for x in bot["in_play"] if x["card_id"] == "cult_zealot"), None)
                 if zealot:
                     sacrifice_card(state, uid, "in_play", zealot["uid"])
-                    _madness_resolve_discards(state, bot, human)
-                    prog = True
-                    continue
-
-            if held_starters and state["pool"]["trash"] == 0:
-                # Если в руке есть выбор «ИЛИ» с combo.trash (например, Глубоководный), даём выборам сработать до слива стартовых
-                if any(
-                    _card(state, x["card_id"]).get("combo", {}).get("trash", 0) > 0
-                    for x in bot["hand"]
-                    if _card(state, x["card_id"]).get("choices")
-                ):
-                    break
-                rem_h = [x for x in bot["hand"] if x["uid"] in held_starters]
-                if rem_h:
-                    play_card(state, uid, rem_h[0]["uid"])
                     _madness_resolve_discards(state, bot, human)
                     prog = True
                     continue
@@ -3447,11 +3717,28 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
                     prog = True
                     continue
 
+            # F. Освобождаем придержанные карты, если заряды trash/loot уже потрачены (или loot осознанно пропущен)
+            if held_all:
+                # Если в руке есть выбор «ИЛИ» с combo.trash или с loot (например, Глубоководный / Детектив) — даём выборам сработать до слива придержанных
+                if any(
+                    _card(state, x["card_id"]).get("combo", {}).get("trash", 0) > 0
+                    or any(opt.get("loot", 0) > 0 for opt in (_card(state, x["card_id"]).get("choices") or []))
+                    for x in bot["hand"]
+                    if _card(state, x["card_id"]).get("choices")
+                ):
+                    break
+                rem_h = [x for x in bot["hand"] if x["uid"] in held_all]
+                if rem_h:
+                    play_card(state, uid, rem_h[0]["uid"])
+                    _madness_resolve_discards(state, bot, human)
+                    prog = True
+                    continue
+
             if not prog:
                 break
 
     def resolve_choice_cards_exact(*, has_held_draws: bool = False) -> None:
-        """Точный перебор комбинаций карт с выбором «ИЛИ» (до 4 карт = 16 веток) с учётом роли, горизонта и всех эффектов."""
+        """Точный перебор комбинаций карт с выбором «ИЛИ» (до 4 карт = 16 веток) с учётом роли, горизонта и всех эффектов пула."""
         for _ in range(4):
             if state["status"] != "active":
                 break
@@ -3468,18 +3755,19 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
             base_destroy = int(state["pool"].get("destroy_loc", 0))
             base_return = int(state["pool"].get("return_exiled", 0))
             base_trash = int(state["pool"].get("trash", 0))
-            base_hand_after = len(bot["hand"]) - len(batch)
-            # Честный локальный RNG + Common Random Numbers: перемешиваем копию колоды ОДИН раз для всех веток,
-            # чтобы не подсматривать реальный порядок и не вносить шум между сравниваемыми вариантами «ИЛИ».
-            sim_rng = random.Random(state["uid_seq"] * 53 + state["turn"] * 19 + len(bot["deck"]) * 7)
-            shuffled_deck_template = [dict(x) for x in bot["deck"]]
-            sim_rng.shuffle(shuffled_deck_template)
+            base_draw = int(state["pool"].get("draw", 0))
+            base_loot = int(state["pool"].get("loot", 0))
+            has_weak_for_loot = any(
+                x["card_id"] in ("starter_follower", "starter_whisper", STAPLE_CARD_ID)
+                or _card(state, x["card_id"])["cost"] <= 2
+                for x in bot["hand"]
+                if x not in batch
+            )
 
             for combo in itertools.product(*option_lists):
                 sim = _fast_clone_state(state)
                 s_bot = sim["players"][sim["active_idx"]]
                 s_opp = sim["players"][1 - sim["active_idx"]]
-                s_bot["deck"] = [dict(x) for x in shuffled_deck_template]
                 ok = True
                 for inst_orig, cidx in zip(batch, combo):
                     if sim["status"] != "active":
@@ -3553,9 +3841,16 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
                         heal_w = 0.95
                     san_gain = (s_bot["sanity"] - bot["sanity"]) * heal_w
 
-                    # 4. Добор (взвешиваем по качеству оставшихся карт в своей колоде!)
+                    # 4. Добор и Прокрутка в пуле (взвешиваем по качеству оставшихся карт в колоде и наличию цели под прокрутку!)
                     draw_unit = 2.6 + min(2.4, my_p["deck_draw_quality"] * 0.45)
-                    extra_cards = max(0, len(s_bot["hand"]) - base_hand_after) * draw_unit
+                    draw_gain = max(0, int(sim["pool"].get("draw", 0)) - base_draw)
+                    loot_gain = max(0, int(sim["pool"].get("loot", 0)) - base_loot)
+                    has_disc_cb = (not sim["turn_flags"].get("discarded")) and any(
+                        (not y.get("combo_triggered")) and _card(sim, y["card_id"]).get("combo_req") == "discarded"
+                        for y in (s_bot["in_play"] + s_bot["locations"])
+                    )
+                    loot_unit = 1.95 if (has_weak_for_loot or has_disc_cb) else 0.85
+                    extra_cards = draw_gain * draw_unit + loot_gain * loot_unit
 
                     # 5. Очистка (trash)
                     trash_gain = max(0, sim["pool"]["trash"] - base_trash)
@@ -3605,10 +3900,10 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
                 if any(y["uid"] == inst_orig["uid"] for y in bot["hand"]):
                     play_card(state, uid, inst_orig["uid"], choice_idx=cidx)
                     _madness_resolve_discards(state, bot, human)
-            play_non_choice_and_utils(hold_draws=False)
+            play_non_choice_and_utils(hold_draws=has_held_draws)
 
     # 1. Динамический розыгрыш руки: при короткой колоде и выборе «ИЛИ» на Влияние
-    #    сначала набираем Влияние (включая «ИЛИ»), покупаем карту ДО перетасовки, и только потом добираем!
+    #    сначала набираем Влияние (включая «ИЛИ»), покупаем карту ДО перетасовки, и только потом тратим добор/прокрутку!
     hold_draws = _should_hold_draws_for_choices()
     if hold_draws:
         play_non_choice_and_utils(hold_draws=True)
@@ -3619,12 +3914,22 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
         play_non_choice_and_utils(hold_draws=False)
         resolve_choice_cards_exact(has_held_draws=False)
 
-    # Доигрываем остатки руки (например, если стартовая карта придерживалась до выборов, но combo.trash не сработал)
-    while state["status"] == "active" and bot["hand"]:
+    # Доигрываем остатки руки и добора (если после выборов открылись новые карты)
+    for _ in range(12):
+        if state["status"] != "active":
+            break
+        if int(state["pool"].get("draw", 0)) > 0 and _can_draw_from_deck(bot):
+            play_non_choice_and_utils(hold_draws=False)
+            resolve_choice_cards_exact(has_held_draws=False)
+            continue
+        if not bot["hand"]:
+            break
         non_ch = [x for x in bot["hand"] if not _card(state, x["card_id"]).get("choices")]
         if non_ch:
             play_card(state, uid, non_ch[0]["uid"])
             _madness_resolve_discards(state, bot, human)
+            if int(state["pool"].get("draw", 0)) > 0 or int(state["pool"].get("loot", 0)) > 0 or state["pool"]["trash"] > 0:
+                play_non_choice_and_utils(hold_draws=False)
         else:
             resolve_choice_cards_exact(has_held_draws=False)
             break
@@ -3669,7 +3974,7 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
                         state, bot, human, z, x, my_p, opp_p, sit, phase=phase, base_buy_net=base_buy_net
                     )
                     # M4: Отчаянная жертва на добор при нехватке 1-4 урона до летала и риске гибели в следующем ходу
-                    if phase == "post_buy" and sac.get("draw", 0) > 0 and (len(bot["deck"]) + len(bot["discard"]) > 0):
+                    if phase == "post_buy" and sac.get("draw", 0) > 0 and _can_draw_from_deck(bot):
                         req_dmg = sum(l["hp"] for l in human["locations"] if _card(state, l["card_id"]).get("guardian")) + human["sanity"]
                         if 0 < req_dmg - state["pool"]["madness"] <= 4 and bot["sanity"] <= opp_p["next_dmg"] + 4:
                             net += 12.0
@@ -3686,12 +3991,24 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
             sacrifice_card(state, uid, best_z, best_uid)
             _madness_resolve_discards(state, bot, human)
             did_any = True
-            # Если жертва дала добор, очистку, возврат или комбо — сразу доигрываем пришедшее!
+            # Если жертва дала добор, прокрутку, очистку, возврат или комбо — сразу доигрываем пришедшее!
             if state["status"] == "active" and (
-                bot["hand"] or state["pool"]["trash"] > 0 or state["pool"]["return_exiled"] > 0
+                bot["hand"]
+                or int(state["pool"].get("draw", 0)) > 0
+                or int(state["pool"].get("loot", 0)) > 0
+                or state["pool"]["trash"] > 0
+                or state["pool"]["return_exiled"] > 0
             ):
                 play_non_choice_and_utils(hold_draws=False)
                 resolve_choice_cards_exact(has_held_draws=False)
+                while state["status"] == "active" and bot["hand"]:
+                    non_ch2 = [y for y in bot["hand"] if not _card(state, y["card_id"]).get("choices")]
+                    if non_ch2:
+                        play_card(state, uid, non_ch2[0]["uid"])
+                        _madness_resolve_discards(state, bot, human)
+                    else:
+                        resolve_choice_cards_exact(has_held_draws=False)
+                        break
             # После каждой жертвы в post_buy проверяем, не открылся ли гарантированный летал!
             if phase == "post_buy" and state["status"] == "active":
                 if _madness_check_exact_lethal(state, bot, human) is not None:
