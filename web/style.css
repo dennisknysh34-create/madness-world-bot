@@ -3596,3 +3596,399 @@ body.no-ui-blur .ach-hero-card { background: rgba(10, 16, 23, 0.94); }
   transform: scale(0.95);
   background: rgba(214, 174, 99, 0.28);
 }
+
+
+/* ===================================================
+   v26: ЭКСКЛЮЗИВНЫЙ СТАТУС «ПЕРВОПРОХОДЕЦ АРКХЭМА» (tier-pioneer)
+   =================================================== */
+.avatar-ring.tier-pioneer {
+  background: conic-gradient(from 35deg, #f3d796 0%, #9b742a 24%, #2aa882 48%, #f8e5b2 72%, #8e6924 90%, #f3d796 100%);
+  box-shadow:
+    0 0 0 1px rgba(246, 222, 158, 0.55),
+    0 0 14px rgba(212, 175, 100, 0.48),
+    0 0 10px rgba(42, 168, 130, 0.34),
+    0 2px 10px rgba(0, 0, 0, 0.72);
+}
+
+.title-badge.tier-pioneer,
+.hud-title-chip.tier-pioneer {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(226, 190, 114, 0.88);
+  background: linear-gradient(135deg, #0b2324 0%, #11302e 48%, #261e10 100%);
+  color: #f9eac4;
+  letter-spacing: 0.32px;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+  box-shadow:
+    inset 0 0 0 1px rgba(245, 220, 158, 0.24),
+    0 0 12px rgba(212, 175, 100, 0.3),
+    0 0 8px rgba(42, 168, 130, 0.22);
+}
+
+.title-badge.tier-pioneer::after,
+.hud-title-chip.tier-pioneer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    112deg,
+    transparent 24%,
+    rgba(255, 240, 196, 0.28) 48%,
+    rgba(130, 242, 206, 0.14) 54%,
+    transparent 74%
+  );
+  transform: translateX(-125%);
+  animation: pioneerSheen 6.8s ease-in-out infinite;
+}
+
+@keyframes pioneerSheen {
+  0%, 74% { transform: translateX(-125%); }
+  94%, 100% { transform: translateX(135%); }
+}
+
+body.no-card-fx .title-badge.tier-pioneer::after,
+body.no-card-fx .hud-title-chip.tier-pioneer::after {
+  display: none !important;
+  animation: none !important;
+}
+
+.ach-card.is-unlocked.tier-pioneer {
+  border: 1.5px solid rgba(226, 190, 114, 0.88);
+  background: linear-gradient(135deg, rgba(11, 35, 36, 0.88) 0%, rgba(16, 44, 41, 0.78) 50%, rgba(44, 34, 15, 0.72) 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(245, 220, 158, 0.2),
+    0 0 18px rgba(212, 175, 100, 0.22),
+    0 6px 18px rgba(0, 0, 0, 0.55);
+}
+
+.ach-card.is-unlocked.tier-pioneer .ach-card-ico {
+  border-color: rgba(232, 198, 122, 0.75);
+  background: radial-gradient(circle at 35% 30%, rgba(46, 168, 134, 0.28), rgba(10, 18, 22, 0.92));
+  color: #f9e6b4;
+}
+
+.ach-tier-pill.tier-pioneer {
+  background: linear-gradient(90deg, rgba(42, 150, 122, 0.32), rgba(212, 175, 100, 0.34));
+  border: 1px solid rgba(232, 198, 122, 0.65);
+  color: #faecc8;
+}
+
+.ach-toast.tier-pioneer {
+  border-color: #e4c174;
+  background: linear-gradient(145deg, rgba(12, 34, 36, 0.98), rgba(26, 20, 11, 0.98));
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.9), 0 0 26px rgba(212, 175, 100, 0.42);
+}
+
+/* ===================================================
+   v26: 3 КУРСА ОБУЧЕНИЯ, НАСТАВНИК-ПРОФЕССОР И ПОДСВЕТКА
+   =================================================== */
+.lesson-card.lesson-exam {
+  background: linear-gradient(145deg, rgba(66, 22, 28, 0.82), rgba(12, 16, 24, 0.93));
+  border-color: rgba(226, 174, 96, 0.54);
+}
+.lesson-exam .lesson-kicker { color: #f6d48e; }
+
+.lesson-card.is-done {
+  border-color: rgba(75, 227, 162, 0.68);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(75, 227, 162, 0.18);
+}
+
+.lesson-pill-start {
+  font-size: 9.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(214, 174, 99, 0.22);
+  border: 1px solid rgba(214, 174, 99, 0.68);
+  color: #fff0ca;
+}
+
+.lesson-pill-done {
+  font-size: 9.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(46, 196, 134, 0.24);
+  border: 1px solid rgba(75, 227, 162, 0.72);
+  color: #88f7c9;
+}
+
+.lesson-reward-tag {
+  margin-top: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #e6c989;
+  opacity: 0.92;
+}
+
+/* Плавающий оверлей Профессора Блэквуда (слева на экране, прозрачный PNG + комикс-облачко) */
+.mentor-hud {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(58px + env(safe-area-inset-top, 0px));
+  width: min(100vw, 520px);
+  padding: 0 8px 0 0;
+  z-index: 620;
+  pointer-events: none;
+}
+
+.mentor-stage {
+  display: flex;
+  align-items: flex-end;
+  gap: 0;
+  width: 100%;
+  animation: mentorSlideIn 0.26s cubic-bezier(0.2, 0.88, 0.28, 1) forwards;
+}
+
+@keyframes mentorSlideIn {
+  from { opacity: 0; transform: translateX(-16px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.mentor-portrait-col {
+  flex: 0 0 auto;
+  width: clamp(92px, 26vw, 118px);
+  margin-left: -4px;
+  margin-right: -8px;
+  z-index: 3;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.mentor-img {
+  width: 100%;
+  height: auto;
+  max-height: 156px;
+  object-fit: contain;
+  object-position: bottom center;
+  display: block;
+  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.86));
+  transition: opacity 0.18s ease;
+}
+
+.mentor-fallback {
+  width: 68px;
+  height: 68px;
+  margin: 0 8px 6px 10px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 25%, #1d3c36 0%, #0b1419 85%);
+  border: 2px solid #d6ae63;
+  color: #f8e4b8;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.8);
+}
+
+.mentor-bubble {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  z-index: 2;
+  pointer-events: auto;
+  background: linear-gradient(160deg, rgba(16, 25, 33, 0.96) 0%, rgba(9, 14, 20, 0.97) 100%);
+  border: 1.5px solid rgba(214, 174, 99, 0.72);
+  border-radius: 14px;
+  padding: 8px 10px 9px 13px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.82), inset 0 1px 0 rgba(255, 240, 200, 0.16);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+/* Комиксный хвостик облачка влево к профессору */
+.mentor-bubble::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  bottom: 22px;
+  width: 14px;
+  height: 14px;
+  background: #101922;
+  border-left: 1.5px solid rgba(214, 174, 99, 0.72);
+  border-bottom: 1.5px solid rgba(214, 174, 99, 0.72);
+  transform: rotate(45deg);
+  z-index: -1;
+}
+
+.mentor-bubble-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.mentor-head-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.mentor-speaker {
+  font-size: 9.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.75px;
+  color: var(--gold);
+}
+
+.mentor-title {
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #fff4da;
+  line-height: 1.15;
+}
+
+.mentor-min-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(214, 174, 99, 0.36);
+  color: #f6e0ae;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  touch-action: manipulation;
+}
+.mentor-min-btn:active { transform: scale(0.92); }
+
+.mentor-text {
+  font-size: 11.8px;
+  line-height: 1.36;
+  color: #dde8f2;
+}
+
+/* Свёрнутая кнопка наставника */
+.mentor-mini-chip {
+  pointer-events: auto;
+  margin-left: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 11px 4px 4px;
+  border-radius: 999px;
+  background: rgba(11, 18, 25, 0.94);
+  border: 1.5px solid rgba(214, 174, 99, 0.72);
+  color: #faecc8;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.72);
+  touch-action: manipulation;
+}
+.mentor-mini-chip:active { transform: scale(0.96); }
+
+.mentor-mini-img,
+.mentor-mini-fb {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.mentor-mini-img {
+  object-fit: cover;
+  object-position: center top;
+  background: #102026;
+  border: 1px solid rgba(214, 174, 99, 0.65);
+}
+.mentor-mini-fb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #172b28;
+  border: 1px solid rgba(214, 174, 99, 0.65);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  color: #f6e0ae;
+}
+
+body.no-ui-blur .mentor-bubble {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: rgba(11, 18, 25, 0.98);
+}
+
+/* Золотая пульсирующая подсветка целевого элемента в обучении (дёшево для GPU через opacity) */
+.tut-highlight {
+  position: relative !important;
+  z-index: 25 !important;
+  border-color: #f7d682 !important;
+  box-shadow:
+    0 0 0 2px rgba(247, 214, 130, 0.95),
+    0 0 20px rgba(240, 198, 96, 0.68) !important;
+}
+
+.tut-highlight::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: inherit;
+  border: 2px solid #ffe49c;
+  pointer-events: none;
+  box-shadow: 0 0 18px rgba(247, 214, 130, 0.85);
+  animation: tutPulse 1.35s ease-in-out infinite;
+}
+
+@keyframes tutPulse {
+  0%, 100% { opacity: 0.32; }
+  50% { opacity: 1; }
+}
+
+body.no-card-fx .tut-highlight::before {
+  animation: none !important;
+  opacity: 0.85;
+}
+
+/* Блок разбора экзамена внутри gameover-modal */
+.go-debrief {
+  text-align: left;
+  background: rgba(7, 12, 18, 0.82);
+  border: 1px solid rgba(214, 174, 99, 0.44);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.go-debrief-title {
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #f6dc9c;
+}
+.go-debrief-line {
+  font-size: 11.5px;
+  color: #cfe0ee;
+  line-height: 1.32;
+}
+.go-debrief-advice {
+  font-size: 11.8px;
+  color: #fff2d4;
+  line-height: 1.36;
+  padding-top: 5px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+@media (max-height: 700px) {
+  .mentor-portrait-col { width: 82px; }
+  .mentor-img { max-height: 124px; }
+  .mentor-text { font-size: 11px; }
+}

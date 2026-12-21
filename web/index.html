@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Philosopher:wght@700&family=Rubik+Wet+Paint&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=25" />
+  <link rel="stylesheet" href="/static/style.css?v=26" />
 </head>
 <body>
   <!-- Фиксированный фон поля боя -->
@@ -153,7 +153,7 @@
         <div id="tab-achievements" class="lobby-page">
           <div class="page-head">
             <h2 id="ach-page-title">Достижения</h2>
-            <strong id="ach-summary-cnt" class="ach-summary-cnt">0 / 20</strong>
+            <strong id="ach-summary-cnt" class="ach-summary-cnt">0 / 22</strong>
           </div>
 
           <div class="ach-hero-card">
@@ -174,9 +174,9 @@
           </div>
 
           <div id="ach-tabs" class="gallery-tabs">
-            <button class="gal-tab active" data-ach-filter="all" type="button">Все (20)</button>
+            <button class="gal-tab active" data-ach-filter="all" type="button">Все (22)</button>
             <button class="gal-tab" data-ach-filter="unlocked" type="button">Открытые (0)</button>
-            <button class="gal-tab" data-ach-filter="locked" type="button">Закрытые (20)</button>
+            <button class="gal-tab" data-ach-filter="locked" type="button">Закрытые (22)</button>
           </div>
           <div id="achievements-list" class="ach-list"></div>
         </div>
@@ -210,27 +210,39 @@
         <div id="tab-learn" class="lobby-page">
           <div class="page-head">
             <h2>Обучение</h2>
-            <span class="page-head-sub">Основы и тактика</span>
+            <span id="learn-progress-lbl" class="page-head-sub">Курсы: 0 / 3</span>
           </div>
 
-          <!-- Карточки интерактивного обучения (под Этап 2) -->
+          <!-- 3 интерактивных курса с профессором Блэквудом -->
           <div class="learn-lessons-grid">
-            <button class="lesson-card lesson-basic" data-lesson="basic" type="button">
+            <button class="lesson-card lesson-basic" id="lesson-card-1" data-lesson="1" type="button">
               <div class="lesson-top">
-                <span class="lesson-kicker">Базовый курс · 4 хода</span>
-                <span class="lesson-pill-soon">Скоро</span>
+                <span class="lesson-kicker">Курс 1 · Базовый · 3 хода</span>
+                <span id="lesson-badge-1" class="lesson-pill-start">Начать</span>
               </div>
-              <div class="lesson-title">Первый Ритуал</div>
-              <div class="lesson-desc">Интерактивный бой с подсказками: влияние, рынок, комбо, очистка колоды, Стражи и жертвы.</div>
+              <div class="lesson-title">Первый ритуал</div>
+              <div class="lesson-desc">Влияние, Урон, покупка с Рынка в Сброс, выбор «ИЛИ», Локации, комбо фракций и пробой Стража.</div>
+              <div class="lesson-reward-tag">Награда: ачивка «Первый ритуал»</div>
             </button>
 
-            <button class="lesson-card lesson-adv" data-lesson="advanced" type="button">
+            <button class="lesson-card lesson-adv" id="lesson-card-2" data-lesson="2" type="button">
               <div class="lesson-top">
-                <span class="lesson-kicker">Продвинутый курс · 2 хода</span>
-                <span class="lesson-pill-soon">Скоро</span>
+                <span class="lesson-kicker">Курс 2 · Продвинутый · 3 хода</span>
+                <span id="lesson-badge-2" class="lesson-pill-start">Начать</span>
               </div>
               <div class="lesson-title">Тайные приёмы</div>
-              <div class="lesson-desc">Кража карт с рынка через изгнание и возврат, прокрутка под перетасовку и расчёт летала.</div>
+              <div class="lesson-desc">Очистка из руки, сброса и с рынка (≤6), пул Добора и Прокрутки, кража карт, 4 типа комбо и Жертвы.</div>
+              <div class="lesson-reward-tag">Практикум для уверенной игры</div>
+            </button>
+
+            <button class="lesson-card lesson-exam" id="lesson-card-3" data-lesson="3" type="button">
+              <div class="lesson-top">
+                <span class="lesson-kicker">Курс 3 · Экзамен · 50 HP против ИИ</span>
+                <span id="lesson-badge-3" class="lesson-pill-start">Начать</span>
+              </div>
+              <div class="lesson-title">Испытание Аркхэма</div>
+              <div class="lesson-desc">Настоящий бой 50 на 50 против ИИ «Обычный» с живым советником и разбором партии.</div>
+              <div class="lesson-reward-tag">За все 3 курса: титул «Выпускник Мискатоника»</div>
             </button>
           </div>
 
@@ -274,7 +286,7 @@
         </button>
         <button class="dock-btn" data-lobby-tab="achievements" type="button" role="tab" aria-selected="false">
           <span class="dock-ico" data-icon="trophy"></span>
-          <span id="dock-ach-badge" class="dock-badge hidden">0/20</span>
+          <span id="dock-ach-badge" class="dock-badge hidden">0/22</span>
           <span class="dock-lbl">Ачивки</span>
         </button>
         <button class="dock-btn" data-lobby-tab="collection" type="button" role="tab" aria-selected="false">
@@ -451,6 +463,32 @@
           </div>
         </div>
       </footer>
+
+      <!-- ИНТЕРАКТИВНЫЙ НАСТАВНИК: ПРОФЕССОР СТЕРЛИНГ БЛЭКВУД -->
+      <div id="mentor-hud" class="mentor-hud hidden">
+        <div id="mentor-expanded" class="mentor-stage">
+          <div class="mentor-portrait-col">
+            <img id="mentor-img" class="mentor-img hidden" alt="Профессор Блэквуд" />
+            <div id="mentor-fallback" class="mentor-fallback">СБ</div>
+          </div>
+          <div class="mentor-bubble">
+            <div class="mentor-bubble-head">
+              <div class="mentor-head-text">
+                <span id="mentor-speaker" class="mentor-speaker">Профессор Блэквуд</span>
+                <span id="mentor-title" class="mentor-title"></span>
+              </div>
+              <button id="btn-mentor-collapse" class="mentor-min-btn" type="button" title="Свернуть подсказку" aria-label="Свернуть">−</button>
+            </div>
+            <div id="mentor-text" class="mentor-text"></div>
+          </div>
+        </div>
+
+        <button id="mentor-mini-btn" class="mentor-mini-chip hidden" type="button">
+          <img id="mentor-mini-img" class="mentor-mini-img hidden" alt="" />
+          <span id="mentor-mini-fb" class="mentor-mini-fb">СБ</span>
+          <span id="mentor-mini-lbl" class="mentor-mini-lbl">Совет профессора</span>
+        </button>
+      </div>
     </section>
 
     <!-- МОДАЛКА: ПРОФИЛЬ ИГРОКА TELEGRAM -->
@@ -511,7 +549,7 @@
             <span class="ach-entry-label">Достижения</span>
           </div>
           <div class="ach-entry-right">
-            <span id="prof-ach-cnt" class="ach-entry-count">0 / 20</span>
+            <span id="prof-ach-cnt" class="ach-entry-count">0 / 22</span>
             <span class="ach-entry-arrow">›</span>
           </div>
           <div class="ach-entry-bar">
@@ -621,7 +659,10 @@
         <div id="gameover-icon" class="go-emblem"></div>
         <h2 id="gameover-title" class="go-title">Победа</h2>
         <p id="gameover-desc" class="go-desc"></p>
+        <div id="gameover-debrief" class="go-debrief hidden"></div>
         <div class="go-actions">
+          <button id="btn-go-next-tut" class="btn btn-gold-outline hidden" type="button">Следующий курс →</button>
+          <button id="btn-go-retry-tut" class="btn btn-crimson btn-sm hidden" type="button">Попробовать снова</button>
           <button id="btn-go-lobby" class="btn btn-eldritch">Вернуться в лобби</button>
           <button id="btn-go-log" class="btn btn-ghost btn-sm" type="button">Журнал боя</button>
         </div>
@@ -754,9 +795,9 @@
     </div>
   </div>
 
-  <script src="/static/card_art.js?v=25"></script>
-  <script src="/static/settings.js?v=25"></script>
-  <script src="/static/audio.js?v=25"></script>
-  <script src="/static/app.js?v=25"></script>
+  <script src="/static/card_art.js?v=26"></script>
+  <script src="/static/settings.js?v=26"></script>
+  <script src="/static/audio.js?v=26"></script>
+  <script src="/static/app.js?v=26"></script>
 </body>
 </html>

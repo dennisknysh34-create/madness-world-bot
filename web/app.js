@@ -140,6 +140,10 @@
     recentGamesLoading: false,
     logModalState: null,
     logNewestFirst: true,
+    mentor: {},
+    tutorialProgress: { 1: false, 2: false, 3: false, completed: 0, total: 3 },
+    mentorCollapsed: false,
+    lastTutorialStepId: "",
   };
 
   const $ = (id) => document.getElementById(id);
@@ -430,7 +434,7 @@
     if ($("stat-best-streak")) $("stat-best-streak").textContent = String(st.best_win_streak || 0);
 
     const ach = store.achievements;
-    const totalAch = (ach && ach.total) || 20;
+    const totalAch = (ach && ach.total) || 22;
     const unlockedAch = (ach && ach.unlocked) || 0;
     const pct = totalAch > 0 ? Math.round((unlockedAch / totalAch) * 100) : 0;
 
@@ -631,7 +635,7 @@
       return true;
     });
 
-    const tierRu = { bronze: "Бронза", silver: "Серебро", gold: "Золото", mythic: "Мифик" };
+    const tierRu = { pioneer: "Уникальный", bronze: "Бронза", silver: "Серебро", gold: "Золото", mythic: "Мифик" };
     const listEl = $("achievements-list");
     if (!listEl) return;
     if (filtered.length === 0) {
@@ -692,8 +696,8 @@
       { icon: ICONS.influence, name: "Влияние", desc: "Валюта хода для покупки новых карт с Рынка и найма Послушника." },
       { icon: ICONS.madness, name: "Урон (Безумие)", desc: "Снижает рассудок соперника или пробивает его локации и Стражей." },
       { icon: ICONS.heal, name: "Восстановление", desc: "Возвращает ваш рассудок (вплоть до 99)." },
-      { icon: ICONS.draw, name: "Добор (+N)", desc: "Берёте дополнительные карты из своей колоды прямо в этот ход." },
-      { icon: ICONS.loot, name: "Прокрутка (+1/-1)", desc: "Берёте карту из колоды, затем выбираете и сбрасываете лишнюю из руки." },
+      { icon: ICONS.draw, name: "Добор (+N)", desc: "Копится кнопкой «Добор» в панели ресурсов — вы сами решаете, когда взять карту из колоды." },
+      { icon: ICONS.loot, name: "Прокрутка (+1/-1)", desc: "Копится кнопкой «Прокрутка»: взять 1 карту и сбросить 1 на выбор. Если рука сильная — можно пропустить." },
       { icon: ICONS.trash, name: "Очистка (Изгнание)", desc: "Навсегда удаляет слабую карту из руки/сброса или карту с Рынка ценой ≤6." },
       { icon: ICONS.discard, name: "Сброс врагу", desc: "Соперник начнёт следующий ход со сброса 1 карты из руки." },
       { icon: ICONS.destroy, name: "Разрушение", desc: "Мгновенно сносит любую локацию соперника, игнорируя прочность и Стражей." },
@@ -712,6 +716,24 @@
       )
       .join("");
     store.learnIconsBuilt = true;
+  }
+
+  function renderLearnProgress() {
+    const p = store.tutorialProgress || { 1: false, 2: false, 3: false, completed: 0, total: 3 };
+    const completed = Number(p.completed || 0);
+    const total = Number(p.total || 3);
+    const lbl = $("learn-progress-lbl");
+    if (lbl) lbl.textContent = `Курсы: ${completed} / ${total}`;
+    for (const id of [1, 2, 3]) {
+      const done = Boolean(p[String(id)] || p[id]);
+      const card = $(`lesson-card-${id}`);
+      const badge = $(`lesson-badge-${id}`);
+      if (card) card.classList.toggle("is-done", done);
+      if (badge) {
+        badge.className = done ? "lesson-pill-done" : "lesson-pill-start";
+        badge.textContent = done ? "✓ Пройдено" : "Начать";
+      }
+    }
   }
 
   function switchCollectionSubTab(sub) {
@@ -750,6 +772,7 @@
       switchCollectionSubTab(store.colSubTab);
     } else if (next === "learn") {
       renderLearnIcons();
+      renderLearnProgress();
       if (!store.learnNudgeDismissed) {
         store.learnNudgeDismissed = true;
         saveLearnNudgeDismissed();
@@ -1371,6 +1394,9 @@
       store.boards = { ...data.boards };
       applyBoard(false);
     }
+    if (data.mentor && typeof data.mentor === "object") {
+      store.mentor = { ...data.mentor };
+    }
     if (window.GameAudio) {
       if (data.ambient_url) window.GameAudio.setCustomAmbientUrl(data.ambient_url);
       if (data.sfx_urls) window.GameAudio.setCustomSfxUrls(data.sfx_urls);
@@ -1414,6 +1440,10 @@
     store.lastHandUids = "";
     store.prevSanity = { me: null, opp: null };
     store.prevPool = { influence: 0, madness: 0, trash: 0, draw: 0, loot: 0 };
+    store.mentorCollapsed = false;
+    store.lastTutorialStepId = "";
+    clearTutorialHighlights();
+    if ($("mentor-hud")) $("mentor-hud").classList.add("hidden");
     showView("lobby");
 
     try {
@@ -1425,7 +1455,11 @@
       if (data.achievements) {
         store.achievements = data.achievements;
       }
+      if (data.tutorial_progress && typeof data.tutorial_progress === "object") {
+        store.tutorialProgress = data.tutorial_progress;
+      }
       renderProfileUI();
+      renderLearnProgress();
       if (store.lobbyTab === "achievements") renderAchievementsPage();
       else if (store.lobbyTab === "collection") switchCollectionSubTab(store.colSubTab);
 
@@ -1494,6 +1528,36 @@
         }
       }
       startPolling();
+    } catch (err) {
+      haptic("error");
+      showToast(err.message, true);
+    } finally {
+      store.busy = false;
+    }
+  }
+
+  async function startTutorial(lessonId) {
+    if (store.busy) return;
+    store.busy = true;
+    try {
+      const lid = Number(lessonId) || 1;
+      const data = await api("/api/rooms/create", {
+        method: "POST",
+        body: { mode: "tutorial", lesson_id: lid },
+      });
+      haptic("medium");
+      $("gameover-modal").classList.add("hidden");
+      store.roomCode = data.code;
+      store.lastEventId = 0;
+      store.prevHandUids = new Set();
+      store.lastMarketUids = "";
+      store.lastHandUids = "";
+      store.prevSanity = { me: null, opp: null };
+      store.mentorCollapsed = false;
+      store.lastTutorialStepId = "";
+      if (store.boardPref === "random") applyBoard(true);
+      showView("game");
+      await applyNewState(data.state, "", true);
     } catch (err) {
       haptic("error");
       showToast(err.message, true);
@@ -2263,16 +2327,164 @@
     renderModeBanner();
   }
 
+  function clearTutorialHighlights() {
+    document.querySelectorAll(".tut-highlight").forEach((el) => el.classList.remove("tut-highlight"));
+  }
+
+  function applyMentorImg(imgEl, fbEl, url) {
+    if (!imgEl || !fbEl) return;
+    if (url) {
+      if (imgEl.getAttribute("data-mentor-src") !== url) {
+        imgEl.setAttribute("data-mentor-src", url);
+        imgEl.onerror = () => {
+          imgEl.classList.add("hidden");
+          fbEl.classList.remove("hidden");
+        };
+        imgEl.onload = () => {
+          imgEl.classList.remove("hidden");
+          fbEl.classList.add("hidden");
+        };
+        imgEl.src = url;
+      } else if (imgEl.complete && imgEl.naturalWidth > 0) {
+        imgEl.classList.remove("hidden");
+        fbEl.classList.add("hidden");
+      }
+    } else {
+      imgEl.removeAttribute("data-mentor-src");
+      imgEl.classList.add("hidden");
+      fbEl.classList.remove("hidden");
+    }
+  }
+
+  function renderMentorOverlay(st) {
+    clearTutorialHighlights();
+    const hud = $("mentor-hud");
+    if (!hud) return;
+
+    const tut = st && st.mode === "tutorial" ? st.tutorial : null;
+    if (!tut || st.status === "finished") {
+      hud.classList.add("hidden");
+      return;
+    }
+
+    hud.classList.remove("hidden");
+
+    const stepChanged = tut.step_id && tut.step_id !== store.lastTutorialStepId;
+    if (stepChanged) {
+      store.lastTutorialStepId = tut.step_id;
+      if (!tut.advisor_mode) {
+        store.mentorCollapsed = false;
+      }
+    }
+
+    const pose = tut.pose || "welcome";
+    const mMap = store.mentor || {};
+    const spriteUrl = mMap[pose] || mMap.welcome || Object.values(mMap)[0] || "";
+
+    applyMentorImg($("mentor-img"), $("mentor-fallback"), spriteUrl);
+    applyMentorImg($("mentor-mini-img"), $("mentor-mini-fb"), spriteUrl);
+
+    if ($("mentor-speaker")) $("mentor-speaker").textContent = tut.speaker || "Профессор Блэквуд";
+    if ($("mentor-title")) $("mentor-title").textContent = tut.title || tut.lesson_title || "";
+    if ($("mentor-text")) $("mentor-text").textContent = tut.text || "";
+    if ($("mentor-mini-lbl")) $("mentor-mini-lbl").textContent = tut.title || "Совет профессора";
+
+    const expEl = $("mentor-expanded");
+    const miniEl = $("mentor-mini-btn");
+    if (expEl) expEl.classList.toggle("hidden", store.mentorCollapsed);
+    if (miniEl) miniEl.classList.toggle("hidden", !store.mentorCollapsed);
+
+    const hl = tut.highlight;
+    if (hl && st.is_my_turn) {
+      let primarySel = hl.selector || "";
+      if (store.trashMode && hl.trash_mode_selector) primarySel = hl.trash_mode_selector;
+      else if (store.destroyMode && hl.destroy_mode_selector) primarySel = hl.destroy_mode_selector;
+
+      const highlightTarget = (sel) => {
+        if (!sel) return;
+        if (sel === "#my-hand") {
+          document.querySelectorAll("#my-hand .tcg-card").forEach((c) => c.classList.add("tut-highlight"));
+          return;
+        }
+        if (sel === "#opp-locations") {
+          document.querySelectorAll("#opp-locations .loc-pill").forEach((c) => c.classList.add("tut-highlight"));
+          return;
+        }
+        const el = document.querySelector(sel);
+        if (el && !el.classList.contains("hidden")) {
+          el.classList.add("tut-highlight");
+        }
+      };
+
+      highlightTarget(primarySel);
+      if (hl.alt_selector && primarySel === hl.selector) {
+        highlightTarget(hl.alt_selector);
+      }
+    }
+  }
+
   function showGameOverModal(st) {
     if (!st || st.status !== "finished") return;
     stopPolling();
+    clearTutorialHighlights();
+    if ($("mentor-hud")) $("mentor-hud").classList.add("hidden");
     store.recentGamesLoaded = false;
+
     const won = Number(st.winner_id) === Number(st.me.user_id);
+    const isTut = st.mode === "tutorial" && st.tutorial;
+    const debriefEl = $("gameover-debrief");
+    const nextBtn = $("btn-go-next-tut");
+    const retryBtn = $("btn-go-retry-tut");
+
     $("gameover-icon").innerHTML = won ? ICONS.crown : ICONS.defeat;
-    $("gameover-title").textContent = won ? "Победа!" : "Поражение";
-    $("gameover-desc").textContent = won
-      ? `Вы сокрушили рассудок соперника (${st.opponent ? st.opponent.name : ""}).`
-      : "Ваш рассудок не выдержал шёпота Древних.";
+
+    if (isTut) {
+      const tut = st.tutorial;
+      const lid = Number(tut.lesson_id || 1);
+      $("gameover-title").textContent = tut.title || (won ? "Курс пройден!" : "Попробуйте снова");
+      $("gameover-desc").textContent = tut.text || "";
+
+      if (debriefEl) {
+        const lines = Array.isArray(tut.debrief) ? tut.debrief : [];
+        const adv = tut.debrief_advice || "";
+        if (lines.length > 0 || adv) {
+          debriefEl.innerHTML = `
+            <div class="go-debrief-title">Разбор партии</div>
+            ${lines.map((l) => `<div class="go-debrief-line">${esc(l)}</div>`).join("")}
+            ${adv ? `<div class="go-debrief-advice">${esc(adv)}</div>` : ""}
+          `;
+          debriefEl.classList.remove("hidden");
+        } else {
+          debriefEl.innerHTML = "";
+          debriefEl.classList.add("hidden");
+        }
+      }
+
+      if (nextBtn) {
+        const showNext = won && lid < 3;
+        nextBtn.classList.toggle("hidden", !showNext);
+        if (showNext) {
+          nextBtn.textContent = lid === 1 ? "Перейти к курсу 2 →" : "Перейти к курсу 3 (Экзамен) →";
+          nextBtn.onclick = () => startTutorial(lid + 1);
+        }
+      }
+      if (retryBtn) {
+        retryBtn.classList.toggle("hidden", won);
+        if (!won) retryBtn.onclick = () => startTutorial(lid);
+      }
+    } else {
+      $("gameover-title").textContent = won ? "Победа!" : "Поражение";
+      $("gameover-desc").textContent = won
+        ? `Вы сокрушили рассудок соперника (${st.opponent ? st.opponent.name : ""}).`
+        : "Ваш рассудок не выдержал шёпота Древних.";
+      if (debriefEl) {
+        debriefEl.innerHTML = "";
+        debriefEl.classList.add("hidden");
+      }
+      if (nextBtn) nextBtn.classList.add("hidden");
+      if (retryBtn) retryBtn.classList.add("hidden");
+    }
+
     $("gameover-modal").classList.remove("hidden");
   }
 
@@ -2612,6 +2824,9 @@
     }
     store.prevHandUids = nextHandUids;
 
+    // Наставник и подсветка в обучении
+    renderMentorOverlay(st);
+
     // Финал партии
     if (st.status === "finished") {
       stopPolling();
@@ -2774,10 +2989,26 @@
 
   document.querySelectorAll("[data-lesson]").forEach((btn) => {
     btn.onclick = () => {
-      haptic("light");
-      showToast("Интерактивный курс появится на следующем шаге — пока можно изучить значки ниже");
+      const lid = Number(btn.getAttribute("data-lesson")) || 1;
+      haptic("medium");
+      startTutorial(lid);
     };
   });
+
+  if ($("btn-mentor-collapse")) {
+    $("btn-mentor-collapse").onclick = () => {
+      store.mentorCollapsed = true;
+      haptic("light");
+      renderMentorOverlay(store.game);
+    };
+  }
+  if ($("mentor-mini-btn")) {
+    $("mentor-mini-btn").onclick = () => {
+      store.mentorCollapsed = false;
+      haptic("light");
+      renderMentorOverlay(store.game);
+    };
+  }
 
   $("col-subtabs").onclick = (e) => {
     const btn = e.target.closest("[data-col-tab]");
@@ -3374,7 +3605,8 @@
   $("btn-end-turn").onclick = () => {
     const st = store.game;
     if (!st || !st.is_my_turn || store.busy || store.replaying) return;
-    if (store.confirmEndTurn) {
+    const isScriptedTut = st.mode === "tutorial" && st.tutorial && !st.tutorial.advisor_mode;
+    if (store.confirmEndTurn && !isScriptedTut) {
       const warnings = getEndTurnWarnings(st);
       if (warnings.length > 0) {
         openConfirmEndModal(warnings);
