@@ -930,6 +930,12 @@ async def handle_set_title(request: web.Request) -> web.Response:
     return json_ok({"achievements": ach_payload})
 
 
+async def handle_recent_games(request: web.Request) -> web.Response:
+    user = authenticate_request(request)
+    games = await asyncio.to_thread(db.get_user_recent_finished_rooms, user["user_id"], 3)
+    return json_ok({"games": games})
+
+
 async def handle_clear_rooms(request: web.Request) -> web.Response:
     user = authenticate_request(request)
     rooms = db.get_user_active_rooms(user["user_id"], limit=50)
@@ -1158,6 +1164,7 @@ def create_app() -> web.Application:
     app.router.add_get("/", handle_index)
     app.router.add_get("/api/bootstrap", handle_bootstrap)
     app.router.add_post("/api/profile/title", handle_set_title)
+    app.router.add_get("/api/profile/recent_games", handle_recent_games)
     app.router.add_post("/api/rooms/create", handle_create_room)
     app.router.add_post("/api/rooms/join", handle_join_room)
     app.router.add_get("/api/rooms/{code}/state", handle_get_room_state)
@@ -1210,4 +1217,3 @@ if __name__ == "__main__":
         asyncio.run(main())
     except KeyboardInterrupt:
         pass
-# stage1-v23

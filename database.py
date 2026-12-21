@@ -659,6 +659,58 @@ class Database:
 
         return self._run(_op)
 
+    def get_user_recent_finished_rooms(self, user_id: int, limit: int = 3) -> list[dict[str, Any]]:
+        safe_limit = max(1, min(int(limit), 10))
+        sql = self._q(
+            """
+            SELECT code, mode, status, host_id, guest_id, winner_id, updated_at, state_json
+            FROM rooms
+            WHERE (host_id = ? OR guest_id = ?) AND status = 'finished'
+            ORDER BY updated_at DESC
+            LIMIT ?
+            """
+        )
+
+        def _op(cur: Any) -> list[dict[str, Any]]:
+            cur.execute(sql, (user_id, user_id, safe_limit))
+            rows = cur.fetchall()
+            result: list[dict[str, Any]] = []
+            for row in rows:
+                try:
+                    st = json.loads(row["state_json"])
+                except Exception:
+                    continue
+                players = st.get("players") or []
+                me_p = next((p for p in players if int(p.get("user_id") or 0) == user_id), None)
+                if me_p is None:
+                    continue
+                opp_p = next((p for p in players if int(p.get("user_id") or 0) != user_id), None)
+                raw_winner = row["winner_id"] if row["winner_id"] is not None else st.get("winner_id")
+                won = raw_winner is not None and int(raw_winner) == user_id
+                mode = str(row["mode"] or st.get("mode") or "solo")
+                raw_log = st.get("log") or []
+                log_lines = [str(line) for line in raw_log if line is not None]
+                result.append(
+                    {
+                        "code": str(row["code"]),
+                        "mode": mode,
+                        "bot_difficulty": str(st.get("bot_difficulty") or "normal") if mode == "solo" else "",
+                        "updated_at": float(row["updated_at"] or 0.0),
+                        "turn": int(st.get("turn") or 1),
+                        "won": won,
+                        "win_reason": str(st.get("win_reason") or ""),
+                        "my_name": str(me_p.get("name") or "Вы"),
+                        "my_sanity": int(me_p.get("sanity") or 0),
+                        "opponent_name": str(opp_p.get("name") or "Соперник") if opp_p else "Соперник",
+                        "opponent_sanity": int(opp_p.get("sanity") or 0) if opp_p else 0,
+                        "opponent_is_bot": bool(opp_p.get("is_bot", False)) if opp_p else (mode == "solo"),
+                        "log": log_lines,
+                    }
+                )
+            return result
+
+        return self._run(_op)
+
     def cleanup_old_rooms(self, max_age_hours: int = 72) -> int:
         cutoff = time.time() - max_age_hours * 3600
         sql = self._q("DELETE FROM rooms WHERE updated_at < ?")
