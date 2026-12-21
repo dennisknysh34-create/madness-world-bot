@@ -13,6 +13,20 @@ NON_EASY_DIFFS = ("normal", "hard", "madness")
 # 20 достижений от стартовых к ультра-редким секретным (без повторов по типу)
 ACHIEVEMENTS: list[dict[str, Any]] = [
     {
+        "id": "arkham_pioneer",
+        "order": 0,
+        "name": "Первопроходец Аркхэма",
+        "desc": "Особый знак отличия для тех, кто первым ступил за грань в Мирах Безумия.",
+        "tier": "pioneer",
+        "icon": "✦",
+        "secret": True,
+        "manual_only": True,
+        "counter_key": None,
+        "target": 1,
+        "title": "Первопроходец Аркхэма",
+        "no_easy": False,
+    },
+    {
         "id": "first_win",
         "order": 1,
         "name": "Первая кровь",
@@ -272,6 +286,32 @@ ACHIEVEMENTS: list[dict[str, Any]] = [
         "title": "Летописец конца",
         "no_easy": False,
     },
+    {
+        "id": "tut_basic",
+        "order": 21,
+        "name": "Первый ритуал",
+        "desc": "Пройдите базовый курс обучения у профессора Блэквуда.",
+        "tier": "bronze",
+        "icon": "📜",
+        "secret": False,
+        "counter_key": None,
+        "target": 1,
+        "title": "",
+        "no_easy": False,
+    },
+    {
+        "id": "tut_full",
+        "order": 22,
+        "name": "Выпускник Мискатоника",
+        "desc": "Пройдите все 3 курса обучения и одолейте ИИ на экзамене.",
+        "tier": "gold",
+        "icon": "🎓",
+        "secret": False,
+        "counter_key": "tut_completed_count",
+        "target": 3,
+        "title": "Выпускник Мискатоника",
+        "no_easy": False,
+    },
 ]
 
 ACHIEVEMENTS_BY_ID: dict[str, dict[str, Any]] = {a["id"]: a for a in ACHIEVEMENTS}
@@ -303,10 +343,15 @@ def build_player_achievements_payload(
 ) -> dict[str, Any]:
     items: list[dict[str, Any]] = []
     unlocked_count = 0
+    visible_total = 0
     for ach in ACHIEVEMENTS:
         aid = ach["id"]
         unlocked_at = unlocked_map.get(aid)
         is_unlocked = unlocked_at is not None
+        is_manual = bool(ach.get("manual_only"))
+        if is_manual and not is_unlocked:
+            continue
+        visible_total += 1
         if is_unlocked:
             unlocked_count += 1
         ckey = ach["counter_key"]
@@ -326,6 +371,7 @@ def build_player_achievements_payload(
                 "tier": ach["tier"],
                 "icon": "❓" if is_secret_locked else ach["icon"],
                 "secret": bool(ach["secret"]),
+                "manual_only": is_manual,
                 "unlocked": is_unlocked,
                 "unlocked_at": unlocked_at,
                 "progress": progress,
@@ -339,7 +385,7 @@ def build_player_achievements_payload(
     valid_title_id = active_title_id if active_title_id in unlocked_map else ""
     t_meta = get_title_meta(valid_title_id)
     return {
-        "total": len(ACHIEVEMENTS),
+        "total": visible_total,
         "unlocked": unlocked_count,
         "active_title_id": t_meta["id"],
         "active_title": t_meta["label"],
@@ -347,6 +393,49 @@ def build_player_achievements_payload(
         "active_title_icon": t_meta["icon"],
         "items": items,
     }
+
+
+def evaluate_tutorial_achievements(
+    db: Any,
+    user_id: int,
+    lesson_id: int,
+) -> list[dict[str, Any]]:
+    """Фиксирует прохождение учебного курса и выдаёт учебные ачивки."""
+    uid = int(user_id or 0)
+    if uid <= 0 or lesson_id not in (1, 2, 3):
+        return []
+    counters = db.get_player_counters(uid)
+    key = f"tut_{lesson_id}_done"
+    counters[key] = 1
+    completed = sum(1 for k in (1, 2, 3) if int(counters.get(f"tut_{k}_done", 0)) >= 1)
+    updates = {key: 1, "tut_completed_count": completed}
+    if hasattr(db, "set_counters"):
+        db.set_counters(uid, updates)
+    else:
+        for k, v in updates.items():
+            db.set_counter(uid, k, v)
+
+    candidates: list[str] = []
+    if lesson_id == 1:
+        candidates.append("tut_basic")
+    if completed >= 3:
+        candidates.append("tut_full")
+    if not candidates:
+        return []
+    unlocked_now = db.unlock_achievements(uid, candidates)
+    return [
+        {
+            "id": aid,
+            "name": ACHIEVEMENTS_BY_ID[aid]["name"],
+            "desc": ACHIEVEMENTS_BY_ID[aid]["desc"],
+            "icon": ACHIEVEMENTS_BY_ID[aid]["icon"],
+            "tier": ACHIEVEMENTS_BY_ID[aid]["tier"],
+            "title": ACHIEVEMENTS_BY_ID[aid]["title"],
+            "secret": ACHIEVEMENTS_BY_ID[aid]["secret"],
+        }
+        for aid in unlocked_now
+        if aid in ACHIEVEMENTS_BY_ID
+    ]
 
 
 def _all_cards_of_player(player: dict[str, Any]) -> list[dict[str, Any]]:
@@ -366,7 +455,7 @@ def evaluate_match_achievements(
     is_finalizing: bool = False,
 ) -> dict[int, list[dict[str, Any]]]:
     """Проверяет и сохраняет достижения для всех живых игроков партии (строго режим «Баланс 2.0»)."""
-    if state.get("ruleset") != "rebalance":
+    if state.get("ruleset") != "rebalance" or state.get("mode") == "tutorial":
         return {}
 
     mode = state.get("mode", "solo")

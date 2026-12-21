@@ -23,6 +23,7 @@ except ImportError:
 
 import achievements as ach_mod
 import cards_db
+import tutorial as tut_mod
 from database import Database
 from game_engine import (
     GameError,
@@ -55,10 +56,25 @@ BASE_DIR = Path(__file__).resolve().parent
 WEB_DIR = BASE_DIR / "web"
 ART_SRC_DIR = WEB_DIR / "art"
 ART_OPT_DIR = WEB_DIR / "art_opt"
+MENTOR_SRC_DIR = WEB_DIR / "mentor"
+MENTOR_OPT_DIR = WEB_DIR / "mentor_opt"
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 RAW_WEBAPP_URL = os.environ.get("WEBAPP_URL", "").strip().rstrip("/")
 INIT_DATA_MAX_AGE_SEC = 86400
+
+
+def _parse_admin_ids() -> set[int]:
+    raw = (os.environ.get("ADMIN_IDS") or os.environ.get("ADMIN_ID") or "").strip()
+    out: set[int] = set()
+    for chunk in raw.replace(";", ",").split(","):
+        s = chunk.strip()
+        if s.lstrip("-").isdigit():
+            out.add(int(s))
+    return out
+
+
+ADMIN_IDS: set[int] = _parse_admin_ids()
 
 FACTION_META: dict[str, tuple[str, str, int]] = {
     "starter": ("Базовая", "#8b949e", 0),
@@ -78,6 +94,7 @@ _player_title_cache: dict[int, tuple[float, dict[str, str]]] = {}
 bot_info: dict[str, Any] = {"username": "", "first_name": "Миры Безумия"}
 art_manifest: dict[str, str] = {}
 board_manifest: dict[str, str] = {}
+mentor_manifest: dict[str, str] = {}
 ambient_audio_url: str = ""
 sfx_manifest: dict[str, str] = {}
 catalog_cards: list[dict[str, Any]] = []
@@ -220,6 +237,58 @@ def find_ambient_audio() -> str:
                 return f"/static/{quote(rel)}?v={ver}"
     return ""
 
+
+
+def optimize_mentor_assets() -> dict[str, str]:
+    """Сканирует web/mentor/ (и mentor_* в web/art/) и сжимает спрайты наставника в прозрачный WebP."""
+    result: dict[str, str] = {}
+    valid_exts = {".png", ".webp"}
+    candidates: list[tuple[str, Path]] = []
+
+    if MENTOR_SRC_DIR.exists():
+        for p in sorted(MENTOR_SRC_DIR.iterdir(), key=lambda x: x.name.lower()):
+            if p.is_file() and p.suffix.lower() in valid_exts:
+                key = p.stem.lower().removeprefix("mentor_")
+                candidates.append((key, p))
+
+    if ART_SRC_DIR.exists():
+        for p in sorted(ART_SRC_DIR.iterdir(), key=lambda x: x.name.lower()):
+            if p.is_file() and p.suffix.lower() in valid_exts and p.stem.lower().startswith("mentor_"):
+                key = p.stem.lower().removeprefix("mentor_")
+                if not any(k == key for k, _ in candidates):
+                    candidates.append((key, p))
+
+    if not candidates:
+        return result
+
+    if Image is not None and ImageOps is not None:
+        MENTOR_OPT_DIR.mkdir(parents=True, exist_ok=True)
+
+    for key, src in candidates:
+        src_mtime = int(src.stat().st_mtime)
+        if Image is not None and ImageOps is not None:
+            dst = MENTOR_OPT_DIR / f"{key}.webp"
+            try:
+                need_build = (not dst.exists()) or (dst.stat().st_mtime < src.stat().st_mtime)
+                if need_build:
+                    with Image.open(src) as img:
+                        img = ImageOps.exif_transpose(img)
+                        if img.mode != "RGBA":
+                            img = img.convert("RGBA")
+                        img.thumbnail((480, 640), Image.Resampling.LANCZOS)
+                        img.save(dst, format="WEBP", quality=86, method=4)
+                ver = int(dst.stat().st_mtime)
+                result[key] = f"/static/mentor_opt/{quote(dst.name)}?v={ver}"
+                continue
+            except Exception as exc:
+                logger.warning("Не удалось сжать спрайт наставника %s: %s", src.name, exc)
+
+        rel = src.relative_to(WEB_DIR).as_posix()
+        result[key] = f"/static/{quote(rel)}?v={src_mtime}"
+
+    if result:
+        logger.info("Загружено спрайтов наставника: %s", list(result.keys()))
+    return result
 
 
 def find_sfx_files() -> dict[str, str]:
@@ -459,7 +528,7 @@ def _get_cached_title_meta(user_id: int) -> dict[str, str]:
     return meta
 
 
-def _attach_player_titles(public_state: dict[str, Any]) -> dict[str, Any]:
+def _attach_player_titles(public_state: dict[str, Any], raw_state: dict[str, Any] | None = None) -> dict[str, Any]:
     me = public_state.get("me")
     if me and int(me.get("user_id") or 0) > 0:
         tm = _get_cached_title_meta(int(me["user_id"]))
@@ -476,6 +545,8 @@ def _attach_player_titles(public_state: dict[str, Any]) -> dict[str, Any]:
         opp["title"] = ""
         opp["title_tier"] = ""
         opp["title_icon"] = ""
+    if raw_state is not None and raw_state.get("mode") == "tutorial":
+        public_state["tutorial"] = tut_mod.get_tutorial_payload(raw_state)
     return public_state
 
 
@@ -487,6 +558,22 @@ def _pop_unseen_achievements(state: dict[str, Any], user_id: int) -> list[dict[s
 
 def process_match_progress(state: dict[str, Any], viewer_id: int) -> list[dict[str, Any]]:
     """Фиксирует финал партии (если завершилась) и проверяет достижения Balance 2.0."""
+    if state.get("mode") == "tutorial":
+        if state.get("status") == "finished" and not state.get("stats_recorded"):
+            state["stats_recorded"] = True
+            winner_id = int(state.get("winner_id") or 0)
+            if winner_id > 0 and winner_id == int(viewer_id):
+                lid = tut_mod.normalize_lesson_id(state.get("tutorial_lesson", 1))
+                unlocked_tut = ach_mod.evaluate_tutorial_achievements(db, winner_id, lid)
+                if unlocked_tut:
+                    bucket = state.setdefault("unseen_achievements", {}).setdefault(str(winner_id), [])
+                    seen_ids = {x["id"] for x in bucket}
+                    for it in unlocked_tut:
+                        if it["id"] not in seen_ids:
+                            bucket.append(it)
+                            seen_ids.add(it["id"])
+        return _pop_unseen_achievements(state, viewer_id)
+
     just_finished = False
     if state.get("status") == "finished" and not state.get("stats_recorded"):
         state["stats_recorded"] = True
@@ -542,6 +629,7 @@ async def handle_art_manifest(request: web.Request) -> web.Response:
         {
             "arts": art_manifest,
             "boards": board_manifest,
+            "mentor": mentor_manifest,
             "catalog": catalog_cards,
             "catalogs": catalogs_by_ruleset,
             "rulesets": cards_db.RULESETS,
@@ -568,7 +656,7 @@ async def handle_index(request: web.Request) -> web.StreamResponse:
 async def handle_bootstrap(request: web.Request) -> web.Response:
     user = authenticate_request(request)
 
-    def _load_bootstrap() -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
+    def _load_bootstrap() -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
         _sync_player_if_needed(user, force=True)
         uid = user["user_id"]
         st_row = db.get_player_stats(uid)
@@ -578,18 +666,27 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
         cnts = db.get_player_counters(uid)
         ach_p = ach_mod.build_player_achievements_payload(unlocked, cnts, active_title_id=title_id)
         rooms = db.get_user_active_rooms(uid, limit=15)
-        return st_row, ach_p, rooms
+        tut_prog = {
+            "1": bool(int(cnts.get("tut_1_done", 0)) >= 1),
+            "2": bool(int(cnts.get("tut_2_done", 0)) >= 1),
+            "3": bool(int(cnts.get("tut_3_done", 0)) >= 1),
+            "completed": sum(1 for k in (1, 2, 3) if int(cnts.get(f"tut_{k}_done", 0)) >= 1),
+            "total": 3,
+        }
+        return st_row, ach_p, rooms, tut_prog
 
-    stats, ach_payload, active_rooms = await asyncio.to_thread(_load_bootstrap)
+    stats, ach_payload, active_rooms, tut_progress = await asyncio.to_thread(_load_bootstrap)
     return json_ok(
         {
             "user": user,
             "stats": stats,
             "achievements": ach_payload,
+            "tutorial_progress": tut_progress,
             "active_rooms": active_rooms,
             "bot_username": bot_info.get("username", ""),
             "arts": art_manifest,
             "boards": board_manifest,
+            "mentor": mentor_manifest,
             "catalog": catalog_cards,
             "catalogs": catalogs_by_ruleset,
             "rulesets": cards_db.RULESETS,
@@ -607,28 +704,32 @@ async def handle_create_room(request: web.Request) -> web.Response:
         body = {}
 
     mode = str(body.get("mode", "solo")).strip().lower()
-    if mode not in ("solo", "pvp"):
+    if mode not in ("solo", "pvp", "tutorial"):
         return json_err("Неверный режим игры.")
 
     difficulty = str(body.get("difficulty", "normal")).strip().lower()
     if difficulty not in ("easy", "normal", "hard", "madness"):
         difficulty = "normal"
 
+    lesson_id = tut_mod.normalize_lesson_id(body.get("lesson_id", 1))
     ruleset = cards_db.normalize_ruleset(body.get("ruleset"))
 
     def _create_sync() -> tuple[str, dict[str, Any]]:
         _sync_player_if_needed(user)
         new_code = generate_room_code()
-        st = create_game_state(
-            new_code,
-            mode,
-            user["user_id"],
-            user["name"],
-            bot_difficulty=difficulty,
-            ruleset=ruleset,
-        )
+        if mode == "tutorial":
+            st = tut_mod.create_tutorial_state(new_code, lesson_id, user["user_id"], user["name"])
+        else:
+            st = create_game_state(
+                new_code,
+                mode,
+                user["user_id"],
+                user["name"],
+                bot_difficulty=difficulty,
+                ruleset=ruleset,
+            )
         db.create_room(new_code, mode, user["user_id"], st)
-        pub = _attach_player_titles(get_public_state(st, user["user_id"]))
+        pub = _attach_player_titles(get_public_state(st, user["user_id"]), st)
         return new_code, pub
 
     code, public_state = await asyncio.to_thread(_create_sync)
@@ -667,7 +768,7 @@ async def handle_join_room(request: web.Request) -> web.Response:
                 return None, "", None, [], str(exc)
             unseen = _pop_unseen_achievements(st, user["user_id"])
             db.update_room(code, st)
-            pub = _attach_player_titles(get_public_state(st, user["user_id"]))
+            pub = _attach_player_titles(get_public_state(st, user["user_id"]), st)
             return st, prev, pub, unseen, ""
 
         state, prev_status, public_state, newly, err_msg = await asyncio.to_thread(_join_sync)
@@ -715,7 +816,7 @@ async def handle_get_room_state(request: web.Request) -> web.Response:
                 return None, None, [], "Комната не найдена.", 404
             st = rm["state"]
             try:
-                pub = _attach_player_titles(get_public_state(st, user["user_id"]))
+                pub = _attach_player_titles(get_public_state(st, user["user_id"]), st)
             except GameError as exc:
                 return None, None, [], str(exc), 403
             unseen = _pop_unseen_achievements(st, user["user_id"])
@@ -761,7 +862,17 @@ async def handle_room_action(request: web.Request) -> web.Response:
                 return None, None, [], "Комната не найдена.", 404
             st = rm["state"]
             try:
-                if action == "play":
+                if st.get("mode") == "tutorial":
+                    tut_mod.execute_tutorial_action(
+                        st,
+                        user["user_id"],
+                        action,
+                        uid=uid,
+                        zone=zone,
+                        choice_idx=choice_idx,
+                        auto_attack=auto_attack,
+                    )
+                elif action == "play":
                     play_card(st, user["user_id"], uid, choice_idx=choice_idx)
                 elif action == "play_all":
                     play_all_cards(st, user["user_id"])
@@ -796,7 +907,7 @@ async def handle_room_action(request: web.Request) -> web.Response:
 
             unseen = process_match_progress(st, user["user_id"])
             db.update_room(code, st)
-            pub = _attach_player_titles(get_public_state(st, user["user_id"]))
+            pub = _attach_player_titles(get_public_state(st, user["user_id"]), st)
             return st, pub, unseen, "", 200
 
         state, public_state, newly, err_msg, err_code = await asyncio.to_thread(_action_sync)
@@ -864,7 +975,7 @@ async def handle_surrender(request: web.Request) -> web.Response:
                 st["log"].append(f"{me_p['name']} сдаётся!")
                 process_match_progress(st, user["user_id"])
             db.update_room(code, st)
-            pub = _attach_player_titles(get_public_state(st, user["user_id"]))
+            pub = _attach_player_titles(get_public_state(st, user["user_id"]), st)
             return st, pub, opp_p, "", 200
 
         state, public_state, opp, err_msg, err_code = await asyncio.to_thread(_surrender_sync)
@@ -987,6 +1098,115 @@ async def process_tg_update(session: aiohttp.ClientSession, update: dict[str, An
         last = (user_obj.get("last_name") or "").strip()
         full = f"{first} {last}".strip() or user_obj.get("username") or "Игрок"
         db.upsert_player(int(user_obj["id"]), full, user_obj.get("username") or "")
+
+    sender_id = int(user_obj.get("id") or 0)
+    cmd_parts = text.split()
+    cmd_head = cmd_parts[0].split("@")[0].lower() if cmd_parts else ""
+
+    if cmd_head == "/myid":
+        uname = user_obj.get("username") or "—"
+        await tg_api_call(
+            session,
+            "sendMessage",
+            {
+                "chat_id": chat_id,
+                "text": f"Твой Telegram ID: {sender_id}\nUsername: @{uname}" if uname != "—" else f"Твой Telegram ID: {sender_id}",
+            },
+        )
+        return
+
+    if cmd_head in ("/grant_pioneer", "/revoke_pioneer", "/pioneers"):
+        if not ADMIN_IDS or sender_id not in ADMIN_IDS:
+            await tg_api_call(
+                session,
+                "sendMessage",
+                {
+                    "chat_id": chat_id,
+                    "text": "Эта команда доступна только администратору бота.",
+                },
+            )
+            return
+
+        if cmd_head == "/pioneers":
+            holders = await asyncio.to_thread(db.list_achievement_holders, "arkham_pioneer")
+            if not holders:
+                reply = "Звание «Первопроходец Аркхэма» пока никому не выдано."
+            else:
+                lines = ["✦ Обладатели звания «Первопроходец Аркхэма»:"]
+                for h in holders:
+                    u_part = f" (@{h['username']})" if h["username"] else ""
+                    eq_part = " [надето]" if h["title_id"] == "arkham_pioneer" else ""
+                    lines.append(f"• {h['name']}{u_part} — ID {h['user_id']}{eq_part}")
+                reply = "\n".join(lines)
+            await tg_api_call(session, "sendMessage", {"chat_id": chat_id, "text": reply})
+            return
+
+        if len(cmd_parts) < 2:
+            usage = (
+                "Использование:\n"
+                "/grant_pioneer <user_id или @username>\n"
+                "/revoke_pioneer <user_id или @username>\n"
+                "/pioneers — список обладателей"
+            )
+            await tg_api_call(session, "sendMessage", {"chat_id": chat_id, "text": usage})
+            return
+
+        target_arg = cmd_parts[1].strip()
+        target_player = await asyncio.to_thread(db.find_player_by_identifier, target_arg)
+        if not target_player and target_arg.lstrip("-").isdigit() and int(target_arg) > 0:
+            tid = int(target_arg)
+            if cmd_head == "/grant_pioneer":
+                await asyncio.to_thread(db.upsert_player, tid, f"Игрок {tid}", "")
+                target_player = {"user_id": tid, "name": f"Игрок {tid}", "username": "", "title_id": ""}
+
+        if not target_player:
+            await tg_api_call(
+                session,
+                "sendMessage",
+                {
+                    "chat_id": chat_id,
+                    "text": f"Игрок «{target_arg}» не найден в базе. Попроси его зайти в бота или укажи числовой Telegram ID.",
+                },
+            )
+            return
+
+        t_uid = int(target_player["user_id"])
+        t_label = f"{target_player['name']}" + (f" (@{target_player['username']})" if target_player["username"] else "") + f" [ID {t_uid}]"
+
+        if cmd_head == "/grant_pioneer":
+            def _grant_sync() -> tuple[bool, bool]:
+                unlocked_now = db.unlock_achievements(t_uid, ["arkham_pioneer"])
+                auto_equipped = False
+                if not target_player.get("title_id"):
+                    db.set_player_title(t_uid, "arkham_pioneer")
+                    auto_equipped = True
+                _player_title_cache.pop(t_uid, None)
+                return bool(unlocked_now), auto_equipped
+
+            was_new, auto_eq = await asyncio.to_thread(_grant_sync)
+            status_line = "Звание выдано!" if was_new else "Звание уже было открыто у игрока."
+            eq_line = "\nТитул автоматически надет в профиле." if auto_eq else "\nИгрок сможет надеть титул в разделе «Ачивки»."
+            await tg_api_call(
+                session,
+                "sendMessage",
+                {"chat_id": chat_id, "text": f"✦ Первопроходец Аркхэма\n{t_label}\n{status_line}{eq_line}"},
+            )
+            return
+
+        if cmd_head == "/revoke_pioneer":
+            def _revoke_sync() -> bool:
+                removed = db.revoke_achievement(t_uid, "arkham_pioneer")
+                _player_title_cache.pop(t_uid, None)
+                return removed
+
+            removed = await asyncio.to_thread(_revoke_sync)
+            msg_txt = (
+                f"Звание «Первопроходец Аркхэма» отозвано у {t_label}."
+                if removed
+                else f"У {t_label} не было звания «Первопроходец Аркхэма»."
+            )
+            await tg_api_call(session, "sendMessage", {"chat_id": chat_id, "text": msg_txt})
+            return
 
     base_url = get_webapp_base_url()
     if not base_url:
@@ -1154,8 +1374,9 @@ async def api_json_error_middleware(request: web.Request, handler: Any) -> web.S
 
 
 def create_app() -> web.Application:
-    global art_manifest, board_manifest, catalog_cards, catalogs_by_ruleset, ambient_audio_url, sfx_manifest
+    global art_manifest, board_manifest, mentor_manifest, catalog_cards, catalogs_by_ruleset, ambient_audio_url, sfx_manifest
     art_manifest, board_manifest = optimize_assets()
+    mentor_manifest = optimize_mentor_assets()
     catalogs_by_ruleset = load_catalogs_by_ruleset()
     catalog_cards = catalogs_by_ruleset.get(cards_db.DEFAULT_RULESET, [])
     ambient_audio_url = find_ambient_audio()

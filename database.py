@@ -414,6 +414,86 @@ class Database:
 
         return self._run(_op)
 
+    def find_player_by_identifier(self, identifier: str) -> dict[str, Any] | None:
+        raw = (identifier or "").strip()
+        if not raw:
+            return None
+        if raw.lstrip("-").isdigit():
+            uid = int(raw)
+            sql = self._q(
+                "SELECT user_id, name, username, COALESCE(title_id, '') AS title_id FROM players WHERE user_id = ?"
+            )
+            params: tuple[Any, ...] = (uid,)
+        else:
+            uname = raw.lstrip("@").strip()
+            if not uname:
+                return None
+            sql = self._q(
+                "SELECT user_id, name, username, COALESCE(title_id, '') AS title_id "
+                "FROM players WHERE LOWER(COALESCE(username, '')) = LOWER(?) LIMIT 1"
+            )
+            params = (uname,)
+
+        def _op(cur: Any) -> dict[str, Any] | None:
+            cur.execute(sql, params)
+            row = cur.fetchone()
+            if not row:
+                return None
+            return {
+                "user_id": int(row["user_id"]),
+                "name": str(row["name"] or "Игрок"),
+                "username": str(row["username"] or ""),
+                "title_id": str(row["title_id"] or ""),
+            }
+
+        return self._run(_op)
+
+    def revoke_achievement(self, user_id: int, achievement_id: str) -> bool:
+        if user_id <= 0 or not achievement_id:
+            return False
+        aid = str(achievement_id).strip()
+        del_sql = self._q("DELETE FROM player_achievements WHERE user_id = ? AND achievement_id = ?")
+        clr_sql = self._q("UPDATE players SET title_id = '', updated_at = ? WHERE user_id = ? AND title_id = ?")
+        now = time.time()
+
+        def _op(cur: Any) -> bool:
+            cur.execute(del_sql, (user_id, aid))
+            removed = int(cur.rowcount or 0) > 0
+            cur.execute(clr_sql, (now, user_id, aid))
+            return removed
+
+        return self._run(_op)
+
+    def list_achievement_holders(self, achievement_id: str) -> list[dict[str, Any]]:
+        aid = str(achievement_id).strip()
+        sql = self._q(
+            """
+            SELECT pa.user_id, pa.unlocked_at,
+                   COALESCE(p.name, 'Игрок') AS name,
+                   COALESCE(p.username, '') AS username,
+                   COALESCE(p.title_id, '') AS title_id
+            FROM player_achievements pa
+            LEFT JOIN players p ON p.user_id = pa.user_id
+            WHERE pa.achievement_id = ?
+            ORDER BY pa.unlocked_at ASC
+            """
+        )
+
+        def _op(cur: Any) -> list[dict[str, Any]]:
+            cur.execute(sql, (aid,))
+            return [
+                {
+                    "user_id": int(r["user_id"]),
+                    "name": str(r["name"] or "Игрок"),
+                    "username": str(r["username"] or ""),
+                    "title_id": str(r["title_id"] or ""),
+                    "unlocked_at": float(r["unlocked_at"] or 0.0),
+                }
+                for r in cur.fetchall()
+            ]
+
+        return self._run(_op)
+
     def get_player_counters(self, user_id: int) -> dict[str, int]:
         sql = self._q(
             "SELECT counter_key, value FROM player_counters WHERE user_id = ?"
@@ -623,7 +703,7 @@ class Database:
             """
             SELECT code, mode, status, host_id, guest_id, updated_at, state_json
             FROM rooms
-            WHERE (host_id = ? OR guest_id = ?) AND status IN ('waiting', 'active')
+            WHERE (host_id = ? OR guest_id = ?) AND status IN ('waiting', 'active') AND mode != 'tutorial'
             ORDER BY updated_at DESC
             LIMIT ?
             """
@@ -665,7 +745,7 @@ class Database:
             """
             SELECT code, mode, status, host_id, guest_id, winner_id, updated_at, state_json
             FROM rooms
-            WHERE (host_id = ? OR guest_id = ?) AND status = 'finished'
+            WHERE (host_id = ? OR guest_id = ?) AND status = 'finished' AND mode != 'tutorial'
             ORDER BY updated_at DESC
             LIMIT ?
             """
