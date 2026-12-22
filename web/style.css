@@ -2721,12 +2721,27 @@ body.no-card-3d .preview-3d-hint {
   margin-bottom: auto;
 }
 .play-hero .hero-sigil {
-  width: 78px;
-  height: 78px;
-  margin-bottom: 8px;
+  width: clamp(114px, 31vw, 138px);
+  height: clamp(114px, 31vw, 138px);
+  margin-bottom: 13px;
+  border-width: 2px;
+  box-shadow:
+    0 0 24px rgba(46, 196, 134, 0.3),
+    0 0 38px rgba(214, 174, 99, 0.28),
+    0 12px 28px rgba(0, 0, 0, 0.8);
 }
 .play-hero .hero-title {
-  font-size: 26px;
+  font-size: clamp(32px, 8.8vw, 40px);
+  letter-spacing: 0.9px;
+  line-height: 1.08;
+}
+.play-hero .hero-divider {
+  width: min(270px, 76%);
+  margin-top: 10px;
+}
+.play-hero .hero-divider span {
+  width: 7px;
+  height: 7px;
 }
 
 .play-middle {
@@ -3387,9 +3402,13 @@ body.no-ui-blur .ach-hero-card { background: rgba(10, 16, 23, 0.94); }
 }
 
 /* Адаптация под компактные экраны */
-@media (max-height: 700px) {
-  .play-hero .hero-sigil { width: 64px; height: 64px; margin-bottom: 5px; }
-  .play-hero .hero-title { font-size: 22px; }
+@media (max-height: 760px) {
+  .play-hero .hero-sigil { width: 96px; height: 96px; margin-bottom: 9px; }
+  .play-hero .hero-title { font-size: 30px; }
+}
+@media (max-height: 680px) {
+  .play-hero .hero-sigil { width: 78px; height: 78px; margin-bottom: 6px; }
+  .play-hero .hero-title { font-size: 25px; }
   .play-console { padding: 8px; gap: 7px; }
   .btn-play-primary { padding: 11px 14px; font-size: 14px; }
 }
@@ -4366,3 +4385,166 @@ body.no-card-fx .tut-highlight::before {
   touch-action: manipulation;
 }
 .friend-del-btn:active { transform: scale(0.92); }
+
+
+/* ===================================================
+   v28: КРОВАВЫЙ ХОРРОР-СТАТУС «ГОВЯЖИЙ МЕНТОР» (tier-blood)
+        И КЛИКАБЕЛЬНЫЕ ТОСТЫ ДОСТИЖЕНИЙ
+   =================================================== */
+.ach-toast {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.ach-toast-desc {
+  font-size: 11px;
+  color: #c8d6e3;
+  line-height: 1.28;
+  margin-top: 2px;
+}
+
+.avatar-ring.tier-blood {
+  background: conic-gradient(from 25deg, #ff2a3c 0%, #5c050d 24%, #d61525 48%, #260306 72%, #ff3b4a 90%, #ff2a3c 100%);
+  box-shadow:
+    0 0 0 1px rgba(255, 62, 78, 0.7),
+    0 0 16px rgba(224, 20, 36, 0.62),
+    0 2px 10px rgba(0, 0, 0, 0.8);
+}
+
+.title-badge.tier-blood,
+.hud-title-chip.tier-blood {
+  position: relative;
+  overflow: hidden;
+  font-family: "Rubik Wet Paint", var(--font-display), cursive;
+  font-weight: 400;
+  letter-spacing: 0.45px;
+  border: 1px solid rgba(255, 42, 58, 0.92);
+  background: linear-gradient(135deg, #1b0306 0%, #3a070d 50%, #140204 100%);
+  color: #ff3140;
+  text-shadow:
+    0 1px 0 #260003,
+    0 0 8px rgba(255, 28, 44, 0.72);
+  box-shadow:
+    inset 0 0 10px rgba(200, 12, 26, 0.34),
+    0 0 14px rgba(224, 20, 36, 0.45);
+}
+
+.title-badge.tier-blood {
+  padding: 2px 9px;
+  font-size: 10.5px;
+}
+.title-badge.title-badge-lg.tier-blood {
+  padding: 4px 13px;
+  font-size: 13px;
+}
+.hud-title-chip.tier-blood {
+  padding: 1px 7px;
+  font-size: 9.5px;
+}
+
+.title-badge.tier-blood::after,
+.hud-title-chip.tier-blood::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    112deg,
+    transparent 24%,
+    rgba(255, 56, 72, 0.34) 48%,
+    rgba(130, 8, 18, 0.2) 56%,
+    transparent 76%
+  );
+  transform: translateX(-125%);
+  animation: bloodPulseSheen 5.2s ease-in-out infinite;
+}
+
+@keyframes bloodPulseSheen {
+  0%, 66% { transform: translateX(-125%); }
+  92%, 100% { transform: translateX(135%); }
+}
+
+body.no-card-fx .title-badge.tier-blood::after,
+body.no-card-fx .hud-title-chip.tier-blood::after {
+  display: none !important;
+  animation: none !important;
+}
+
+.ach-card.is-unlocked.tier-blood {
+  border: 1.5px solid rgba(255, 42, 58, 0.88);
+  background: linear-gradient(135deg, rgba(36, 5, 9, 0.94) 0%, rgba(58, 9, 15, 0.84) 52%, rgba(20, 4, 7, 0.92) 100%);
+  box-shadow:
+    inset 0 0 16px rgba(190, 10, 24, 0.28),
+    0 0 18px rgba(224, 20, 36, 0.34),
+    0 6px 18px rgba(0, 0, 0, 0.65);
+}
+
+.ach-card.is-unlocked.tier-blood .ach-card-ico {
+  border-color: rgba(255, 58, 72, 0.82);
+  background: radial-gradient(circle at 35% 30%, rgba(224, 24, 40, 0.34), rgba(16, 3, 5, 0.95));
+  box-shadow: 0 0 12px rgba(224, 20, 36, 0.38);
+}
+
+.ach-card.is-unlocked.tier-blood .ach-card-name {
+  font-family: "Rubik Wet Paint", var(--font-display), cursive;
+  font-weight: 400;
+  letter-spacing: 0.4px;
+  color: #ff3a48;
+  text-shadow: 0 1px 0 #260003, 0 0 8px rgba(255, 24, 40, 0.55);
+}
+
+.ach-card.is-unlocked.tier-blood .ach-card-desc {
+  color: #f0c2c6;
+}
+
+.ach-card.is-unlocked.tier-blood .ach-title-btn {
+  border-color: rgba(255, 56, 72, 0.78);
+  background: rgba(160, 14, 26, 0.34);
+  color: #ffd0d4;
+}
+.ach-card.is-unlocked.tier-blood .ach-title-btn.equipped {
+  border-color: rgba(255, 76, 90, 0.92);
+  background: rgba(204, 20, 36, 0.42);
+  color: #fff0f2;
+  box-shadow: 0 0 10px rgba(224, 20, 36, 0.38);
+}
+
+.ach-tier-pill.tier-blood {
+  background: linear-gradient(90deg, rgba(168, 14, 26, 0.55), rgba(88, 6, 14, 0.65));
+  border: 1px solid rgba(255, 52, 68, 0.78);
+  color: #ffb8be;
+}
+
+.ach-toast.tier-blood {
+  border: 1.5px solid #ff2c3e;
+  background: linear-gradient(145deg, rgba(38, 5, 10, 0.98), rgba(16, 3, 5, 0.98));
+  box-shadow:
+    inset 0 0 18px rgba(190, 12, 26, 0.3),
+    0 12px 32px rgba(0, 0, 0, 0.92),
+    0 0 28px rgba(235, 20, 38, 0.52);
+}
+.ach-toast.tier-blood .ach-toast-ico {
+  border-color: rgba(255, 56, 72, 0.85);
+  background: radial-gradient(circle at 35% 30%, rgba(224, 24, 40, 0.38), rgba(18, 3, 5, 0.96));
+}
+.ach-toast.tier-blood .ach-toast-kicker {
+  color: #ff6e7a;
+}
+.ach-toast.tier-blood .ach-toast-name {
+  font-family: "Rubik Wet Paint", var(--font-display), cursive;
+  font-weight: 400;
+  letter-spacing: 0.4px;
+  color: #ff3140;
+  text-shadow: 0 1px 0 #260003, 0 0 8px rgba(255, 24, 40, 0.65);
+}
+.ach-toast.tier-blood .ach-toast-title-reward {
+  color: #ff9aa3;
+}
+
+.friend-title-pill.tier-blood {
+  font-family: "Rubik Wet Paint", var(--font-display), cursive;
+  font-weight: 400;
+  border-color: rgba(255, 48, 64, 0.85);
+  background: linear-gradient(135deg, #210407, #3e080e);
+  color: #ff3a48;
+  text-shadow: 0 1px 0 #220003;
+}

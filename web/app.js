@@ -314,20 +314,34 @@
       playSfx("combo");
       const el = document.createElement("div");
       el.className = `ach-toast tier-${esc(ach.tier || "gold")}`;
+      const descLine = ach.desc ? `<div class="ach-toast-desc">${esc(ach.desc)}</div>` : "";
       const titleLine = ach.title ? `<div class="ach-toast-title-reward">Титул: «${esc(ach.title)}»</div>` : "";
       el.innerHTML = `
         <div class="ach-toast-ico">${esc(ach.icon || "🏆")}</div>
         <div class="ach-toast-body">
-          <div class="ach-toast-kicker">Достижение открыто!</div>
+          <div class="ach-toast-kicker">Получено достижение!</div>
           <div class="ach-toast-name">${esc(ach.name || "")}</div>
+          ${descLine}
           ${titleLine}
         </div>
       `;
       host.innerHTML = "";
       host.appendChild(el);
-      await new Promise((r) => setTimeout(r, 3400));
+      let dismissedEarly = false;
+      await new Promise((resolve) => {
+        const tm = setTimeout(resolve, 4200);
+        el.onclick = () => {
+          dismissedEarly = true;
+          clearTimeout(tm);
+          if (!document.body.classList.contains("in-game")) {
+            haptic("light");
+            switchLobbyTab("achievements");
+          }
+          resolve();
+        };
+      });
       el.classList.add("leaving");
-      await new Promise((r) => setTimeout(r, 260));
+      await new Promise((r) => setTimeout(r, dismissedEarly ? 140 : 260));
       el.remove();
     }
     store.achToastRunning = false;
@@ -929,7 +943,7 @@
       return true;
     });
 
-    const tierRu = { pioneer: "Уникальный", bronze: "Бронза", silver: "Серебро", gold: "Золото", mythic: "Мифик" };
+    const tierRu = { pioneer: "Уникальный", blood: "Кровавый", bronze: "Бронза", silver: "Серебро", gold: "Золото", mythic: "Мифик" };
     const listEl = $("achievements-list");
     if (!listEl) return;
     if (filtered.length === 0) {
@@ -1761,6 +1775,9 @@
       syncFriendsCountUI();
       renderProfileUI();
       renderLearnProgress();
+      if (Array.isArray(data.newly_unlocked) && data.newly_unlocked.length > 0) {
+        enqueueAchievementToasts(data.newly_unlocked);
+      }
       if (store.lobbyTab === "achievements") renderAchievementsPage();
       else if (store.lobbyTab === "collection") switchCollectionSubTab(store.colSubTab);
 
