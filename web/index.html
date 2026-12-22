@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Philosopher:wght@700&family=Rubik+Wet+Paint&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=26" />
+  <link rel="stylesheet" href="/static/style.css?v=27" />
 </head>
 <body>
   <!-- Фиксированный фон поля боя -->
@@ -63,6 +63,10 @@
         </button>
 
         <div class="topbar-actions">
+          <button id="btn-lobby-friends" class="icon-btn icon-btn-friends" title="Друзья" aria-label="Друзья">
+            <span class="btn-ico" data-icon="friends"></span>
+            <span id="lobby-friends-badge" class="topbar-count-badge hidden">0</span>
+          </button>
           <button id="btn-lobby-settings" class="icon-btn" title="Настройки" aria-label="Настройки"></button>
         </div>
       </header>
@@ -133,6 +137,10 @@
               <button id="btn-create-pvp" class="btn btn-crimson btn-play-primary" type="button">
                 <span class="btn-ico" data-icon="swords"></span>
                 <span>Создать дуэль 1 на 1</span>
+              </button>
+              <button id="btn-pvp-friends" class="btn btn-gold-outline pvp-friends-btn" type="button">
+                <span class="btn-ico" data-icon="friends"></span>
+                <span id="btn-pvp-friends-label">Вызвать друга</span>
               </button>
               <div class="pvp-join-divider"><span>или войти по коду</span></div>
               <div class="join-row">
@@ -349,7 +357,8 @@
           <span>Ожидание соперника · <strong id="wait-code">-----</strong></span>
         </div>
         <div class="waiting-btns">
-          <button id="btn-share-invite" class="btn btn-eldritch btn-sm">Пригласить</button>
+          <button id="btn-invite-friend-wait" class="btn btn-gold-outline btn-sm">Другу</button>
+          <button id="btn-share-invite" class="btn btn-eldritch btn-sm">Поделиться</button>
           <button id="btn-copy-link" class="btn btn-ghost btn-sm">Ссылка</button>
           <button id="btn-cancel-wait" class="btn btn-danger-outline btn-sm">Отмена</button>
         </div>
@@ -507,6 +516,10 @@
           </div>
           <div id="prof-name" class="prof-name">Игрок</div>
           <div id="prof-username" class="prof-username hidden"></div>
+          <button id="btn-copy-my-id" class="prof-id-chip hidden" type="button" title="Скопировать ID">
+            <span>ID: <strong id="prof-my-id">—</strong></span>
+            <span class="prof-id-copy">копировать</span>
+          </button>
           <div class="prof-title-bar">
             <span id="prof-title-badge" class="title-badge title-badge-lg tier-none">Без титула</span>
             <button id="btn-prof-change-title" class="prof-link-btn" type="button">Сменить</button>
@@ -543,6 +556,23 @@
           </div>
         </div>
 
+        <div class="prof-diff-block">
+          <div class="prof-diff-head">
+            <span class="section-label" style="margin-bottom:0;">По уровням сложности</span>
+            <span id="prof-stats-status" class="prof-recent-status"></span>
+          </div>
+          <div class="prof-diff-table">
+            <div class="prof-diff-cols" aria-hidden="true">
+              <span>Режим</span>
+              <span>В</span>
+              <span>П</span>
+              <span>%</span>
+            </div>
+            <div id="prof-diff-list" class="prof-diff-list"></div>
+          </div>
+          <div id="prof-diff-note" class="prof-diff-note hidden"></div>
+        </div>
+
         <button id="btn-prof-open-ach" class="ach-entry-btn" type="button">
           <div class="ach-entry-left">
             <span class="ach-entry-ico" data-icon="trophy"></span>
@@ -565,6 +595,44 @@
           <div id="prof-recent-list" class="prof-recent-list">
             <div class="prof-recent-empty">Загрузка...</div>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- МОДАЛКА: СПИСОК ДРУЗЕЙ И БЫСТРЫЙ ВЫЗОВ НА ДУЭЛЬ -->
+    <div id="friends-modal" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-sheet friends-sheet">
+        <div class="modal-header sticky-header">
+          <h3>Друзья</h3>
+          <button id="btn-close-friends" class="icon-btn icon-btn-sm">✕</button>
+        </div>
+        <p id="friends-modal-sub" class="gallery-hint">Нажмите «Вызов», чтобы создать дуэль и отправить другу кнопку входа прямо в Telegram.</p>
+
+        <div class="friend-add-row">
+          <input
+            id="input-friend-id"
+            type="text"
+            maxlength="40"
+            placeholder="@username или Telegram ID"
+            autocomplete="off"
+          />
+          <button id="btn-add-friend" class="btn btn-eldritch btn-sm" type="button">Добавить</button>
+        </div>
+
+        <div class="friends-section-head">
+          <span class="section-label" style="margin-bottom:0;">Мои друзья</span>
+          <span id="friends-status-lbl" class="prof-recent-status"></span>
+        </div>
+        <div id="friends-list" class="friends-list">
+          <div class="prof-recent-empty">Загрузка...</div>
+        </div>
+
+        <div id="friends-recent-block" class="friends-recent-block hidden">
+          <div class="friends-section-head">
+            <span class="section-label" style="margin-bottom:0;">Недавние соперники (PvP)</span>
+          </div>
+          <div id="friends-recent-list" class="friends-list"></div>
         </div>
       </div>
     </div>
@@ -795,9 +863,9 @@
     </div>
   </div>
 
-  <script src="/static/card_art.js?v=26"></script>
-  <script src="/static/settings.js?v=26"></script>
-  <script src="/static/audio.js?v=26"></script>
-  <script src="/static/app.js?v=26"></script>
+  <script src="/static/card_art.js?v=27"></script>
+  <script src="/static/settings.js?v=27"></script>
+  <script src="/static/audio.js?v=27"></script>
+  <script src="/static/app.js?v=27"></script>
 </body>
 </html>

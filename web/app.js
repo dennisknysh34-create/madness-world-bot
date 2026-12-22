@@ -51,6 +51,7 @@
     trophy: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none"><path d="M8 4H16V9C16 11.8 14.2 14 12 14C9.8 14 8 11.8 8 9V4Z" stroke="#f0cc7c" stroke-width="1.7" fill="rgba(214,174,99,0.22)"/><path d="M8 6H5V8.5C5 10.2 6.2 11.5 8 11.5M16 6H19V8.5C19 10.2 17.8 11.5 16 11.5M12 14V18M8.5 20H15.5M9.5 18H14.5" stroke="#f0cc7c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
     play: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none"><path d="M7.5 5.5L18.5 12L7.5 18.5V5.5Z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>`,
     learn: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none"><path d="M4 6.5C4 5.4 4.9 4.5 6 4.5H11C12.1 4.5 13 5.4 13 6.5V19.5C13 18.7 12.1 18 11 18H6C4.9 18 4 17.1 4 16V6.5Z" stroke="currentColor" stroke-width="1.7"/><path d="M20 6.5C20 5.4 19.1 4.5 18 4.5H13C11.9 4.5 11 5.4 11 6.5V19.5C11 18.7 11.9 18 13 18H18C19.1 18 20 17.1 20 16V6.5Z" stroke="currentColor" stroke-width="1.7"/><path d="M16.5 9H17.5M6.5 9H8.5M6.5 12H8.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+    friends: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none"><circle cx="9" cy="8.5" r="3.2" stroke="currentColor" stroke-width="1.7"/><path d="M3 19C3 15.8 5.7 13.5 9 13.5C12.3 13.5 15 15.8 15 19" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="16.8" cy="9.2" r="2.5" stroke="currentColor" stroke-width="1.6"/><path d="M16.5 13.8C19 14.1 21 16 21 18.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`,
     crown: `<svg viewBox="0 0 64 64" width="68" height="68" fill="none"><circle cx="32" cy="32" r="29" fill="rgba(214,174,99,0.12)" stroke="#d6ae63" stroke-width="2"/><path d="M14 42L18 22L28 31L32 18L36 31L46 22L50 42H14Z" fill="#d6ae63" stroke="#fff3d1" stroke-width="1.5" stroke-linejoin="round"/><rect x="16" y="45" width="32" height="4" rx="2" fill="#f2d598"/></svg>`,
     defeat: `<svg viewBox="0 0 64 64" width="68" height="68" fill="none"><circle cx="32" cy="32" r="29" fill="rgba(224,70,70,0.12)" stroke="#e04646" stroke-width="2"/><path d="M20 26C20 19 25.4 15 32 15C38.6 15 44 19 44 26C44 31.5 41 35 39 38V45H25V38C23 35 20 31.5 20 26Z" fill="#2b1114" stroke="#ff7e7e" stroke-width="2"/><circle cx="27" cy="28" r="3" fill="#ff5e5e"/><circle cx="37" cy="28" r="3" fill="#ff5e5e"/><path d="M29 45V40M35 45V40" stroke="#ff7e7e" stroke-width="2"/></svg>`,
     sigil: `<svg viewBox="0 0 100 100" fill="none"><circle cx="50" cy="50" r="44" stroke="#2ec486" stroke-opacity="0.35" stroke-width="1.5" stroke-dasharray="4 4" class="svg-spin-slow" style="transform-origin:50px 50px"/><circle cx="50" cy="50" r="34" stroke="#d6ae63" stroke-opacity="0.55" stroke-width="1.5"/><path d="M50 18C38 18 30 27 30 39C30 48 35 55 41 59C37 64 31 70 28 78C34 75 40 70 44 63C44 71 42 78 40 84C46 79 49 71 50 64C51 71 54 79 60 84C58 78 56 71 56 63C60 70 66 75 72 78C69 70 63 64 59 59C65 55 70 48 70 39C70 27 62 18 50 18Z" fill="url(#sg)" stroke="#9cf5d0" stroke-width="1.4"/><ellipse cx="42" cy="40" rx="4" ry="2.2" fill="#060a0d"/><ellipse cx="58" cy="40" rx="4" ry="2.2" fill="#060a0d"/><circle cx="42" cy="40" r="1.4" fill="#ff6b6b" class="svg-pulse"/><circle cx="58" cy="40" r="1.4" fill="#ff6b6b" class="svg-pulse"/><defs><linearGradient id="sg" x1="50" y1="18" x2="50" y2="84" gradientUnits="userSpaceOnUse"><stop stop-color="#3cd397"/><stop offset="1" stop-color="#0f4739"/></linearGradient></defs></svg>`,
@@ -144,6 +145,13 @@
     tutorialProgress: { 1: false, 2: false, 3: false, completed: 0, total: 3 },
     mentorCollapsed: false,
     lastTutorialStepId: "",
+    statsBreakdown: null,
+    statsLoading: false,
+    friends: [],
+    recentOpponents: [],
+    friendsCount: 0,
+    friendsLoading: false,
+    friendsInviteRoomCode: "",
   };
 
   const $ = (id) => document.getElementById(id);
@@ -418,6 +426,13 @@
       uEl.classList.toggle("hidden", !username);
       if (username) uEl.textContent = `@${username}`;
     }
+    const myUid = u.user_id || (tgUser && tgUser.id) || "";
+    const idBtn = $("btn-copy-my-id");
+    const idVal = $("prof-my-id");
+    if (idBtn && idVal) {
+      idBtn.classList.toggle("hidden", !myUid);
+      if (myUid) idVal.textContent = String(myUid);
+    }
     applyAvatarWidget("prof-avatar-ring", "prof-avatar-img", "prof-avatar-fallback", photoUrl, name, tInfo.tier, true);
     applyTitleBadgeEl($("prof-title-badge"), tInfo, "Без титула", true);
 
@@ -432,6 +447,8 @@
     if ($("stat-winrate")) $("stat-winrate").textContent = totalGames > 0 ? `${Math.round(((solo + pvp) / totalGames) * 100)}%` : "—";
     if ($("stat-streak")) $("stat-streak").textContent = String(st.win_streak || 0);
     if ($("stat-best-streak")) $("stat-best-streak").textContent = String(st.best_win_streak || 0);
+
+    renderStatsBreakdown();
 
     const ach = store.achievements;
     const totalAch = (ach && ach.total) || 22;
@@ -586,10 +603,287 @@
     });
   }
 
+  function defaultStatsBreakdown() {
+    return {
+      rows: [
+        { key: "easy", label: "Новичок", wins: 0, losses: 0, games: 0, winrate: null, streak: 0, best_streak: 0 },
+        { key: "normal", label: "Обычный", wins: 0, losses: 0, games: 0, winrate: null, streak: 0, best_streak: 0 },
+        { key: "hard", label: "Мастер", wins: 0, losses: 0, games: 0, winrate: null, streak: 0, best_streak: 0 },
+        { key: "madness", label: "Безумие", wins: 0, losses: 0, games: 0, winrate: null, streak: 0, best_streak: 0 },
+        { key: "pvp", label: "PvP 1 на 1", wins: 0, losses: 0, games: 0, winrate: null, streak: 0, best_streak: 0 },
+      ],
+      has_legacy_untracked: false,
+    };
+  }
+
+  function renderStatsBreakdown() {
+    const listEl = $("prof-diff-list");
+    const noteEl = $("prof-diff-note");
+    const statusEl = $("prof-stats-status");
+    if (statusEl) statusEl.textContent = store.statsLoading ? "Обновляем..." : "";
+    if (!listEl) return;
+
+    const bd = (store.statsBreakdown && Array.isArray(store.statsBreakdown.rows))
+      ? store.statsBreakdown
+      : defaultStatsBreakdown();
+
+    listEl.innerHTML = bd.rows
+      .map((r) => {
+        const key = String(r.key || "");
+        const w = Number(r.wins || 0);
+        const l = Number(r.losses || 0);
+        const games = w + l;
+        const wrTxt = r.winrate !== null && r.winrate !== undefined
+          ? `${r.winrate}%`
+          : (games > 0 ? `${Math.round((w / games) * 100)}%` : "—");
+        const bestSt = Number(r.best_streak || 0);
+        const subTxt = bestSt > 0 ? `лучш. серия: ${bestSt}` : "";
+        const rowCls = [
+          "prof-diff-row",
+          `k-${key}`,
+          key === "pvp" ? "is-pvp" : "",
+          games === 0 ? "is-empty" : "",
+        ].filter(Boolean).join(" ");
+        return `
+          <div class="${rowCls}">
+            <div class="prof-diff-mode">
+              <span class="prof-diff-dot k-${esc(key)}"></span>
+              <div class="prof-diff-name-wrap">
+                <span class="prof-diff-name">${esc(r.label || key)}</span>
+                ${subTxt ? `<span class="prof-diff-sub">${esc(subTxt)}</span>` : ""}
+              </div>
+            </div>
+            <span class="prof-diff-num is-win">${w}</span>
+            <span class="prof-diff-num is-loss">${l}</span>
+            <span class="prof-diff-num is-wr ${games === 0 ? "is-none" : ""}">${esc(wrTxt)}</span>
+          </div>
+        `;
+      })
+      .join("");
+
+    if (noteEl) {
+      const hasLegacy = Boolean(bd.has_legacy_untracked);
+      noteEl.classList.toggle("hidden", !hasLegacy);
+      if (hasLegacy) {
+        noteEl.textContent = "Детализация по режимам считается с этого обновления — прежние партии учтены только в общих итогах.";
+      }
+    }
+  }
+
+  async function refreshProfileStats() {
+    if (store.statsLoading) return;
+    store.statsLoading = true;
+    renderStatsBreakdown();
+    try {
+      const data = await api("/api/profile/stats");
+      if (data.stats && typeof data.stats === "object") {
+        store.stats = data.stats;
+      }
+      if (data.stats_breakdown && typeof data.stats_breakdown === "object") {
+        store.statsBreakdown = data.stats_breakdown;
+      }
+      store.statsLoading = false;
+      renderProfileUI();
+    } catch (_) {
+      store.statsLoading = false;
+      renderStatsBreakdown();
+    }
+  }
+
   function openProfileModal() {
     renderProfileUI();
     $("profile-modal").classList.remove("hidden");
+    refreshProfileStats();
     loadRecentGames();
+  }
+
+  function syncFriendsCountUI() {
+    const cnt = Number(store.friendsCount || 0);
+    const badge = $("lobby-friends-badge");
+    if (badge) {
+      badge.textContent = String(cnt);
+      badge.classList.toggle("hidden", cnt <= 0);
+    }
+    const lbl = $("btn-pvp-friends-label");
+    if (lbl) {
+      lbl.textContent = cnt > 0 ? `Вызвать друга (${cnt})` : "Вызвать друга";
+    }
+  }
+
+  function renderFriendRowHtml(fr, isRecent = false) {
+    const tierCls = fr.title_tier ? `tier-${esc(fr.title_tier)}` : "tier-default";
+    const initials = getUserInitials(fr.name);
+    const subParts = [];
+    if (fr.username) subParts.push(`@${fr.username}`);
+    subParts.push(`ID ${fr.user_id}`);
+    const titleHtml = fr.title
+      ? `<span class="friend-title-pill ${fr.title_tier ? `tier-${esc(fr.title_tier)}` : ""}">${fr.title_icon ? `${esc(fr.title_icon)} ` : ""}${esc(fr.title)}</span>`
+      : "";
+    const actionsHtml = isRecent
+      ? `<button class="friend-add-mini-btn" data-quick-add-id="${esc(fr.user_id)}" type="button">+ В друзья</button>`
+      : `<button class="friend-challenge-btn" data-invite-friend-id="${esc(fr.user_id)}" type="button">${store.friendsInviteRoomCode ? "Позвать" : "Вызов"}</button>
+         <button class="friend-del-btn" data-remove-friend-id="${esc(fr.user_id)}" type="button" title="Удалить" aria-label="Удалить">✕</button>`;
+
+    return `
+      <div class="friend-row">
+        <div class="avatar-ring ${tierCls}">
+          <span class="avatar-initials">${esc(initials)}</span>
+        </div>
+        <div class="friend-meta">
+          <span class="friend-name">${esc(fr.name || "Игрок")}</span>
+          ${titleHtml}
+          <span class="friend-sub">${esc(subParts.join(" · "))}</span>
+        </div>
+        <div class="friend-actions">${actionsHtml}</div>
+      </div>
+    `;
+  }
+
+  function renderFriendsModal(errText = "") {
+    const subEl = $("friends-modal-sub");
+    if (subEl) {
+      subEl.textContent = store.friendsInviteRoomCode
+        ? `Нажмите «Позвать», чтобы отправить другу приглашение в комнату ${store.friendsInviteRoomCode} прямо в Telegram.`
+        : "Нажмите «Вызов», чтобы создать дуэль и отправить другу кнопку входа прямо в Telegram.";
+    }
+    const statusEl = $("friends-status-lbl");
+    if (statusEl) statusEl.textContent = store.friendsLoading ? "Обновляем..." : "";
+
+    const listEl = $("friends-list");
+    if (listEl) {
+      if (errText && store.friends.length === 0) {
+        listEl.innerHTML = `<div class="prof-recent-empty">${esc(errText)}</div>`;
+      } else if (store.friendsLoading && store.friends.length === 0) {
+        listEl.innerHTML = `<div class="prof-recent-empty">Загрузка списка друзей...</div>`;
+      } else if (store.friends.length === 0) {
+        listEl.innerHTML = `<div class="prof-recent-empty">Список пуст. Добавьте друга по @username или Telegram ID выше (или выберите из недавних соперников ниже).</div>`;
+      } else {
+        listEl.innerHTML = store.friends.map((fr) => renderFriendRowHtml(fr, false)).join("");
+      }
+    }
+
+    const recBlock = $("friends-recent-block");
+    const recList = $("friends-recent-list");
+    if (recBlock && recList) {
+      const rec = store.recentOpponents || [];
+      recBlock.classList.toggle("hidden", rec.length === 0);
+      recList.innerHTML = rec.map((fr) => renderFriendRowHtml(fr, true)).join("");
+    }
+  }
+
+  async function loadFriends() {
+    if (store.friendsLoading) return;
+    store.friendsLoading = true;
+    renderFriendsModal();
+    try {
+      const data = await api("/api/friends");
+      store.friends = Array.isArray(data.friends) ? data.friends : [];
+      store.recentOpponents = Array.isArray(data.recent_opponents) ? data.recent_opponents : [];
+      store.friendsCount = typeof data.friends_count === "number" ? data.friends_count : store.friends.length;
+      store.friendsLoading = false;
+      syncFriendsCountUI();
+      renderFriendsModal();
+    } catch (err) {
+      store.friendsLoading = false;
+      renderFriendsModal(err.message || "Не удалось загрузить друзей");
+    }
+  }
+
+  function openFriendsModal(roomCode = "") {
+    store.friendsInviteRoomCode = String(roomCode || "").trim().toUpperCase();
+    renderFriendsModal();
+    $("friends-modal").classList.remove("hidden");
+    loadFriends();
+  }
+
+  async function addFriendByIdentifier(identifier) {
+    const clean = String(identifier || "").trim();
+    if (!clean) {
+      showToast("Введите @username или Telegram ID друга", true);
+      return;
+    }
+    if (store.busy) return;
+    store.busy = true;
+    try {
+      const data = await api("/api/friends/add", { method: "POST", body: { identifier: clean } });
+      store.friends = Array.isArray(data.friends) ? data.friends : [];
+      store.recentOpponents = Array.isArray(data.recent_opponents) ? data.recent_opponents : [];
+      store.friendsCount = store.friends.length;
+      if ($("input-friend-id")) $("input-friend-id").value = "";
+      syncFriendsCountUI();
+      renderFriendsModal();
+      haptic("success");
+      const tName = (data.target && data.target.name) || clean;
+      showToast(data.added ? `${tName} и вы теперь в друзьях (взаимно)` : `${tName} уже в списке друзей`);
+    } catch (err) {
+      haptic("error");
+      showToast(err.message, true);
+    } finally {
+      store.busy = false;
+    }
+  }
+
+  async function removeFriendById(friendId) {
+    if (store.busy) return;
+    store.busy = true;
+    try {
+      const data = await api("/api/friends/remove", { method: "POST", body: { friend_id: Number(friendId) } });
+      store.friends = Array.isArray(data.friends) ? data.friends : [];
+      store.recentOpponents = Array.isArray(data.recent_opponents) ? data.recent_opponents : [];
+      store.friendsCount = store.friends.length;
+      syncFriendsCountUI();
+      renderFriendsModal();
+      haptic("light");
+      showToast("Удалено из друзей (у обоих)");
+    } catch (err) {
+      haptic("error");
+      showToast(err.message, true);
+    } finally {
+      store.busy = false;
+    }
+  }
+
+  async function inviteFriendToDuel(friendId) {
+    if (store.busy) return;
+    store.busy = true;
+    try {
+      const payload = { friend_id: Number(friendId) };
+      if (store.friendsInviteRoomCode) {
+        payload.room_code = store.friendsInviteRoomCode;
+      }
+      const data = await api("/api/friends/invite", { method: "POST", body: payload });
+      $("friends-modal").classList.add("hidden");
+
+      const tName = (data.target && data.target.name) || "Друг";
+      if (data.created_new && data.state) {
+        store.roomCode = data.code;
+        store.inviteLink = data.invite_link || "";
+        store.lastEventId = 0;
+        store.prevHandUids = new Set();
+        store.lastMarketUids = "";
+        store.lastHandUids = "";
+        store.prevSanity = { me: null, opp: null };
+        if (store.boardPref === "random") applyBoard(true);
+        showView("game");
+        await applyNewState(data.state, data.invite_link || "", true);
+        startPolling();
+      } else if (data.invite_link) {
+        store.inviteLink = data.invite_link;
+      }
+
+      if (data.sent) {
+        haptic("success");
+        showToast(`Приглашение в ${data.code} отправлено: ${tName}`);
+      } else {
+        haptic("warning");
+        showToast(data.send_error || `Комната ${data.code} готова — отправь ссылку вручную`, true);
+      }
+    } catch (err) {
+      haptic("error");
+      showToast(err.message, true);
+    } finally {
+      store.busy = false;
+    }
   }
 
   function renderLobbyAchievementsSummary() {
@@ -1451,6 +1745,9 @@
       syncAssets(data);
       store.user = data.user;
       store.stats = data.stats || {};
+      if (data.stats_breakdown && typeof data.stats_breakdown === "object") {
+        store.statsBreakdown = data.stats_breakdown;
+      }
       store.botUsername = data.bot_username || "";
       if (data.achievements) {
         store.achievements = data.achievements;
@@ -1458,6 +1755,10 @@
       if (data.tutorial_progress && typeof data.tutorial_progress === "object") {
         store.tutorialProgress = data.tutorial_progress;
       }
+      if (typeof data.friends_count === "number") {
+        store.friendsCount = data.friends_count;
+      }
+      syncFriendsCountUI();
       renderProfileUI();
       renderLearnProgress();
       if (store.lobbyTab === "achievements") renderAchievementsPage();
@@ -1586,6 +1887,13 @@
       if (store.boardPref === "random") applyBoard(true);
       showView("game");
       await applyNewState(data.state, data.invite_link, true);
+      if (typeof data.friends_count === "number") {
+        store.friendsCount = data.friends_count;
+        syncFriendsCountUI();
+      }
+      if (data.friends_added && data.state && data.state.opponent && data.state.opponent.name) {
+        showToast(`Вы теперь друзья с ${data.state.opponent.name}`);
+      }
       if (data.newly_unlocked) enqueueAchievementToasts(data.newly_unlocked);
       startPolling();
     } catch (err) {
@@ -2960,6 +3268,72 @@
 
   $("btn-open-profile").onclick = () => { haptic("light"); openProfileModal(); };
   $("btn-close-profile").onclick = () => $("profile-modal").classList.add("hidden");
+  if ($("btn-copy-my-id")) {
+    $("btn-copy-my-id").onclick = async () => {
+      const uid = $("prof-my-id") ? $("prof-my-id").textContent : "";
+      if (!uid || uid === "—") return;
+      try {
+        await navigator.clipboard.writeText(uid);
+        haptic("success");
+        showToast(`ID ${uid} скопирован`);
+      } catch (_) {
+        showToast(`Твой ID: ${uid}`);
+      }
+    };
+  }
+  if ($("btn-lobby-friends")) {
+    $("btn-lobby-friends").onclick = () => {
+      haptic("light");
+      openFriendsModal("");
+    };
+  }
+  if ($("btn-pvp-friends")) {
+    $("btn-pvp-friends").onclick = () => {
+      haptic("light");
+      openFriendsModal("");
+    };
+  }
+  if ($("btn-invite-friend-wait")) {
+    $("btn-invite-friend-wait").onclick = () => {
+      haptic("light");
+      openFriendsModal(store.roomCode || "");
+    };
+  }
+  if ($("btn-close-friends")) {
+    $("btn-close-friends").onclick = () => $("friends-modal").classList.add("hidden");
+  }
+  if ($("btn-add-friend")) {
+    $("btn-add-friend").onclick = () => addFriendByIdentifier($("input-friend-id") ? $("input-friend-id").value : "");
+  }
+  if ($("input-friend-id")) {
+    $("input-friend-id").onkeydown = (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        addFriendByIdentifier($("input-friend-id").value);
+      }
+    };
+  }
+  if ($("friends-list")) {
+    $("friends-list").onclick = (e) => {
+      const invBtn = e.target.closest("[data-invite-friend-id]");
+      if (invBtn) {
+        inviteFriendToDuel(invBtn.getAttribute("data-invite-friend-id"));
+        return;
+      }
+      const delBtn = e.target.closest("[data-remove-friend-id]");
+      if (delBtn) {
+        removeFriendById(delBtn.getAttribute("data-remove-friend-id"));
+      }
+    };
+  }
+  if ($("friends-recent-list")) {
+    $("friends-recent-list").onclick = (e) => {
+      const addBtn = e.target.closest("[data-quick-add-id]");
+      if (addBtn) {
+        addFriendByIdentifier(addBtn.getAttribute("data-quick-add-id"));
+      }
+    };
+  }
   $("btn-prof-change-title").onclick = () => {
     $("profile-modal").classList.add("hidden");
     haptic("light");

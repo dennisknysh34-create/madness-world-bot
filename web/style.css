@@ -3992,3 +3992,377 @@ body.no-card-fx .tut-highlight::before {
   .mentor-img { max-height: 124px; }
   .mentor-text { font-size: 11px; }
 }
+
+
+/* ===================================================
+   v27: РАЗБИВКА СТАТИСТИКИ ПО УРОВНЯМ СЛОЖНОСТИ В ПРОФИЛЕ
+   =================================================== */
+.prof-diff-block {
+  margin-top: 10px;
+}
+
+.prof-diff-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.prof-diff-table {
+  background: rgba(6, 10, 14, 0.72);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  overflow: hidden;
+}
+
+.prof-diff-cols,
+.prof-diff-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 36px 36px 46px;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+}
+
+.prof-diff-cols {
+  background: rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 9.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.55px;
+  color: var(--text-dim);
+}
+
+.prof-diff-cols span:not(:first-child),
+.prof-diff-num {
+  text-align: center;
+}
+
+.prof-diff-row {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  font-size: 12px;
+}
+
+.prof-diff-row:last-child {
+  border-bottom: none;
+}
+
+.prof-diff-row.is-pvp {
+  border-top: 1px solid rgba(214, 174, 99, 0.22);
+  background: rgba(214, 174, 99, 0.04);
+}
+
+.prof-diff-row.is-empty {
+  opacity: 0.62;
+}
+
+.prof-diff-mode {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.prof-diff-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #8b949e;
+}
+.prof-diff-dot.k-easy { background: #3dd397; box-shadow: 0 0 6px rgba(61, 211, 151, 0.45); }
+.prof-diff-dot.k-normal { background: #5da6fa; box-shadow: 0 0 6px rgba(93, 166, 250, 0.45); }
+.prof-diff-dot.k-hard { background: #e86161; box-shadow: 0 0 6px rgba(232, 97, 97, 0.45); }
+.prof-diff-dot.k-madness { background: #ff2636; box-shadow: 0 0 8px rgba(255, 38, 54, 0.72); }
+.prof-diff-dot.k-pvp { background: #e8c170; box-shadow: 0 0 6px rgba(232, 193, 112, 0.5); }
+
+.prof-diff-name-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.prof-diff-name {
+  font-weight: 700;
+  color: #edf3f8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.prof-diff-row.k-madness .prof-diff-name {
+  font-family: "Rubik Wet Paint", var(--font-display), cursive;
+  font-weight: 400;
+  font-size: 11.5px;
+  letter-spacing: 0.25px;
+  color: #eb2433;
+}
+
+.prof-diff-sub {
+  font-size: 9.5px;
+  color: var(--text-dim);
+  line-height: 1.2;
+}
+
+.prof-diff-num {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.prof-diff-num.is-win { color: #53e5a8; }
+.prof-diff-num.is-loss { color: #b7c6d4; }
+.prof-diff-num.is-wr { color: #8ecaff; font-weight: 800; }
+.prof-diff-num.is-wr.is-none { color: var(--text-dim); font-weight: 600; }
+
+.prof-diff-note {
+  margin-top: 5px;
+  font-size: 10px;
+  line-height: 1.3;
+  color: var(--text-dim);
+  padding: 0 2px;
+}
+
+
+/* ===================================================
+   v27: СПИСОК ДРУЗЕЙ И БЫСТРОЕ ПРИГЛАШЕНИЕ В ДУЭЛЬ
+   =================================================== */
+.icon-btn-friends {
+  position: relative;
+  color: #f0d28c;
+  border-color: rgba(214, 174, 99, 0.34);
+}
+.icon-btn-friends .btn-ico svg {
+  width: 17px;
+  height: 17px;
+}
+
+.topbar-count-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #d6ae63, #9b7430);
+  border: 1px solid #fff0c8;
+  color: #140e06;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 14px;
+  text-align: center;
+}
+
+.pvp-friends-btn {
+  padding: 10px 14px;
+  font-size: 13.5px;
+}
+
+.waiting-btns {
+  flex-wrap: wrap;
+}
+.waiting-btns .btn {
+  flex: 1 1 22%;
+  min-width: 68px;
+  padding: 7px 6px;
+  font-size: 11px;
+}
+
+.prof-id-chip {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(164, 187, 204, 0.22);
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.prof-id-chip strong {
+  color: #e6eff6;
+  font-variant-numeric: tabular-nums;
+}
+.prof-id-copy {
+  color: var(--gold);
+  font-weight: 700;
+}
+.prof-id-chip:active {
+  transform: scale(0.96);
+  border-color: var(--gold);
+}
+
+.friends-sheet {
+  max-width: 400px;
+}
+
+.friend-add-row {
+  display: flex;
+  gap: 7px;
+  margin-bottom: 12px;
+}
+
+.friend-add-row input {
+  flex: 1;
+  min-width: 0;
+  background: rgba(6, 10, 13, 0.84);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 11px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+.friend-add-row input:focus {
+  border-color: var(--gold);
+}
+.friend-add-row .btn {
+  width: auto;
+  flex-shrink: 0;
+  padding: 9px 13px;
+}
+
+.friends-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
+.friends-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.friends-recent-block {
+  margin-top: 13px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.friend-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: rgba(6, 10, 14, 0.8);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 8px 9px;
+}
+
+.friend-row .avatar-ring {
+  width: 34px;
+  height: 34px;
+}
+.friend-row .avatar-initials {
+  font-size: 13px;
+}
+
+.friend-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.friend-name {
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #f6e7c6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.friend-sub {
+  font-size: 10.5px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.friend-title-pill {
+  align-self: flex-start;
+  max-width: 100%;
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border: 1px solid rgba(214, 174, 99, 0.42);
+  background: rgba(214, 174, 99, 0.14);
+  color: #f6e0ae;
+}
+.friend-title-pill.tier-pioneer {
+  border-color: rgba(226, 190, 114, 0.82);
+  background: linear-gradient(135deg, #0b2324, #261e10);
+  color: #f9eac4;
+}
+.friend-title-pill.tier-mythic {
+  border-color: rgba(198, 140, 255, 0.8);
+  color: #f2deff;
+}
+
+.friend-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.friend-challenge-btn {
+  border: 1px solid rgba(255, 120, 120, 0.56);
+  background: linear-gradient(135deg, #b82d33, #6d161b);
+  color: #fff;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+.friend-challenge-btn:active { transform: scale(0.95); }
+
+.friend-add-mini-btn {
+  border: 1px solid rgba(75, 227, 162, 0.52);
+  background: rgba(46, 196, 134, 0.18);
+  color: #7bf5c2;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+.friend-add-mini-btn:active { transform: scale(0.95); }
+
+.friend-del-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: rgba(224, 70, 70, 0.12);
+  border: 1px solid rgba(224, 70, 70, 0.35);
+  color: #ff9c9c;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.friend-del-btn:active { transform: scale(0.92); }
