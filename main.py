@@ -24,7 +24,7 @@ except ImportError:
 import achievements as ach_mod
 import cards_db
 import tutorial as tut_mod
-from database import Database
+from database import Database, STAT_BUCKET_LABELS, build_stats_breakdown
 from game_engine import (
     GameError,
     attack_location,
@@ -64,17 +64,22 @@ RAW_WEBAPP_URL = os.environ.get("WEBAPP_URL", "").strip().rstrip("/")
 INIT_DATA_MAX_AGE_SEC = 86400
 
 
-def _parse_admin_ids() -> set[int]:
-    raw = (os.environ.get("ADMIN_IDS") or os.environ.get("ADMIN_ID") or "").strip()
+def _parse_id_set(*env_names: str) -> set[int]:
     out: set[int] = set()
-    for chunk in raw.replace(";", ",").split(","):
-        s = chunk.strip()
-        if s.lstrip("-").isdigit():
-            out.add(int(s))
+    for name in env_names:
+        raw = os.environ.get(name, "").strip()
+        if not raw:
+            continue
+        for chunk in raw.replace(";", ",").split(","):
+            s = chunk.strip()
+            if s.lstrip("-").isdigit():
+                out.add(int(s))
     return out
 
 
-ADMIN_IDS: set[int] = _parse_admin_ids()
+ADMIN_IDS: set[int] = _parse_id_set("ADMIN_IDS", "ADMIN_ID")
+TESTER_IDS: set[int] = _parse_id_set("TESTER_IDS", "TESTER_ID")
+AUTO_CLEANUP_ROOMS: bool = os.environ.get("AUTO_CLEANUP_ROOMS", "").strip().lower() in ("1", "true", "yes")
 
 FACTION_META: dict[str, tuple[str, str, int]] = {
     "starter": ("Базовая", "#8b949e", 0),
@@ -87,6 +92,7 @@ FACTION_META: dict[str, tuple[str, str, int]] = {
 db = Database()
 room_locks: dict[str, asyncio.Lock] = {}
 last_notify_ts: dict[str, float] = {}
+friend_invite_ts: dict[str, float] = {}
 PLAYER_UPSERT_TTL_SEC = 300.0
 PLAYER_TITLE_TTL_SEC = 300.0
 _player_seen_cache: dict[int, tuple[float, str, str]] = {}
@@ -454,14 +460,14 @@ def json_err(message: str, status: int = 400) -> web.Response:
     )
 
 
-async def tg_api_call(
+async def tg_api_call_ex(
     session: aiohttp.ClientSession,
     method: str,
     payload: dict[str, Any] | None = None,
     timeout_sec: int = 15,
-) -> dict[str, Any] | None:
+) -> tuple[Any, str]:
     if not BOT_TOKEN:
-        return None
+        return None, "На сервере не задан BOT_TOKEN."
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/{method}"
     try:
         async with session.post(
@@ -471,12 +477,23 @@ async def tg_api_call(
         ) as resp:
             data = await resp.json(content_type=None)
             if not data.get("ok"):
-                logger.warning("Telegram API %s error: %s", method, data.get("description"))
-                return None
-            return data.get("result")
+                desc = str(data.get("description") or "Telegram API error")
+                logger.warning("Telegram API %s error: %s", method, desc)
+                return None, desc
+            return data.get("result"), ""
     except Exception as exc:
         logger.warning("Telegram API %s exception: %s", method, exc)
-        return None
+        return None, str(exc)
+
+
+async def tg_api_call(
+    session: aiohttp.ClientSession,
+    method: str,
+    payload: dict[str, Any] | None = None,
+    timeout_sec: int = 15,
+) -> dict[str, Any] | None:
+    res, _ = await tg_api_call_ex(session, method, payload, timeout_sec=timeout_sec)
+    return res
 
 
 async def notify_player_turn(
@@ -585,7 +602,8 @@ def process_match_progress(state: dict[str, Any], viewer_id: int) -> list[dict[s
                 loser_id = int(p["user_id"])
                 break
         is_solo = state.get("mode") == "solo"
-        db.record_game_result(winner_id, loser_id, is_solo)
+        diff = str(state.get("bot_difficulty") or "normal") if is_solo else "pvp"
+        db.record_game_result(winner_id, loser_id, is_solo, bot_difficulty=diff)
 
     unlocked_map = ach_mod.evaluate_match_achievements(db, state, is_finalizing=just_finished)
     unseen_store = state.setdefault("unseen_achievements", {})
@@ -656,7 +674,7 @@ async def handle_index(request: web.Request) -> web.StreamResponse:
 async def handle_bootstrap(request: web.Request) -> web.Response:
     user = authenticate_request(request)
 
-    def _load_bootstrap() -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
+    def _load_bootstrap() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], list[dict[str, Any]], dict[str, Any], int]:
         _sync_player_if_needed(user, force=True)
         uid = user["user_id"]
         st_row = db.get_player_stats(uid)
@@ -664,6 +682,7 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
         _player_title_cache[uid] = (time.time(), ach_mod.get_title_meta(title_id))
         unlocked = db.get_player_achievements(uid)
         cnts = db.get_player_counters(uid)
+        stats_bd = build_stats_breakdown(st_row, cnts)
         ach_p = ach_mod.build_player_achievements_payload(unlocked, cnts, active_title_id=title_id)
         rooms = db.get_user_active_rooms(uid, limit=15)
         tut_prog = {
@@ -673,15 +692,18 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
             "completed": sum(1 for k in (1, 2, 3) if int(cnts.get(f"tut_{k}_done", 0)) >= 1),
             "total": 3,
         }
-        return st_row, ach_p, rooms, tut_prog
+        friends_cnt = db.count_friends(uid)
+        return st_row, stats_bd, ach_p, rooms, tut_prog, friends_cnt
 
-    stats, ach_payload, active_rooms, tut_progress = await asyncio.to_thread(_load_bootstrap)
+    stats, stats_breakdown, ach_payload, active_rooms, tut_progress, friends_count = await asyncio.to_thread(_load_bootstrap)
     return json_ok(
         {
             "user": user,
             "stats": stats,
+            "stats_breakdown": stats_breakdown,
             "achievements": ach_payload,
             "tutorial_progress": tut_progress,
+            "friends_count": friends_count,
             "active_rooms": active_rooms,
             "bot_username": bot_info.get("username", ""),
             "arts": art_manifest,
@@ -755,23 +777,31 @@ async def handle_join_room(request: web.Request) -> web.Response:
         return json_err("Введите код комнаты.")
 
     async with get_room_lock(code):
-        def _join_sync() -> tuple[dict[str, Any] | None, str, dict[str, Any] | None, list[dict[str, Any]], str]:
+        def _join_sync() -> tuple[dict[str, Any] | None, str, dict[str, Any] | None, list[dict[str, Any]], bool, int | None, str]:
             _sync_player_if_needed(user)
             rm = db.get_room(code)
             if not rm:
-                return None, "", None, [], "Комната с таким кодом не найдена."
+                return None, "", None, [], False, None, "Комната с таким кодом не найдена."
             st = rm["state"]
             prev = st["status"]
             try:
                 st = join_game_state(st, user["user_id"], user["name"])
             except GameError as exc:
-                return None, "", None, [], str(exc)
+                return None, "", None, [], False, None, str(exc)
+            friends_added = False
+            friends_cnt: int | None = None
+            if prev == "waiting" and st.get("status") == "active" and st.get("mode") == "pvp" and st.get("players"):
+                host_id = int(st["players"][0]["user_id"])
+                guest_id = int(user["user_id"])
+                if host_id > 0 and guest_id > 0 and host_id != guest_id:
+                    friends_added = db.add_friend(host_id, guest_id)
+                    friends_cnt = db.count_friends(guest_id)
             unseen = _pop_unseen_achievements(st, user["user_id"])
             db.update_room(code, st)
             pub = _attach_player_titles(get_public_state(st, user["user_id"]), st)
-            return st, prev, pub, unseen, ""
+            return st, prev, pub, unseen, friends_added, friends_cnt, ""
 
-        state, prev_status, public_state, newly, err_msg = await asyncio.to_thread(_join_sync)
+        state, prev_status, public_state, newly, friends_added, friends_cnt, err_msg = await asyncio.to_thread(_join_sync)
         if err_msg or state is None or public_state is None:
             status_code = 404 if err_msg == "Комната с таким кодом не найдена." else 400
             return json_err(err_msg or "Ошибка входа в комнату.", status=status_code)
@@ -785,24 +815,27 @@ async def handle_join_room(request: web.Request) -> web.Response:
                     if active_p["user_id"] == host_id
                     else f"Первым ходит {active_p['name']}."
                 )
+                friend_note = "\nВы теперь в списке друзей." if friends_added else ""
                 asyncio.create_task(
                     notify_player_turn(
                         request.app,
                         host_id,
                         code,
-                        f"{user['name']} вошёл(ла) в комнату {code}! {turn_hint}",
+                        f"{user['name']} вошёл(ла) в комнату {code}! {turn_hint}{friend_note}",
                         force=True,
                     )
                 )
 
-        return json_ok(
-            {
-                "code": code,
-                "invite_link": build_invite_link(code) if state["mode"] == "pvp" else "",
-                "state": public_state,
-                "newly_unlocked": newly,
-            }
-        )
+        resp_payload: dict[str, Any] = {
+            "code": code,
+            "invite_link": build_invite_link(code) if state["mode"] == "pvp" else "",
+            "state": public_state,
+            "newly_unlocked": newly,
+            "friends_added": friends_added,
+        }
+        if friends_cnt is not None:
+            resp_payload["friends_count"] = friends_cnt
+        return json_ok(resp_payload)
 
 
 async def handle_get_room_state(request: web.Request) -> web.Response:
@@ -1047,10 +1080,225 @@ async def handle_set_title(request: web.Request) -> web.Response:
     return json_ok({"achievements": ach_payload})
 
 
+async def handle_profile_stats(request: web.Request) -> web.Response:
+    user = authenticate_request(request)
+
+    def _load_stats() -> tuple[dict[str, Any], dict[str, Any]]:
+        uid = user["user_id"]
+        st_row = db.get_player_stats(uid)
+        cnts = db.get_player_counters(uid)
+        return st_row, build_stats_breakdown(st_row, cnts)
+
+    stats, breakdown = await asyncio.to_thread(_load_stats)
+    return json_ok({"stats": stats, "stats_breakdown": breakdown})
+
+
 async def handle_recent_games(request: web.Request) -> web.Response:
     user = authenticate_request(request)
     games = await asyncio.to_thread(db.get_user_recent_finished_rooms, user["user_id"], 3)
     return json_ok({"games": games})
+
+
+def _enrich_friend_row(item: dict[str, Any]) -> dict[str, Any]:
+    tm = ach_mod.get_title_meta(item.get("title_id"))
+    return {
+        "user_id": int(item["user_id"]),
+        "name": str(item.get("name") or "Игрок"),
+        "username": str(item.get("username") or ""),
+        "title": tm["label"],
+        "title_tier": tm["tier"],
+        "title_icon": tm["icon"],
+    }
+
+
+def _load_friends_bundle(user_id: int) -> dict[str, Any]:
+    friends = [_enrich_friend_row(r) for r in db.get_friends(user_id)]
+    recent = [_enrich_friend_row(r) for r in db.get_recent_pvp_opponents(user_id, limit=8)]
+    return {"friends": friends, "recent_opponents": recent, "friends_count": len(friends)}
+
+
+def _humanize_tg_send_error(err: str) -> str:
+    low = (err or "").lower()
+    if "blocked" in low:
+        return "Игрок заблокировал бота — отправь ссылку или код вручную."
+    if "chat not found" in low or "initiate conversation" in low:
+        return "Игрок ещё не нажимал /start в боте — отправь ссылку вручную."
+    if "deactivated" in low:
+        return "Аккаунт Telegram недоступен."
+    if "bot_token" in low:
+        return "На сервере не настроен BOT_TOKEN."
+    return "Telegram не доставил сообщение — отправь ссылку или код вручную."
+
+
+async def handle_get_friends(request: web.Request) -> web.Response:
+    user = authenticate_request(request)
+    bundle = await asyncio.to_thread(_load_friends_bundle, user["user_id"])
+    return json_ok(bundle)
+
+
+async def handle_add_friend(request: web.Request) -> web.Response:
+    user = authenticate_request(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    identifier = str(body.get("identifier", "")).strip()
+    if not identifier:
+        return json_err("Введите @username или Telegram ID друга.")
+
+    def _add_sync() -> tuple[dict[str, Any] | None, str]:
+        _sync_player_if_needed(user)
+        target = db.find_player_by_identifier(identifier)
+        if not target:
+            return None, (
+                f"Игрок «{identifier}» пока не найден. "
+                "Друг должен хотя бы раз открыть бота (/start) — после этого его можно добавить."
+            )
+        fid = int(target["user_id"])
+        if fid <= 0:
+            return None, "Нельзя добавить бота в друзья."
+        if fid == int(user["user_id"]):
+            return None, "Себя в список друзей добавить нельзя."
+        added = db.add_friend(int(user["user_id"]), fid)
+        bundle = _load_friends_bundle(int(user["user_id"]))
+        bundle["added"] = added
+        bundle["target"] = _enrich_friend_row(target)
+        return bundle, ""
+
+    bundle, err = await asyncio.to_thread(_add_sync)
+    if err or bundle is None:
+        return json_err(err or "Не удалось добавить друга.", status=404 if "не найден" in err else 400)
+    return json_ok(bundle)
+
+
+async def handle_remove_friend(request: web.Request) -> web.Response:
+    user = authenticate_request(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    raw_fid = body.get("friend_id")
+    if raw_fid is None or not str(raw_fid).lstrip("-").isdigit():
+        return json_err("Неверный ID друга.")
+    fid = int(raw_fid)
+
+    def _rem_sync() -> dict[str, Any]:
+        removed = db.remove_friend(int(user["user_id"]), fid)
+        bundle = _load_friends_bundle(int(user["user_id"]))
+        bundle["removed"] = removed
+        return bundle
+
+    bundle = await asyncio.to_thread(_rem_sync)
+    return json_ok(bundle)
+
+
+async def handle_invite_friend(request: web.Request) -> web.Response:
+    user = authenticate_request(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    raw_fid = body.get("friend_id")
+    if raw_fid is None or not str(raw_fid).lstrip("-").isdigit():
+        return json_err("Неверный ID друга.")
+    friend_id = int(raw_fid)
+    if friend_id <= 0 or friend_id == int(user["user_id"]):
+        return json_err("Выберите другого игрока для приглашения.")
+
+    existing_code = str(body.get("room_code") or "").strip().upper()
+    ruleset = cards_db.normalize_ruleset(body.get("ruleset"))
+
+    throttle_key = f"{user['user_id']}:{friend_id}:{existing_code or 'NEW'}"
+    now = time.time()
+    prev_ts = friend_invite_ts.get(throttle_key, 0.0)
+    cooldown = 25.0 if existing_code else 10.0
+    if (now - prev_ts) < cooldown:
+        wait_s = max(1, int(cooldown - (now - prev_ts)))
+        return json_err(f"Вы уже отправляли приглашение. Подождите {wait_s} сек.")
+
+    def _prepare_room() -> tuple[dict[str, Any] | None, str, dict[str, Any] | None, bool, str, int]:
+        _sync_player_if_needed(user)
+        target = db.find_player_by_identifier(str(friend_id))
+        if not target:
+            return None, "", None, False, "Игрок не найден в базе.", 404
+
+        if existing_code:
+            rm = db.get_room(existing_code)
+            if not rm:
+                return None, "", None, False, "Комната не найдена или уже закрыта.", 404
+            st = rm["state"]
+            if st.get("mode") != "pvp" or st.get("status") != "waiting":
+                return None, "", None, False, "В эту комнату уже нельзя пригласить соперника.", 400
+            if not any(int(p.get("user_id") or 0) == int(user["user_id"]) for p in st.get("players", [])):
+                return None, "", None, False, "Вы не участвуете в этой комнате.", 403
+            pub = _attach_player_titles(get_public_state(st, user["user_id"]), st)
+            return target, existing_code, pub, False, "", 200
+
+        new_code = generate_room_code()
+        st = create_game_state(
+            new_code,
+            "pvp",
+            user["user_id"],
+            user["name"],
+            ruleset=ruleset,
+        )
+        db.create_room(new_code, "pvp", user["user_id"], st)
+        pub = _attach_player_titles(get_public_state(st, user["user_id"]), st)
+        return target, new_code, pub, True, "", 200
+
+    target, code, public_state, created_new, err_msg, err_code = await asyncio.to_thread(_prepare_room)
+    if err_msg or target is None or public_state is None:
+        return json_err(err_msg or "Не удалось создать приглашение.", status=err_code)
+
+    base_url = get_webapp_base_url(request)
+    open_url = build_room_webapp_url(base_url, code)
+    inv_link = build_invite_link(code)
+    sent = False
+    send_error = ""
+
+    session: aiohttp.ClientSession | None = request.app.get("http_session")
+    if not BOT_TOKEN:
+        send_error = "На сервере не настроен BOT_TOKEN."
+    elif session is None or session.closed:
+        send_error = "Telegram-сессия временно недоступна."
+    elif not open_url:
+        send_error = "На сервере не настроена ссылка WEBAPP_URL."
+    else:
+        payload = {
+            "chat_id": friend_id,
+            "text": (
+                f"⚔️ Вызов на дуэль в «Миры Безумия»\n\n"
+                f"{user['name']} приглашает тебя сыграть 1 на 1.\n"
+                f"Код комнаты: {code}\n\n"
+                "Нажми кнопку ниже, чтобы сразу зайти за стол:"
+            ),
+            "reply_markup": {
+                "inline_keyboard": [
+                    [{"text": f"Войти в комнату {code}", "web_app": {"url": open_url}}]
+                ]
+            },
+        }
+        res_tg, raw_err = await tg_api_call_ex(session, "sendMessage", payload, timeout_sec=10)
+        if res_tg is not None:
+            sent = True
+            friend_invite_ts[throttle_key] = now
+        else:
+            send_error = _humanize_tg_send_error(raw_err)
+
+    return json_ok(
+        {
+            "code": code,
+            "created_new": created_new,
+            "invite_link": inv_link,
+            "state": public_state,
+            "target": _enrich_friend_row(target),
+            "sent": sent,
+            "send_error": send_error,
+        }
+    )
 
 
 async def handle_clear_rooms(request: web.Request) -> web.Response:
@@ -1103,20 +1351,244 @@ async def process_tg_update(session: aiohttp.ClientSession, update: dict[str, An
     cmd_parts = text.split()
     cmd_head = cmd_parts[0].split("@")[0].lower() if cmd_parts else ""
 
+    is_admin = bool(ADMIN_IDS) and sender_id in ADMIN_IDS
+    is_tester = bool(TESTER_IDS) and sender_id in TESTER_IDS
+
     if cmd_head == "/myid":
-        uname = user_obj.get("username") or "—"
+        uname = (user_obj.get("username") or "").strip()
+        parts_myid = [f"Твой Telegram ID: {sender_id}"]
+        if uname:
+            parts_myid.append(f"Username: @{uname}")
+        if is_admin and is_tester:
+            parts_myid.append("Роль: администратор и тестировщик")
+        elif is_admin:
+            parts_myid.append("Роль: администратор")
+        elif is_tester:
+            parts_myid.append("Роль: тестировщик")
         await tg_api_call(
             session,
             "sendMessage",
-            {
-                "chat_id": chat_id,
-                "text": f"Твой Telegram ID: {sender_id}\nUsername: @{uname}" if uname != "—" else f"Твой Telegram ID: {sender_id}",
-            },
+            {"chat_id": chat_id, "text": "\n".join(parts_myid)},
+        )
+        return
+
+    def _normalize_reset_scope(raw_scope: str) -> str:
+        s = (raw_scope or "all").strip().lower()
+        aliases = {
+            "all": "all", "все": "all", "всё": "all", "полностью": "all",
+            "easy": "easy", "новичок": "easy", "легкий": "easy", "лёгкий": "easy",
+            "normal": "normal", "обычный": "normal", "нормальный": "normal", "средний": "normal",
+            "hard": "hard", "мастер": "hard", "сложный": "hard",
+            "madness": "madness", "безумие": "madness", "безумный": "madness",
+            "pvp": "pvp", "пвп": "pvp", "дуэль": "pvp",
+        }
+        return aliases.get(s, "")
+
+    def _format_stats_text(label: str, st_row: dict[str, Any], bd: dict[str, Any]) -> str:
+        solo_w = int(st_row.get("solo_wins", 0))
+        pvp_w = int(st_row.get("wins", 0))
+        losses = int(st_row.get("losses", 0))
+        tot_g = solo_w + pvp_w + losses
+        wr = f"{round(((solo_w + pvp_w) / tot_g) * 100)}%" if tot_g > 0 else "—"
+        cur_s = int(st_row.get("win_streak", 0))
+        best_s = int(st_row.get("best_win_streak", 0))
+        lines = [
+            f"Статистика: {label}",
+            f"Итого: В {solo_w + pvp_w} (ИИ: {solo_w}, PvP: {pvp_w}) · П {losses} · WR {wr}",
+            f"Серия: {cur_s} · Лучшая: {best_s}",
+            "",
+            "По режимам:",
+        ]
+        for r in bd.get("rows", []):
+            r_wr = f"{r['winrate']}%" if r.get("winrate") is not None else "—"
+            r_st = f" (лучш. серия {r['best_streak']})" if r.get("best_streak", 0) > 0 else ""
+            lines.append(f"• {r['label']}: В {r['wins']} / П {r['losses']} · {r_wr}{r_st}")
+        if bd.get("has_legacy_untracked"):
+            lines.append("")
+            lines.append("Примечание: часть прежних партий учтена только в общих итогах (до обновления).")
+        return "\n".join(lines)
+
+    if cmd_head == "/stats":
+        if len(cmd_parts) >= 2:
+            if not is_admin:
+                await tg_api_call(
+                    session,
+                    "sendMessage",
+                    {"chat_id": chat_id, "text": "Просмотр чужой статистики доступен только администратору бота."},
+                )
+                return
+            t_arg = cmd_parts[1].strip()
+            target_p = (
+                await asyncio.to_thread(db.find_player_by_identifier, str(sender_id))
+                if t_arg.lower() == "me"
+                else await asyncio.to_thread(db.find_player_by_identifier, t_arg)
+            )
+            if not target_p:
+                await tg_api_call(
+                    session,
+                    "sendMessage",
+                    {"chat_id": chat_id, "text": f"Игрок «{t_arg}» не найден в базе."},
+                )
+                return
+            t_uid = int(target_p["user_id"])
+            t_label = f"{target_p['name']}" + (f" (@{target_p['username']})" if target_p["username"] else "") + f" [ID {t_uid}]"
+        else:
+            t_uid = sender_id
+            t_label = f"{user_obj.get('first_name') or 'Игрок'}" + (f" (@{user_obj['username']})" if user_obj.get("username") else "")
+
+        def _get_st_sync() -> tuple[dict[str, Any], dict[str, Any]]:
+            sr = db.get_player_stats(t_uid)
+            cs = db.get_player_counters(t_uid)
+            return sr, build_stats_breakdown(sr, cs)
+
+        sr, bd = await asyncio.to_thread(_get_st_sync)
+        await tg_api_call(
+            session,
+            "sendMessage",
+            {"chat_id": chat_id, "text": _format_stats_text(t_label, sr, bd)},
+        )
+        return
+
+    if cmd_head == "/reset_stats":
+        if not is_admin and not is_tester:
+            await tg_api_call(
+                session,
+                "sendMessage",
+                {"chat_id": chat_id, "text": "Эта команда доступна только администратору или тестировщику бота."},
+            )
+            return
+
+        if len(cmd_parts) < 2:
+            if is_admin:
+                usage = (
+                    "Использование:\n"
+                    "/reset_stats <user_id | @username | me> — сбросить всю боевую статистику\n"
+                    "/reset_stats <user_id | @username | me> <easy|normal|hard|madness|pvp> — сбросить один режим\n"
+                    "/reset_stats <all|easy|normal|hard|madness|pvp> — быстро сбросить себе\n\n"
+                    "Логи игр в базе, ачивки, титулы и обучение сохраняются."
+                )
+            else:
+                usage = (
+                    "Сброс собственной статистики тестировщика:\n"
+                    "/reset_stats all — сбросить всю боевую статистику\n"
+                    "/reset_stats <easy|normal|hard|madness|pvp> — сбросить один режим\n"
+                    "(Можно по-русски: новичок, обычный, мастер, безумие, пвп)\n\n"
+                    "Логи игр в базе, ачивки, титулы и обучение сохраняются."
+                )
+            await tg_api_call(session, "sendMessage", {"chat_id": chat_id, "text": usage})
+            return
+
+        sender_uname_low = (user_obj.get("username") or "").strip().lower()
+        target_arg = ""
+        raw_scope = "all"
+
+        if len(cmd_parts) == 2:
+            arg1 = cmd_parts[1].strip()
+            arg1_low = arg1.lower()
+            scope_try = (
+                _normalize_reset_scope(arg1)
+                if (not arg1.startswith("@") and not arg1.lstrip("-").isdigit())
+                else ""
+            )
+            if arg1_low == "me":
+                target_arg = "me"
+                raw_scope = "all"
+            elif scope_try:
+                target_arg = "me"
+                raw_scope = arg1
+            else:
+                target_arg = arg1
+                raw_scope = "all"
+        else:
+            target_arg = cmd_parts[1].strip()
+            raw_scope = cmd_parts[2].strip()
+
+        scope = _normalize_reset_scope(raw_scope)
+        if not scope:
+            await tg_api_call(
+                session,
+                "sendMessage",
+                {
+                    "chat_id": chat_id,
+                    "text": (
+                        f"Неизвестный режим: «{raw_scope}».\n"
+                        "Доступно: all, easy (новичок), normal (обычный), hard (мастер), madness (безумие), pvp."
+                    ),
+                },
+            )
+            return
+
+        if target_arg.lower() == "me":
+            target_player = await asyncio.to_thread(db.find_player_by_identifier, str(sender_id))
+        else:
+            is_self_arg = (
+                (target_arg.lstrip("-").isdigit() and int(target_arg) == sender_id)
+                or (bool(sender_uname_low) and target_arg.lstrip("@").strip().lower() == sender_uname_low)
+            )
+            if not is_admin and not is_self_arg:
+                await tg_api_call(
+                    session,
+                    "sendMessage",
+                    {"chat_id": chat_id, "text": "Тестировщикам доступен сброс только собственной статистики."},
+                )
+                return
+            target_player = await asyncio.to_thread(db.find_player_by_identifier, target_arg)
+
+        if not target_player:
+            await tg_api_call(
+                session,
+                "sendMessage",
+                {
+                    "chat_id": chat_id,
+                    "text": f"Игрок «{target_arg}» не найден в базе. Попроси его зайти в бота или укажи числовой Telegram ID.",
+                },
+            )
+            return
+
+        t_uid = int(target_player["user_id"])
+        if not is_admin and t_uid != sender_id:
+            await tg_api_call(
+                session,
+                "sendMessage",
+                {"chat_id": chat_id, "text": "Тестировщикам доступен сброс только собственной статистики."},
+            )
+            return
+
+        t_label = f"{target_player['name']}" + (f" (@{target_player['username']})" if target_player["username"] else "") + f" [ID {t_uid}]"
+        res = await asyncio.to_thread(db.reset_player_stats, t_uid, scope, sender_id)
+
+        b_row = res["before"]
+        a_row = res["after"]
+        b_tot_w = int(b_row.get("solo_wins", 0)) + int(b_row.get("wins", 0))
+        b_tot_l = int(b_row.get("losses", 0))
+        a_tot_w = int(a_row.get("solo_wins", 0)) + int(a_row.get("wins", 0))
+        a_tot_l = int(a_row.get("losses", 0))
+
+        if scope == "all":
+            header = f"Боевая статистика полностью сброшена: {t_label}"
+            detail = (
+                f"Было: В {b_tot_w} / П {b_tot_l} (серия {b_row.get('win_streak', 0)}, лучш. {b_row.get('best_win_streak', 0)})\n"
+                "Стало: В 0 / П 0 (серия 0, лучш. 0)"
+            )
+            note = "Логи игр в базе, история последних партий, ачивки, титулы и обучение сохранены (снимок записан в stats_reset_log)."
+        else:
+            sc_lbl = STAT_BUCKET_LABELS[scope]
+            header = f"Сброшена статистика «{sc_lbl}»: {t_label}"
+            detail = (
+                f"Вычтено из «{sc_lbl}»: В {res['removed_wins']} / П {res['removed_losses']}\n"
+                f"Общие итоги: В {b_tot_w} / П {b_tot_l} → В {a_tot_w} / П {a_tot_l}"
+            )
+            note = "Логи игр, остальные режимы, общие серии, ачивки, титулы и обучение сохранены (снимок записан в stats_reset_log)."
+
+        await tg_api_call(
+            session,
+            "sendMessage",
+            {"chat_id": chat_id, "text": f"{header}\n\n{detail}\n\n{note}"},
         )
         return
 
     if cmd_head in ("/grant_pioneer", "/revoke_pioneer", "/pioneers"):
-        if not ADMIN_IDS or sender_id not in ADMIN_IDS:
+        if not is_admin:
             await tg_api_call(
                 session,
                 "sendMessage",
@@ -1328,12 +1800,13 @@ async def telegram_polling_worker(app: web.Application) -> None:
                     offset = max(offset, int(upd["update_id"]) + 1)
                     await process_tg_update(session, upd)
 
-            cleanup_counter += 1
-            if cleanup_counter >= 120:
-                cleanup_counter = 0
-                deleted = db.cleanup_old_rooms(72)
-                if deleted:
-                    logger.info("Очищено старых партий: %s", deleted)
+            if AUTO_CLEANUP_ROOMS:
+                cleanup_counter += 1
+                if cleanup_counter >= 120:
+                    cleanup_counter = 0
+                    deleted = db.cleanup_old_rooms(72, allow_delete=True)
+                    if deleted:
+                        logger.info("Очищено старых партий: %s", deleted)
         except asyncio.CancelledError:
             break
         except Exception as exc:
@@ -1391,7 +1864,12 @@ def create_app() -> web.Application:
     app.router.add_get("/", handle_index)
     app.router.add_get("/api/bootstrap", handle_bootstrap)
     app.router.add_post("/api/profile/title", handle_set_title)
+    app.router.add_get("/api/profile/stats", handle_profile_stats)
     app.router.add_get("/api/profile/recent_games", handle_recent_games)
+    app.router.add_get("/api/friends", handle_get_friends)
+    app.router.add_post("/api/friends/add", handle_add_friend)
+    app.router.add_post("/api/friends/remove", handle_remove_friend)
+    app.router.add_post("/api/friends/invite", handle_invite_friend)
     app.router.add_post("/api/rooms/create", handle_create_room)
     app.router.add_post("/api/rooms/join", handle_join_room)
     app.router.add_get("/api/rooms/{code}/state", handle_get_room_state)

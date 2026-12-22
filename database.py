@@ -25,6 +25,65 @@ logger = logging.getLogger("cthulhu-deck.db")
 
 T = TypeVar("T")
 
+AI_DIFF_BUCKETS: tuple[str, ...] = ("easy", "normal", "hard", "madness")
+STAT_BUCKETS: tuple[str, ...] = ("easy", "normal", "hard", "madness", "pvp")
+STAT_BUCKET_LABELS: dict[str, str] = {
+    "easy": "Новичок",
+    "normal": "Обычный",
+    "hard": "Мастер",
+    "madness": "Безумие",
+    "pvp": "PvP 1 на 1",
+}
+
+
+def build_stats_breakdown(stats_row: dict[str, Any], counters: dict[str, int]) -> dict[str, Any]:
+    """Собирает разбивку побед/поражений/винрейта/серий по каждой сложности ИИ и PvP."""
+    rows: list[dict[str, Any]] = []
+    tracked_solo_wins = 0
+    tracked_pvp_wins = 0
+    tracked_losses = 0
+
+    for key in STAT_BUCKETS:
+        w = max(0, int(counters.get(f"stat_{key}_wins", 0)))
+        l = max(0, int(counters.get(f"stat_{key}_losses", 0)))
+        st = max(0, int(counters.get(f"stat_{key}_streak", 0)))
+        bst = max(0, int(counters.get(f"stat_{key}_best_streak", 0)))
+        games = w + l
+        wr = round((w / games) * 100) if games > 0 else None
+        if key == "pvp":
+            tracked_pvp_wins += w
+        else:
+            tracked_solo_wins += w
+        tracked_losses += l
+        rows.append(
+            {
+                "key": key,
+                "label": STAT_BUCKET_LABELS[key],
+                "wins": w,
+                "losses": l,
+                "games": games,
+                "winrate": wr,
+                "streak": st,
+                "best_streak": bst,
+            }
+        )
+
+    total_solo = max(0, int(stats_row.get("solo_wins", 0)))
+    total_pvp = max(0, int(stats_row.get("wins", 0)))
+    total_losses = max(0, int(stats_row.get("losses", 0)))
+    has_legacy = (
+        total_solo > tracked_solo_wins
+        or total_pvp > tracked_pvp_wins
+        or total_losses > tracked_losses
+    )
+    return {
+        "rows": rows,
+        "tracked_solo_wins": tracked_solo_wins,
+        "tracked_pvp_wins": tracked_pvp_wins,
+        "tracked_losses": tracked_losses,
+        "has_legacy_untracked": has_legacy,
+    }
+
 
 def _normalize_pg_url(raw_url: str) -> str:
     url = raw_url.strip()
@@ -238,6 +297,29 @@ class Database:
                 )
                 """,
                 "CREATE INDEX IF NOT EXISTS idx_cnt_user ON player_counters(user_id)",
+                """
+                CREATE TABLE IF NOT EXISTS stats_reset_log (
+                    id BIGSERIAL PRIMARY KEY,
+                    user_id BIGINT NOT NULL,
+                    actor_id BIGINT NOT NULL,
+                    scope TEXT NOT NULL,
+                    removed_wins INTEGER NOT NULL DEFAULT 0,
+                    removed_losses INTEGER NOT NULL DEFAULT 0,
+                    before_json TEXT NOT NULL,
+                    after_json TEXT NOT NULL,
+                    created_at DOUBLE PRECISION NOT NULL
+                )
+                """,
+                "CREATE INDEX IF NOT EXISTS idx_stats_reset_user ON stats_reset_log(user_id)",
+                """
+                CREATE TABLE IF NOT EXISTS player_friends (
+                    user_id BIGINT NOT NULL,
+                    friend_id BIGINT NOT NULL,
+                    created_at DOUBLE PRECISION NOT NULL,
+                    PRIMARY KEY (user_id, friend_id)
+                )
+                """,
+                "CREATE INDEX IF NOT EXISTS idx_friends_user ON player_friends(user_id)",
             ]
 
             def _init_pg(cur: Any) -> None:
@@ -297,6 +379,29 @@ class Database:
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_cnt_user ON player_counters(user_id);
+
+                CREATE TABLE IF NOT EXISTS stats_reset_log (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    actor_id INTEGER NOT NULL,
+                    scope TEXT NOT NULL,
+                    removed_wins INTEGER NOT NULL DEFAULT 0,
+                    removed_losses INTEGER NOT NULL DEFAULT 0,
+                    before_json TEXT NOT NULL,
+                    after_json TEXT NOT NULL,
+                    created_at REAL NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_stats_reset_user ON stats_reset_log(user_id);
+
+                CREATE TABLE IF NOT EXISTS player_friends (
+                    user_id INTEGER NOT NULL,
+                    friend_id INTEGER NOT NULL,
+                    created_at REAL NOT NULL,
+                    PRIMARY KEY (user_id, friend_id)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_friends_user ON player_friends(user_id);
                 """
             )
             # Безопасная миграция старых SQLite-баз, созданных до добавления колонок
@@ -644,8 +749,19 @@ class Database:
 
         self._run(_op)
 
-    def record_game_result(self, winner_id: int, loser_id: int, is_solo: bool) -> None:
+    def record_game_result(
+        self,
+        winner_id: int,
+        loser_id: int,
+        is_solo: bool,
+        bot_difficulty: str = "",
+    ) -> None:
         now = time.time()
+        if is_solo:
+            bucket = bot_difficulty if bot_difficulty in AI_DIFF_BUCKETS else "normal"
+        else:
+            bucket = "pvp"
+
         solo_win_sql = self._q(
             """
             UPDATE players
@@ -683,20 +799,210 @@ class Database:
             WHERE user_id = ?
             """
         )
+        inc_cnt_sql = self._q(
+            """
+            INSERT INTO player_counters (user_id, counter_key, value, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(user_id, counter_key) DO UPDATE SET
+                value = player_counters.value + excluded.value,
+                updated_at = excluded.updated_at
+            """
+        )
+        set_cnt_sql = self._q(
+            """
+            INSERT INTO player_counters (user_id, counter_key, value, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(user_id, counter_key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at
+            """
+        )
+        get_cnt_sql = self._q(
+            "SELECT value FROM player_counters WHERE user_id = ? AND counter_key = ?"
+        )
+
+        def _bump_bucket_win(cur: Any, uid: int) -> None:
+            cur.execute(inc_cnt_sql, (uid, f"stat_{bucket}_wins", 1, now))
+            cur.execute(inc_cnt_sql, (uid, f"stat_{bucket}_streak", 1, now))
+            cur.execute(get_cnt_sql, (uid, f"stat_{bucket}_streak"))
+            r_cur = cur.fetchone()
+            cur_st = int(r_cur["value"]) if r_cur else 1
+            cur.execute(get_cnt_sql, (uid, f"stat_{bucket}_best_streak"))
+            r_best = cur.fetchone()
+            best_st = int(r_best["value"]) if r_best else 0
+            if cur_st > best_st:
+                cur.execute(set_cnt_sql, (uid, f"stat_{bucket}_best_streak", cur_st, now))
+
+        def _bump_bucket_loss(cur: Any, uid: int) -> None:
+            cur.execute(inc_cnt_sql, (uid, f"stat_{bucket}_losses", 1, now))
+            cur.execute(set_cnt_sql, (uid, f"stat_{bucket}_streak", 0, now))
 
         def _op(cur: Any) -> None:
             if is_solo:
                 if winner_id > 0:
                     cur.execute(solo_win_sql, (now, winner_id))
+                    _bump_bucket_win(cur, winner_id)
                 elif loser_id > 0:
                     cur.execute(loss_sql, (now, loser_id))
+                    _bump_bucket_loss(cur, loser_id)
             else:
                 if winner_id > 0:
                     cur.execute(pvp_win_sql, (now, winner_id))
+                    _bump_bucket_win(cur, winner_id)
                 if loser_id > 0:
                     cur.execute(loss_sql, (now, loser_id))
+                    _bump_bucket_loss(cur, loser_id)
 
         self._run(_op)
+
+    def reset_player_stats(self, user_id: int, scope: str = "all", actor_id: int | None = None) -> dict[str, Any]:
+        """Сбрасывает боевую статистику игрока (всю или по одной сложности/PvP), сохраняя ачивки, титулы и обучение."""
+        clean_scope = (scope or "all").strip().lower()
+        if clean_scope != "all" and clean_scope not in STAT_BUCKETS:
+            raise ValueError(f"Неизвестный режим сброса: {clean_scope}")
+
+        now = time.time()
+        sel_player_sql = self._q(
+            """
+            SELECT user_id, name, wins, losses, solo_wins,
+                   COALESCE(win_streak, 0) AS win_streak,
+                   COALESCE(best_win_streak, 0) AS best_win_streak,
+                   COALESCE(title_id, '') AS title_id
+            FROM players
+            WHERE user_id = ?
+            """
+        )
+        sel_cnts_sql = self._q(
+            "SELECT counter_key, value FROM player_counters WHERE user_id = ?"
+        )
+        reset_all_sql = self._q(
+            """
+            UPDATE players
+            SET wins = 0, losses = 0, solo_wins = 0,
+                win_streak = 0, best_win_streak = 0,
+                updated_at = ?
+            WHERE user_id = ?
+            """
+        )
+        sub_solo_sql = self._q(
+            """
+            UPDATE players
+            SET solo_wins = CASE WHEN COALESCE(solo_wins, 0) - ? < 0 THEN 0 ELSE COALESCE(solo_wins, 0) - ? END,
+                losses = CASE WHEN COALESCE(losses, 0) - ? < 0 THEN 0 ELSE COALESCE(losses, 0) - ? END,
+                updated_at = ?
+            WHERE user_id = ?
+            """
+        )
+        sub_pvp_sql = self._q(
+            """
+            UPDATE players
+            SET wins = CASE WHEN COALESCE(wins, 0) - ? < 0 THEN 0 ELSE COALESCE(wins, 0) - ? END,
+                losses = CASE WHEN COALESCE(losses, 0) - ? < 0 THEN 0 ELSE COALESCE(losses, 0) - ? END,
+                updated_at = ?
+            WHERE user_id = ?
+            """
+        )
+
+        if clean_scope == "all":
+            keys_to_delete: tuple[str, ...] = tuple(
+                k
+                for b in STAT_BUCKETS
+                for k in (
+                    f"stat_{b}_wins",
+                    f"stat_{b}_losses",
+                    f"stat_{b}_streak",
+                    f"stat_{b}_best_streak",
+                )
+            ) + ("b2_win_streak", "b2_best_streak")
+        else:
+            keys_to_delete = (
+                f"stat_{clean_scope}_wins",
+                f"stat_{clean_scope}_losses",
+                f"stat_{clean_scope}_streak",
+                f"stat_{clean_scope}_best_streak",
+            )
+
+        placeholders = ", ".join("?" for _ in keys_to_delete)
+        del_cnts_sql = self._q(
+            f"DELETE FROM player_counters WHERE user_id = ? AND counter_key IN ({placeholders})"
+        )
+
+        def _op(cur: Any) -> dict[str, Any]:
+            cur.execute(sel_player_sql, (user_id,))
+            p_before_raw = cur.fetchone()
+            before_row = dict(p_before_raw) if p_before_raw else {
+                "user_id": user_id,
+                "name": "Игрок",
+                "wins": 0,
+                "losses": 0,
+                "solo_wins": 0,
+                "win_streak": 0,
+                "best_win_streak": 0,
+                "title_id": "",
+            }
+            cur.execute(sel_cnts_sql, (user_id,))
+            before_cnts = {str(r["counter_key"]): int(r["value"]) for r in cur.fetchall()}
+            before_bd = build_stats_breakdown(before_row, before_cnts)
+
+            removed_wins = 0
+            removed_losses = 0
+            if clean_scope == "all":
+                removed_wins = int(before_row.get("solo_wins", 0)) + int(before_row.get("wins", 0))
+                removed_losses = int(before_row.get("losses", 0))
+                cur.execute(reset_all_sql, (now, user_id))
+            else:
+                removed_wins = max(0, int(before_cnts.get(f"stat_{clean_scope}_wins", 0)))
+                removed_losses = max(0, int(before_cnts.get(f"stat_{clean_scope}_losses", 0)))
+                if clean_scope == "pvp":
+                    cur.execute(sub_pvp_sql, (removed_wins, removed_wins, removed_losses, removed_losses, now, user_id))
+                else:
+                    cur.execute(sub_solo_sql, (removed_wins, removed_wins, removed_losses, removed_losses, now, user_id))
+
+            cur.execute(del_cnts_sql, (user_id, *keys_to_delete))
+
+            cur.execute(sel_player_sql, (user_id,))
+            p_after_raw = cur.fetchone()
+            after_row = dict(p_after_raw) if p_after_raw else before_row
+            cur.execute(sel_cnts_sql, (user_id,))
+            after_cnts = {str(r["counter_key"]): int(r["value"]) for r in cur.fetchall()}
+            after_bd = build_stats_breakdown(after_row, after_cnts)
+
+            ins_audit_sql = self._q(
+                """
+                INSERT INTO stats_reset_log (
+                    user_id, actor_id, scope, removed_wins, removed_losses,
+                    before_json, after_json, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """
+            )
+            before_payload = {"stats": before_row, "breakdown": before_bd, "counters": before_cnts}
+            after_payload = {"stats": after_row, "breakdown": after_bd, "counters": after_cnts}
+            cur.execute(
+                ins_audit_sql,
+                (
+                    int(user_id),
+                    int(actor_id if actor_id is not None else user_id),
+                    clean_scope,
+                    removed_wins,
+                    removed_losses,
+                    json.dumps(before_payload, ensure_ascii=False),
+                    json.dumps(after_payload, ensure_ascii=False),
+                    now,
+                ),
+            )
+
+            return {
+                "scope": clean_scope,
+                "removed_wins": removed_wins,
+                "removed_losses": removed_losses,
+                "before": before_row,
+                "after": after_row,
+                "before_breakdown": before_bd,
+                "after_breakdown": after_bd,
+            }
+
+        return self._run(_op)
 
     def get_user_active_rooms(self, user_id: int, limit: int = 5) -> list[dict[str, Any]]:
         sql = self._q(
@@ -791,7 +1097,163 @@ class Database:
 
         return self._run(_op)
 
-    def cleanup_old_rooms(self, max_age_hours: int = 72) -> int:
+    def add_friend(self, user_id: int, friend_id: int) -> bool:
+        """Добавляет игроков в друзья взаимно (обе стороны). Возвращает True, если хотя бы одна связь была новой."""
+        if user_id <= 0 or friend_id <= 0 or user_id == friend_id:
+            return False
+        now = time.time()
+        chk_sql = self._q("SELECT 1 AS ok FROM player_friends WHERE user_id = ? AND friend_id = ?")
+        ins_sql = self._q(
+            """
+            INSERT INTO player_friends (user_id, friend_id, created_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(user_id, friend_id) DO NOTHING
+            """
+        )
+
+        def _op(cur: Any) -> bool:
+            cur.execute(chk_sql, (user_id, friend_id))
+            has_ab = bool(cur.fetchone())
+            cur.execute(chk_sql, (friend_id, user_id))
+            has_ba = bool(cur.fetchone())
+            if has_ab and has_ba:
+                return False
+            if not has_ab:
+                cur.execute(ins_sql, (user_id, friend_id, now))
+            if not has_ba:
+                cur.execute(ins_sql, (friend_id, user_id, now))
+            return True
+
+        return self._run(_op)
+
+    def remove_friend(self, user_id: int, friend_id: int) -> bool:
+        """Удаляет игроков из друзей взаимно (обе стороны)."""
+        if user_id <= 0 or friend_id <= 0:
+            return False
+        sql = self._q(
+            "DELETE FROM player_friends WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)"
+        )
+
+        def _op(cur: Any) -> bool:
+            cur.execute(sql, (user_id, friend_id, friend_id, user_id))
+            return int(cur.rowcount or 0) > 0
+
+        return self._run(_op)
+
+    def get_friends(self, user_id: int) -> list[dict[str, Any]]:
+        if user_id <= 0:
+            return []
+        sql = self._q(
+            """
+            SELECT pf.friend_id AS user_id,
+                   pf.created_at,
+                   COALESCE(p.name, 'Игрок') AS name,
+                   COALESCE(p.username, '') AS username,
+                   COALESCE(p.title_id, '') AS title_id
+            FROM player_friends pf
+            LEFT JOIN players p ON p.user_id = pf.friend_id
+            WHERE pf.user_id = ?
+            ORDER BY pf.created_at DESC
+            """
+        )
+
+        def _op(cur: Any) -> list[dict[str, Any]]:
+            cur.execute(sql, (user_id,))
+            return [
+                {
+                    "user_id": int(r["user_id"]),
+                    "name": str(r["name"] or "Игрок"),
+                    "username": str(r["username"] or ""),
+                    "title_id": str(r["title_id"] or ""),
+                    "created_at": float(r["created_at"] or 0.0),
+                }
+                for r in cur.fetchall()
+            ]
+
+        return self._run(_op)
+
+    def count_friends(self, user_id: int) -> int:
+        if user_id <= 0:
+            return 0
+        sql = self._q("SELECT COUNT(*) AS cnt FROM player_friends WHERE user_id = ?")
+
+        def _op(cur: Any) -> int:
+            cur.execute(sql, (user_id,))
+            row = cur.fetchone()
+            return int(row["cnt"]) if row else 0
+
+        return self._run(_op)
+
+    def get_recent_pvp_opponents(self, user_id: int, limit: int = 8) -> list[dict[str, Any]]:
+        if user_id <= 0:
+            return []
+        safe_limit = max(1, min(int(limit), 20))
+        rooms_sql = self._q(
+            """
+            SELECT host_id, guest_id, updated_at
+            FROM rooms
+            WHERE (host_id = ? OR guest_id = ?)
+              AND mode = 'pvp'
+              AND guest_id IS NOT NULL
+              AND guest_id > 0
+            ORDER BY updated_at DESC
+            LIMIT 60
+            """
+        )
+        friends_sql = self._q("SELECT friend_id FROM player_friends WHERE user_id = ?")
+
+        def _op(cur: Any) -> list[dict[str, Any]]:
+            cur.execute(friends_sql, (user_id,))
+            friend_ids = {int(r["friend_id"]) for r in cur.fetchall()}
+
+            cur.execute(rooms_sql, (user_id, user_id))
+            seen: list[tuple[int, float]] = []
+            seen_set: set[int] = set()
+            for r in cur.fetchall():
+                h = int(r["host_id"] or 0)
+                g = int(r["guest_id"] or 0)
+                other = g if h == user_id else h
+                if other <= 0 or other == user_id or other in friend_ids or other in seen_set:
+                    continue
+                seen_set.add(other)
+                seen.append((other, float(r["updated_at"] or 0.0)))
+                if len(seen) >= safe_limit:
+                    break
+
+            if not seen:
+                return []
+
+            ids = [x[0] for x in seen]
+            ts_map = {uid: ts for uid, ts in seen}
+            ph = ", ".join("?" for _ in ids)
+            p_sql = self._q(
+                f"SELECT user_id, name, username, COALESCE(title_id, '') AS title_id FROM players WHERE user_id IN ({ph})"
+            )
+            cur.execute(p_sql, tuple(ids))
+            p_map = {int(r["user_id"]): dict(r) for r in cur.fetchall()}
+
+            out: list[dict[str, Any]] = []
+            for uid in ids:
+                p = p_map.get(uid)
+                if not p:
+                    continue
+                out.append(
+                    {
+                        "user_id": uid,
+                        "name": str(p.get("name") or "Игрок"),
+                        "username": str(p.get("username") or ""),
+                        "title_id": str(p.get("title_id") or ""),
+                        "last_played_at": ts_map.get(uid, 0.0),
+                    }
+                )
+            return out
+
+        return self._run(_op)
+
+    def cleanup_old_rooms(self, max_age_hours: int = 72, *, allow_delete: bool = False) -> int:
+        """Сохраняет все партии и логи в БД по умолчанию; удаление возможно только при явном allow_delete=True."""
+        if not allow_delete:
+            return 0
         cutoff = time.time() - max_age_hours * 3600
         sql = self._q("DELETE FROM rooms WHERE updated_at < ?")
 
