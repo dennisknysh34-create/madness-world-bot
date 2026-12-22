@@ -674,7 +674,7 @@ async def handle_index(request: web.Request) -> web.StreamResponse:
 async def handle_bootstrap(request: web.Request) -> web.Response:
     user = authenticate_request(request)
 
-    def _load_bootstrap() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], list[dict[str, Any]], dict[str, Any], int]:
+    def _load_bootstrap() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], list[dict[str, Any]], dict[str, Any], int, list[dict[str, Any]]]:
         _sync_player_if_needed(user, force=True)
         uid = user["user_id"]
         st_row = db.get_player_stats(uid)
@@ -693,15 +693,23 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
             "total": 3,
         }
         friends_cnt = db.count_friends(uid)
-        return st_row, stats_bd, ach_p, rooms, tut_prog, friends_cnt
+        pending_ids = db.pop_achievement_notifications(uid)
+        pending_toasts: list[dict[str, Any]] = []
+        for aid in pending_ids:
+            if aid in unlocked:
+                item = ach_mod.build_achievement_toast_item(aid)
+                if item:
+                    pending_toasts.append(item)
+        return st_row, stats_bd, ach_p, rooms, tut_prog, friends_cnt, pending_toasts
 
-    stats, stats_breakdown, ach_payload, active_rooms, tut_progress, friends_count = await asyncio.to_thread(_load_bootstrap)
+    stats, stats_breakdown, ach_payload, active_rooms, tut_progress, friends_count, pending_toasts = await asyncio.to_thread(_load_bootstrap)
     return json_ok(
         {
             "user": user,
             "stats": stats,
             "stats_breakdown": stats_breakdown,
             "achievements": ach_payload,
+            "newly_unlocked": pending_toasts,
             "tutorial_progress": tut_progress,
             "friends_count": friends_count,
             "active_rooms": active_rooms,
@@ -1587,7 +1595,16 @@ async def process_tg_update(session: aiohttp.ClientSession, update: dict[str, An
         )
         return
 
-    if cmd_head in ("/grant_pioneer", "/revoke_pioneer", "/pioneers"):
+    special_grant_cmds: dict[str, tuple[str, str]] = {
+        "/grant_pioneer": ("grant", "arkham_pioneer"),
+        "/revoke_pioneer": ("revoke", "arkham_pioneer"),
+        "/pioneers": ("list", "arkham_pioneer"),
+        "/grant_mentor": ("grant", "beef_mentor"),
+        "/revoke_mentor": ("revoke", "beef_mentor"),
+        "/mentors": ("list", "beef_mentor"),
+    }
+
+    if cmd_head in special_grant_cmds or cmd_head in ("/grant_ach", "/revoke_ach"):
         if not is_admin:
             await tg_api_call(
                 session,
@@ -1599,35 +1616,79 @@ async def process_tg_update(session: aiohttp.ClientSession, update: dict[str, An
             )
             return
 
-        if cmd_head == "/pioneers":
-            holders = await asyncio.to_thread(db.list_achievement_holders, "arkham_pioneer")
+        if cmd_head in special_grant_cmds:
+            op_kind, ach_id = special_grant_cmds[cmd_head]
+            target_arg = cmd_parts[1].strip() if len(cmd_parts) >= 2 else ""
+        else:
+            op_kind = "grant" if cmd_head == "/grant_ach" else "revoke"
+            if len(cmd_parts) < 3:
+                specials = [a for a in ach_mod.ACHIEVEMENTS if a.get("manual_only")]
+                spec_lines = "\n".join(f"• {a['id']} — {a['name']} (титул: «{a['title']}»)" for a in specials)
+                usage = (
+                    "Использование:\n"
+                    "/grant_ach <user_id | @username> <ach_id> — выдать ачивку с уведомлением\n"
+                    "/revoke_ach <user_id | @username> <ach_id> — отозвать ачивку\n\n"
+                    "Быстрые команды:\n"
+                    "/grant_pioneer, /revoke_pioneer, /pioneers\n"
+                    "/grant_mentor, /revoke_mentor, /mentors\n\n"
+                    f"Особые ачивки:\n{spec_lines}"
+                )
+                await tg_api_call(session, "sendMessage", {"chat_id": chat_id, "text": usage})
+                return
+            target_arg = cmd_parts[1].strip()
+            ach_id = cmd_parts[2].strip().lower()
+
+        ach_obj = ach_mod.ACHIEVEMENTS_BY_ID.get(ach_id)
+        if not ach_obj:
+            await tg_api_call(
+                session,
+                "sendMessage",
+                {"chat_id": chat_id, "text": f"Достижение «{ach_id}» не найдено."},
+            )
+            return
+
+        ach_icon = str(ach_obj.get("icon") or "🏆")
+        ach_name = str(ach_obj.get("name") or ach_id)
+        ach_desc = str(ach_obj.get("desc") or "")
+        ach_title = str(ach_obj.get("title") or "")
+
+        if op_kind == "list":
+            holders = await asyncio.to_thread(db.list_achievement_holders, ach_id)
+            label_hdr = f"«{ach_title}»" if ach_title else f"«{ach_name}»"
             if not holders:
-                reply = "Звание «Первопроходец Аркхэма» пока никому не выдано."
+                reply = f"Достижение {label_hdr} пока никому не выдано."
             else:
-                lines = ["✦ Обладатели звания «Первопроходец Аркхэма»:"]
+                lines = [f"{ach_icon} Обладатели {label_hdr}:"]
                 for h in holders:
                     u_part = f" (@{h['username']})" if h["username"] else ""
-                    eq_part = " [надето]" if h["title_id"] == "arkham_pioneer" else ""
+                    eq_part = " [надето]" if h["title_id"] == ach_id else ""
                     lines.append(f"• {h['name']}{u_part} — ID {h['user_id']}{eq_part}")
                 reply = "\n".join(lines)
             await tg_api_call(session, "sendMessage", {"chat_id": chat_id, "text": reply})
             return
 
-        if len(cmd_parts) < 2:
-            usage = (
-                "Использование:\n"
-                "/grant_pioneer <user_id или @username>\n"
-                "/revoke_pioneer <user_id или @username>\n"
-                "/pioneers — список обладателей"
-            )
+        if not target_arg:
+            if ach_id == "beef_mentor":
+                usage = (
+                    "Использование:\n"
+                    "/grant_mentor <user_id или @username>\n"
+                    "/revoke_mentor <user_id или @username>\n"
+                    "/mentors — список обладателей"
+                )
+            else:
+                usage = (
+                    "Использование:\n"
+                    "/grant_pioneer <user_id или @username>\n"
+                    "/revoke_pioneer <user_id или @username>\n"
+                    "/pioneers — список обладателей"
+                )
             await tg_api_call(session, "sendMessage", {"chat_id": chat_id, "text": usage})
             return
 
-        target_arg = cmd_parts[1].strip()
         target_player = await asyncio.to_thread(db.find_player_by_identifier, target_arg)
         if not target_player and target_arg.lstrip("-").isdigit() and int(target_arg) > 0:
             tid = int(target_arg)
-            if cmd_head == "/grant_pioneer":
+            if op_kind == "grant":
                 await asyncio.to_thread(db.upsert_player, tid, f"Игрок {tid}", "")
                 target_player = {"user_id": tid, "name": f"Игрок {tid}", "username": "", "title_id": ""}
 
@@ -1645,37 +1706,83 @@ async def process_tg_update(session: aiohttp.ClientSession, update: dict[str, An
         t_uid = int(target_player["user_id"])
         t_label = f"{target_player['name']}" + (f" (@{target_player['username']})" if target_player["username"] else "") + f" [ID {t_uid}]"
 
-        if cmd_head == "/grant_pioneer":
+        if op_kind == "grant":
             def _grant_sync() -> tuple[bool, bool]:
-                unlocked_now = db.unlock_achievements(t_uid, ["arkham_pioneer"])
+                unlocked_now = db.unlock_achievements(t_uid, [ach_id])
+                was_new_local = bool(unlocked_now)
                 auto_equipped = False
-                if not target_player.get("title_id"):
-                    db.set_player_title(t_uid, "arkham_pioneer")
+                if ach_title and not target_player.get("title_id"):
+                    db.set_player_title(t_uid, ach_id)
                     auto_equipped = True
+                if was_new_local:
+                    db.queue_achievement_notification(t_uid, ach_id)
                 _player_title_cache.pop(t_uid, None)
-                return bool(unlocked_now), auto_equipped
+                return was_new_local, auto_equipped
 
             was_new, auto_eq = await asyncio.to_thread(_grant_sync)
-            status_line = "Звание выдано!" if was_new else "Звание уже было открыто у игрока."
-            eq_line = "\nТитул автоматически надет в профиле." if auto_eq else "\nИгрок сможет надеть титул в разделе «Ачивки»."
+
+            notify_status = ""
+            if was_new:
+                base_u = get_webapp_base_url()
+                dm_lines = [
+                    f"{ach_icon} Получено новое достижение!",
+                    "",
+                    f"«{ach_name}»",
+                ]
+                if ach_desc:
+                    dm_lines.append(ach_desc)
+                if ach_title:
+                    dm_lines.append("")
+                    if auto_eq:
+                        dm_lines.append(f"Титул «{ach_title}» уже надет в твоём профиле.")
+                    else:
+                        dm_lines.append(f"Награда: титул «{ach_title}» (можно надеть во вкладке «Ачивки»).")
+                dm_payload: dict[str, Any] = {
+                    "chat_id": t_uid,
+                    "text": "\n".join(dm_lines),
+                }
+                if base_u:
+                    dm_payload["reply_markup"] = {
+                        "inline_keyboard": [
+                            [{"text": "Открыть «Миры Безумия»", "web_app": {"url": base_u}}]
+                        ]
+                    }
+                dm_res, dm_err = await tg_api_call_ex(session, "sendMessage", dm_payload, timeout_sec=10)
+                if dm_res is not None:
+                    notify_status = "\nУведомление от бота отправлено игроку (+ всплывашка при входе в игру)."
+                else:
+                    notify_status = f"\nВсплывашка в игре поставлена в очередь. ЛС не доставлено: {_humanize_tg_send_error(dm_err)}"
+
+            status_line = "Достижение выдано!" if was_new else "Достижение уже было открыто у игрока."
+            if ach_title:
+                eq_line = (
+                    f"\nТитул «{ach_title}» автоматически надет в профиле."
+                    if auto_eq
+                    else f"\nТитул «{ach_title}» доступен во вкладке «Ачивки»."
+                )
+            else:
+                eq_line = ""
             await tg_api_call(
                 session,
                 "sendMessage",
-                {"chat_id": chat_id, "text": f"✦ Первопроходец Аркхэма\n{t_label}\n{status_line}{eq_line}"},
+                {
+                    "chat_id": chat_id,
+                    "text": f"{ach_icon} {ach_name}\n{t_label}\n{status_line}{eq_line}{notify_status}",
+                },
             )
             return
 
-        if cmd_head == "/revoke_pioneer":
+        if op_kind == "revoke":
             def _revoke_sync() -> bool:
-                removed = db.revoke_achievement(t_uid, "arkham_pioneer")
+                removed = db.revoke_achievement(t_uid, ach_id)
                 _player_title_cache.pop(t_uid, None)
                 return removed
 
             removed = await asyncio.to_thread(_revoke_sync)
             msg_txt = (
-                f"Звание «Первопроходец Аркхэма» отозвано у {t_label}."
+                f"Достижение «{ach_name}» отозвано у {t_label}."
                 if removed
-                else f"У {t_label} не было звания «Первопроходец Аркхэма»."
+                else f"У {t_label} не было достижения «{ach_name}»."
             )
             await tg_api_call(session, "sendMessage", {"chat_id": chat_id, "text": msg_txt})
             return

@@ -27,6 +27,20 @@ ACHIEVEMENTS: list[dict[str, Any]] = [
         "no_easy": False,
     },
     {
+        "id": "beef_mentor",
+        "order": 0,
+        "name": "Пастырь Безнадёжных",
+        "desc": "За работу с особо отсталыми оккультистами.",
+        "tier": "blood",
+        "icon": "☠️",
+        "secret": True,
+        "manual_only": True,
+        "counter_key": None,
+        "target": 1,
+        "title": "Говяжий ментор",
+        "no_easy": False,
+    },
+    {
         "id": "first_win",
         "order": 1,
         "name": "Первая кровь",
@@ -334,6 +348,21 @@ def get_title_meta(title_id: str | None) -> dict[str, str]:
 
 def get_title_label(title_id: str | None) -> str:
     return get_title_meta(title_id)["label"]
+
+
+def build_achievement_toast_item(achievement_id: str) -> dict[str, Any] | None:
+    aid = str(achievement_id or "").strip()
+    ach = ACHIEVEMENTS_BY_ID.get(aid)
+    if not ach:
+        return None
+    return {
+        "id": ach["id"],
+        "name": ach["name"],
+        "desc": ach["desc"],
+        "tier": ach["tier"],
+        "icon": ach["icon"],
+        "title": ach["title"],
+    }
 
 
 def build_player_achievements_payload(

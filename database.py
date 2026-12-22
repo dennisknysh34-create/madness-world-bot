@@ -320,6 +320,15 @@ class Database:
                 )
                 """,
                 "CREATE INDEX IF NOT EXISTS idx_friends_user ON player_friends(user_id)",
+                """
+                CREATE TABLE IF NOT EXISTS player_ach_notifications (
+                    id BIGSERIAL PRIMARY KEY,
+                    user_id BIGINT NOT NULL,
+                    achievement_id TEXT NOT NULL,
+                    created_at DOUBLE PRECISION NOT NULL
+                )
+                """,
+                "CREATE INDEX IF NOT EXISTS idx_ach_notif_user ON player_ach_notifications(user_id)",
             ]
 
             def _init_pg(cur: Any) -> None:
@@ -402,6 +411,15 @@ class Database:
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_friends_user ON player_friends(user_id);
+
+                CREATE TABLE IF NOT EXISTS player_ach_notifications (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    achievement_id TEXT NOT NULL,
+                    created_at REAL NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_ach_notif_user ON player_ach_notifications(user_id);
                 """
             )
             # Безопасная миграция старых SQLite-баз, созданных до добавления колонок
@@ -519,6 +537,53 @@ class Database:
 
         return self._run(_op)
 
+    def queue_achievement_notification(self, user_id: int, achievement_id: str) -> None:
+        if user_id <= 0 or not achievement_id:
+            return
+        aid = str(achievement_id).strip()
+        if not aid:
+            return
+        now = time.time()
+        chk_sql = self._q(
+            "SELECT 1 AS ok FROM player_ach_notifications WHERE user_id = ? AND achievement_id = ? LIMIT 1"
+        )
+        ins_sql = self._q(
+            "INSERT INTO player_ach_notifications (user_id, achievement_id, created_at) VALUES (?, ?, ?)"
+        )
+
+        def _op(cur: Any) -> None:
+            cur.execute(chk_sql, (user_id, aid))
+            if cur.fetchone():
+                return
+            cur.execute(ins_sql, (user_id, aid, now))
+
+        self._run(_op)
+
+    def pop_achievement_notifications(self, user_id: int) -> list[str]:
+        if user_id <= 0:
+            return []
+        sel_sql = self._q(
+            "SELECT id, achievement_id FROM player_ach_notifications WHERE user_id = ? ORDER BY id ASC"
+        )
+        del_sql = self._q("DELETE FROM player_ach_notifications WHERE user_id = ?")
+
+        def _op(cur: Any) -> list[str]:
+            cur.execute(sel_sql, (user_id,))
+            rows = cur.fetchall()
+            if not rows:
+                return []
+            cur.execute(del_sql, (user_id,))
+            out: list[str] = []
+            seen: set[str] = set()
+            for r in rows:
+                aid = str(r["achievement_id"] or "").strip()
+                if aid and aid not in seen:
+                    seen.add(aid)
+                    out.append(aid)
+            return out
+
+        return self._run(_op)
+
     def find_player_by_identifier(self, identifier: str) -> dict[str, Any] | None:
         raw = (identifier or "").strip()
         if not raw:
@@ -558,12 +623,14 @@ class Database:
             return False
         aid = str(achievement_id).strip()
         del_sql = self._q("DELETE FROM player_achievements WHERE user_id = ? AND achievement_id = ?")
+        del_notif_sql = self._q("DELETE FROM player_ach_notifications WHERE user_id = ? AND achievement_id = ?")
         clr_sql = self._q("UPDATE players SET title_id = '', updated_at = ? WHERE user_id = ? AND title_id = ?")
         now = time.time()
 
         def _op(cur: Any) -> bool:
             cur.execute(del_sql, (user_id, aid))
             removed = int(cur.rowcount or 0) > 0
+            cur.execute(del_notif_sql, (user_id, aid))
             cur.execute(clr_sql, (now, user_id, aid))
             return removed
 
