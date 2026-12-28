@@ -58,6 +58,7 @@ ART_SRC_DIR = WEB_DIR / "art"
 ART_OPT_DIR = WEB_DIR / "art_opt"
 MENTOR_SRC_DIR = WEB_DIR / "mentor"
 MENTOR_OPT_DIR = WEB_DIR / "mentor_opt"
+VIDEO_DIR = WEB_DIR / "video"
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 RAW_WEBAPP_URL = os.environ.get("WEBAPP_URL", "").strip().rstrip("/")
@@ -103,6 +104,7 @@ board_manifest: dict[str, str] = {}
 mentor_manifest: dict[str, str] = {}
 ambient_audio_url: str = ""
 sfx_manifest: dict[str, str] = {}
+intro_media: dict[str, str] = {}
 catalog_cards: list[dict[str, Any]] = []
 catalogs_by_ruleset: dict[str, list[dict[str, Any]]] = {}
 
@@ -312,6 +314,39 @@ def find_sfx_files() -> dict[str, str]:
     if result:
         logger.info("Загружено пользовательских SFX: %s", list(result.keys()))
     return result
+
+
+def find_intro_video() -> dict[str, str]:
+    """Ищет вступительный ролик intro.mp4/.webm и постер intro_poster.webp/.jpg/.png в web/video/ или web/."""
+    info: dict[str, str] = {}
+    search_dirs = [VIDEO_DIR, WEB_DIR]
+    for folder in search_dirs:
+        if not folder.exists():
+            continue
+        for ext in (".mp4", ".webm"):
+            cand = folder / f"intro{ext}"
+            if cand.exists() and cand.is_file():
+                rel = cand.relative_to(WEB_DIR).as_posix()
+                ver = int(cand.stat().st_mtime)
+                info["url"] = f"/static/{quote(rel)}?v={ver}"
+                break
+        if "url" in info:
+            break
+    if "url" in info:
+        for folder in search_dirs:
+            if not folder.exists():
+                continue
+            for ext in (".webp", ".jpg", ".jpeg", ".png"):
+                cand = folder / f"intro_poster{ext}"
+                if cand.exists() and cand.is_file():
+                    rel = cand.relative_to(WEB_DIR).as_posix()
+                    ver = int(cand.stat().st_mtime)
+                    info["poster"] = f"/static/{quote(rel)}?v={ver}"
+                    break
+            if "poster" in info:
+                break
+        logger.info("Найден вступительный ролик: %s", info)
+    return info
 
 
 def get_room_lock(code: str) -> asyncio.Lock:
@@ -634,6 +669,7 @@ async def handle_health(request: web.Request) -> web.Response:
             "db_ok": db_ok,
             "arts_loaded": len(art_manifest),
             "boards_loaded": len(board_manifest),
+            "intro_video_loaded": bool(intro_media.get("url")),
             "catalog_cards": len(catalog_cards),
             "missing_arts": [
                 c["card_id"] for c in catalog_cards if c["card_id"] not in art_manifest
@@ -653,6 +689,7 @@ async def handle_art_manifest(request: web.Request) -> web.Response:
             "rulesets": cards_db.RULESETS,
             "ambient_url": ambient_audio_url,
             "sfx_urls": sfx_manifest,
+            "intro_video": intro_media,
         }
     )
 
@@ -722,6 +759,7 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
             "rulesets": cards_db.RULESETS,
             "ambient_url": ambient_audio_url,
             "sfx_urls": sfx_manifest,
+            "intro_video": intro_media,
         }
     )
 
@@ -1954,13 +1992,14 @@ async def api_json_error_middleware(request: web.Request, handler: Any) -> web.S
 
 
 def create_app() -> web.Application:
-    global art_manifest, board_manifest, mentor_manifest, catalog_cards, catalogs_by_ruleset, ambient_audio_url, sfx_manifest
+    global art_manifest, board_manifest, mentor_manifest, catalog_cards, catalogs_by_ruleset, ambient_audio_url, sfx_manifest, intro_media
     art_manifest, board_manifest = optimize_assets()
     mentor_manifest = optimize_mentor_assets()
     catalogs_by_ruleset = load_catalogs_by_ruleset()
     catalog_cards = catalogs_by_ruleset.get(cards_db.DEFAULT_RULESET, [])
     ambient_audio_url = find_ambient_audio()
     sfx_manifest = find_sfx_files()
+    intro_media = find_intro_video()
 
     app = web.Application(middlewares=[api_json_error_middleware])
     app.on_startup.append(on_startup)
