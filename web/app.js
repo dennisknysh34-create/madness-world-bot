@@ -85,7 +85,7 @@
   function getSavedPlayMode() {
     try {
       const v = localStorage.getItem(PLAY_MODE_STORAGE_KEY) || "solo";
-      return v === "pvp" ? "pvp" : "solo";
+      return (v === "pvp" || v === "campaign") ? v : "solo";
     } catch (_) { return "solo"; }
   }
   function savePlayMode(mode) {
@@ -152,6 +152,10 @@
     tutorialProgress: { 1: false, 2: false, 3: false, completed: 0, total: 3 },
     mentorCollapsed: false,
     lastTutorialStepId: "",
+    campaignOverview: null,
+    campaignDiff: "normal",
+    campaignBriefActId: 1,
+    lastCampaignDialogSeq: 0,
     statsBreakdown: null,
     statsLoading: false,
     friends: [],
@@ -1101,7 +1105,180 @@
       btn.classList.toggle("active", btn.getAttribute("data-play-mode") === store.playMode);
     });
     if ($("mode-pane-solo")) $("mode-pane-solo").classList.toggle("hidden", store.playMode !== "solo");
+    if ($("mode-pane-campaign")) $("mode-pane-campaign").classList.toggle("hidden", store.playMode !== "campaign");
     if ($("mode-pane-pvp")) $("mode-pane-pvp").classList.toggle("hidden", store.playMode !== "pvp");
+    renderCampaignConsoleCard();
+  }
+
+  function renderCampaignConsoleCard() {
+    const ov = store.campaignOverview;
+    if (!ov) return;
+    if ($("cmp-console-title")) $("cmp-console-title").textContent = ov.title || "Протокол Седьмой Палаты";
+    const normD = Number(ov.normal_done || 0);
+    const nmD = Number(ov.nightmare_done || 0);
+    const tot = Number(ov.total_acts || 4);
+    if ($("cmp-console-prog")) {
+      $("cmp-console-prog").textContent = nmD > 0 ? `${normD}/${tot} · Кошмар ${nmD}/${tot}` : `${normD} / ${tot}`;
+    }
+    if ($("btn-open-campaign-lbl")) {
+      $("btn-open-campaign-lbl").textContent = normD > 0 ? "Продолжить главу" : "Начать главу I";
+    }
+  }
+
+  function renderCampaignModal() {
+    const ov = store.campaignOverview;
+    if (!ov) return;
+    if ($("cmp-modal-title")) $("cmp-modal-title").textContent = ov.title || "Протокол Седьмой Палаты";
+    if ($("cmp-modal-subtitle")) $("cmp-modal-subtitle").textContent = ov.subtitle || "";
+    if ($("cmp-modal-desc")) $("cmp-modal-desc").textContent = ov.description || "";
+    if ($("cmp-norm-cnt")) $("cmp-norm-cnt").textContent = `${ov.normal_done || 0}/${ov.total_acts || 4}`;
+    if ($("cmp-nm-cnt")) $("cmp-nm-cnt").textContent = `${ov.nightmare_done || 0}/${ov.total_acts || 4}`;
+
+    document.querySelectorAll("[data-cmp-diff]").forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-cmp-diff") === store.campaignDiff);
+    });
+
+    const listEl = $("cmp-acts-list");
+    if (!listEl) return;
+    const diff = store.campaignDiff;
+    const romans = { 1: "I", 2: "II", 3: "III", 4: "IV" };
+    listEl.innerHTML = (ov.acts || [])
+      .map((a) => {
+        const cfg = a[diff] || a.normal;
+        const unlocked = Boolean(cfg.unlocked);
+        const done = Boolean(cfg.completed);
+        const cls = [
+          "cmp-act-card",
+          diff === "nightmare" ? "is-nightmare" : "",
+          done ? "is-done" : "",
+          !unlocked ? "is-locked" : "",
+        ].filter(Boolean).join(" ");
+        const stCls = done ? "st-done" : unlocked ? "st-open" : "st-lock";
+        const stTxt = done ? "✓ Пройден" : unlocked ? `${cfg.boss_hp} HP` : "Закрыт";
+        const avatarInner = a.portrait_url
+          ? `<img src="${esc(a.portrait_url)}" alt="${esc(a.boss_name)}" />`
+          : `<span>${esc(a.boss_initials || "??")}</span>`;
+        return `
+          <button class="${cls}" data-cmp-act="${a.act_id}" type="button">
+            <div class="cmp-act-avatar">${avatarInner}</div>
+            <div class="cmp-act-body">
+              <div class="cmp-act-top">
+                <span class="cmp-act-num">Акт ${romans[a.act_id] || a.act_id} · ${esc(a.location_name)}</span>
+                <span class="cmp-act-state ${stCls}">${esc(stTxt)}</span>
+              </div>
+              <div class="cmp-act-boss">${esc(a.boss_name)}</div>
+              <div class="cmp-act-passive">${esc(cfg.passive_title)}: ${esc(cfg.passive_short)}</div>
+              ${!unlocked && cfg.lock_reason ? `<div class="cmp-act-lock-msg">${esc(cfg.lock_reason)}</div>` : ""}
+            </div>
+          </button>
+        `;
+      })
+      .join("");
+  }
+
+  async function openCampaignModal() {
+    if (store.campaignOverview) {
+      renderCampaignModal();
+    }
+    $("campaign-modal").classList.remove("hidden");
+    try {
+      const data = await api("/api/campaign");
+      if (data && data.campaign) {
+        store.campaignOverview = data.campaign;
+        renderCampaignConsoleCard();
+        renderCampaignModal();
+      }
+    } catch (_) {}
+  }
+
+  function openCampaignBriefing(actId) {
+    const ov = store.campaignOverview;
+    if (!ov || !Array.isArray(ov.acts)) return;
+    const act = ov.acts.find((a) => Number(a.act_id) === Number(actId));
+    if (!act) return;
+    const diff = store.campaignDiff;
+    const cfg = act[diff] || act.normal;
+    if (!cfg.unlocked) {
+      haptic("error");
+      showToast(cfg.lock_reason || "Этот акт пока закрыт", true);
+      return;
+    }
+
+    store.campaignBriefActId = Number(act.act_id);
+    const romans = { 1: "I", 2: "II", 3: "III", 4: "IV" };
+    if ($("cmp-brief-kicker")) $("cmp-brief-kicker").textContent = `Акт ${romans[act.act_id] || act.act_id} · ${act.location_name}`;
+    if ($("cmp-brief-boss")) $("cmp-brief-boss").textContent = act.boss_name;
+    if ($("cmp-brief-role")) $("cmp-brief-role").textContent = act.boss_title || "";
+    if ($("cmp-brief-hp")) $("cmp-brief-hp").textContent = `${cfg.boss_hp} HP`;
+    const diffPill = $("cmp-brief-diff-pill");
+    if (diffPill) {
+      diffPill.textContent = diff === "nightmare" ? "Кошмар" : "Обычная";
+      diffPill.classList.toggle("is-nm", diff === "nightmare");
+    }
+    if ($("cmp-brief-story")) $("cmp-brief-story").textContent = act.story_intro || "";
+    if ($("cmp-brief-passive-title")) $("cmp-brief-passive-title").textContent = cfg.passive_title || "";
+    if ($("cmp-brief-passive-desc")) $("cmp-brief-passive-desc").textContent = cfg.passive_desc || "";
+
+    const img = $("cmp-brief-img");
+    const init = $("cmp-brief-initials");
+    if (init) init.textContent = act.boss_initials || "??";
+    if (img && init) {
+      if (act.portrait_url) {
+        img.src = act.portrait_url;
+        img.classList.remove("hidden");
+        init.classList.add("hidden");
+      } else {
+        img.classList.add("hidden");
+        init.classList.remove("hidden");
+      }
+    }
+
+    $("campaign-brief-modal").classList.remove("hidden");
+  }
+
+  async function startCampaignAct(actId, diffOverride = null) {
+    if (store.busy) return;
+    store.busy = true;
+    const diff = diffOverride || store.campaignDiff || "normal";
+    try {
+      const data = await api("/api/rooms/create", {
+        method: "POST",
+        body: { mode: "campaign", act_id: Number(actId) || 1, difficulty: diff },
+      });
+      haptic("medium");
+      if ($("campaign-brief-modal")) $("campaign-brief-modal").classList.add("hidden");
+      if ($("campaign-modal")) $("campaign-modal").classList.add("hidden");
+      if ($("gameover-modal")) $("gameover-modal").classList.add("hidden");
+
+      store.roomCode = data.code;
+      store.inviteLink = "";
+      store.lastEventId = 0;
+      store.prevHandUids = new Set();
+      store.lastMarketUids = "";
+      store.lastHandUids = "";
+      store.prevSanity = { me: null, opp: null };
+      store.mentorCollapsed = false;
+      store.lastTutorialStepId = "";
+      store.lastCampaignDialogSeq = 0;
+
+      // Применяем атмосферный фон локации акта, если он загружен
+      const cmpInfo = data.state && data.state.campaign;
+      if (cmpInfo && cmpInfo.board_id && store.boards && store.boards[cmpInfo.board_id]) {
+        const bgEl = $("board-bg");
+        if (bgEl) {
+          bgEl.style.backgroundImage = `url("${store.boards[cmpInfo.board_id]}")`;
+          bgEl.classList.add("active");
+        }
+      }
+
+      showView("game");
+      await applyNewState(data.state, "", true);
+    } catch (err) {
+      haptic("error");
+      showToast(err.message, true);
+    } finally {
+      store.busy = false;
+    }
   }
 
   async function setPlayerTitle(titleId) {
@@ -1183,11 +1360,12 @@
     }
   }
 
-  function updateSanityMeter(who, val) {
+  function updateSanityMeter(who, val, maxVal) {
     const numEl = $(who === "me" ? "my-sanity" : "opp-sanity");
     const barEl = $(who === "me" ? "my-sanity-bar" : "opp-sanity-bar");
+    const denom = Math.max(50, Number(maxVal || 50));
     if (numEl) numEl.textContent = val;
-    if (barEl) barEl.style.width = `${Math.max(0, Math.min(100, (val / 50) * 100))}%`;
+    if (barEl) barEl.style.width = `${Math.max(0, Math.min(100, (val / denom) * 100))}%`;
   }
 
   /* ===================================================
@@ -1765,8 +1943,14 @@
     store.prevPool = { influence: 0, madness: 0, trash: 0, draw: 0, loot: 0 };
     store.mentorCollapsed = false;
     store.lastTutorialStepId = "";
+    store.lastCampaignDialogSeq = 0;
     clearTutorialHighlights();
-    if ($("mentor-hud")) $("mentor-hud").classList.add("hidden");
+    if ($("mentor-hud")) {
+      $("mentor-hud").classList.add("hidden");
+      $("mentor-hud").classList.remove("boss-mode", "boss-twist");
+    }
+    if ($("boss-passive-bar")) $("boss-passive-bar").classList.add("hidden");
+    applyBoard(false);
     showView("lobby");
 
     try {
@@ -1783,6 +1967,10 @@
       }
       if (data.tutorial_progress && typeof data.tutorial_progress === "object") {
         store.tutorialProgress = data.tutorial_progress;
+      }
+      if (data.campaign && typeof data.campaign === "object") {
+        store.campaignOverview = data.campaign;
+        renderCampaignConsoleCard();
       }
       if (typeof data.friends_count === "number") {
         store.friendsCount = data.friends_count;
@@ -1805,7 +1993,7 @@
         block.classList.remove("hidden");
         list.innerHTML = rooms
           .map((r) => {
-            const modeLabel = r.mode === "solo" ? "Против ИИ" : "Дуэль PvP";
+            const modeLabel = r.mode === "campaign" ? "Кампания" : r.mode === "solo" ? "Против ИИ" : "Дуэль PvP";
             let statusText = "Ожидание";
             let cls = "";
             if (r.status === "active") {
@@ -1973,18 +2161,22 @@
     const hasSac = Boolean(card.has_sacrifice);
 
     const classes = ["tcg-card", `f-${card.faction}`];
-    if (card.cost >= 6) classes.push("card-mythic");
+    if (card.is_curse) classes.push("card-curse");
+    else if (card.is_seal) classes.push("card-seal");
+    else if (card.cost >= 6) classes.push("card-mythic");
     if (opts.galleryMode) classes.push("gallery-card");
     if (opts.extraClass) classes.push(opts.extraClass);
     if (opts.selected) classes.push("selected");
     if (opts.animateEnter) classes.push("card-enter");
 
-    const costOrb = opts.showCost ? `<div class="tcg-cost-orb">${card.cost}</div>` : `<div></div>`;
+    const costOrb = (opts.showCost && !card.unbuyable) ? `<div class="tcg-cost-orb">${card.cost}</div>` : `<div></div>`;
     const rightBadges = [];
     if (card.type === "location") {
       rightBadges.push(`<div class="tcg-def-badge">${card.guardian ? ICONS.shield : ICONS.pillar}<span>${card.defense}</span></div>`);
     }
     if (!opts.galleryMode) {
+      if (card.is_curse) rightBadges.push(`<span class="tcg-micro-tag tag-curse">прокл.</span>`);
+      if (card.is_seal) rightBadges.push(`<span class="tcg-micro-tag tag-seal">печать</span>`);
       if (hasChoices) rightBadges.push(`<span class="tcg-micro-tag tag-or">или</span>`);
       if (hasSac) rightBadges.push(`<span class="tcg-micro-tag tag-sac">жертва</span>`);
     }
@@ -2454,7 +2646,9 @@
     const actionBtns = [];
     if (st && st.is_my_turn && st.me.pending_self_discard === 0) {
       if (context === "market") {
-        if (store.trashMode && card.cost <= 6) {
+        if (card.unbuyable) {
+          actionBtns.push(`<button class="btn btn-ghost btn-sm" disabled>Печать затмения · нельзя купить</button>`);
+        } else if (store.trashMode && card.cost <= 6) {
           actionBtns.push(`<button id="btn-modal-trash-market" class="btn btn-crimson btn-sm">Изгнать с рынка (очистка)</button>`);
         } else {
           const canBuy = st.pool.influence >= card.cost;
@@ -2467,6 +2661,8 @@
       } else if (context === "hand") {
         if (store.trashMode) {
           actionBtns.push(`<button id="btn-modal-trash" class="btn btn-crimson btn-sm">Изгнать карту навсегда</button>`);
+        } else if (card.unplayable) {
+          actionBtns.push(`<button class="btn btn-ghost btn-sm" disabled>Проклятие · изгоните или сбросьте прокруткой</button>`);
         } else if (choices.length >= 2) {
           choices.forEach((ch, idx) => {
             actionBtns.push(
@@ -2493,6 +2689,9 @@
     let baseHtml = "";
     if (effRows.length) {
       baseHtml += effRows.map((r) => `<div class="preview-eff-item">${r.icon}<span>${esc(r.full)}</span></div>`).join("");
+    }
+    if (card.custom_desc) {
+      baseHtml += `<div class="preview-eff-item" style="color:#f6e2b4;font-weight:500;">${esc(card.custom_desc)}</div>`;
     }
     if (choices.length >= 2) {
       baseHtml += choices
@@ -2701,6 +2900,41 @@
     const hud = $("mentor-hud");
     if (!hud) return;
 
+    const cmp = st && st.mode === "campaign" ? st.campaign : null;
+    if (cmp && st.status !== "finished" && cmp.dialog && cmp.dialog.text) {
+      const dlg = cmp.dialog;
+      const seq = Number(dlg.seq || 0);
+      if (seq > store.lastCampaignDialogSeq) {
+        store.lastCampaignDialogSeq = seq;
+        store.mentorCollapsed = false;
+      }
+      hud.classList.remove("hidden");
+      hud.classList.add("boss-mode");
+      hud.classList.toggle("boss-twist", dlg.tone === "twist");
+
+      const purl = dlg.portrait_url || cmp.portrait_url || "";
+      const initTxt = dlg.initials || cmp.boss_initials || "??";
+      if ($("mentor-fallback")) $("mentor-fallback").textContent = initTxt;
+      if ($("mentor-mini-fb")) $("mentor-mini-fb").textContent = initTxt;
+      applyMentorImg($("mentor-img"), $("mentor-fallback"), purl);
+      applyMentorImg($("mentor-mini-img"), $("mentor-mini-fb"), purl);
+
+      if ($("mentor-speaker")) $("mentor-speaker").textContent = dlg.speaker || cmp.boss_name;
+      if ($("mentor-title")) $("mentor-title").textContent = dlg.title || cmp.location_name;
+      if ($("mentor-text")) $("mentor-text").textContent = dlg.text;
+      if ($("mentor-mini-lbl")) $("mentor-mini-lbl").textContent = dlg.speaker || cmp.boss_name;
+
+      const expEl = $("mentor-expanded");
+      const miniEl = $("mentor-mini-btn");
+      if (expEl) expEl.classList.toggle("hidden", store.mentorCollapsed);
+      if (miniEl) miniEl.classList.toggle("hidden", !store.mentorCollapsed);
+      return;
+    }
+
+    hud.classList.remove("boss-mode", "boss-twist");
+    if ($("mentor-fallback")) $("mentor-fallback").textContent = "СБ";
+    if ($("mentor-mini-fb")) $("mentor-mini-fb").textContent = "СБ";
+
     const tut = st && st.mode === "tutorial" ? st.tutorial : null;
     if (!tut || st.status === "finished") {
       hud.classList.add("hidden");
@@ -2812,6 +3046,46 @@
         retryBtn.classList.toggle("hidden", won);
         if (!won) retryBtn.onclick = () => startTutorial(lid);
       }
+    } else if (st.mode === "campaign" && st.campaign) {
+      const cmp = st.campaign;
+      const aid = Number(cmp.act_id || 1);
+      const diff = cmp.difficulty || "normal";
+      const bossLine = (cmp.dialog && cmp.dialog.text) || "";
+      $("gameover-title").textContent = won
+        ? (aid === 4 ? "Глава I пройдена!" : `Акт ${aid} пройден!`)
+        : "Рассудок сломлен";
+      $("gameover-desc").textContent = won
+        ? (cmp.story_outro || `Вы одолели босса «${cmp.boss_name}».`)
+        : (bossLine || `«${cmp.boss_name}» остановил вас в локации «${cmp.location_name}».`);
+
+      if (debriefEl) {
+        if (won && bossLine) {
+          debriefEl.innerHTML = `
+            <div class="go-debrief-title">${esc(cmp.boss_name)}</div>
+            <div class="go-debrief-advice">«${esc(bossLine)}»</div>
+          `;
+          debriefEl.classList.remove("hidden");
+        } else {
+          debriefEl.innerHTML = "";
+          debriefEl.classList.add("hidden");
+        }
+      }
+
+      if (nextBtn) {
+        const canNext = won && Boolean(cmp.has_next_act) && diff === "normal";
+        nextBtn.classList.toggle("hidden", !canNext);
+        if (canNext) {
+          nextBtn.textContent = `Перейти к Акту ${aid + 1} →`;
+          nextBtn.onclick = () => startCampaignAct(aid + 1, "normal");
+        }
+      }
+      if (retryBtn) {
+        retryBtn.classList.toggle("hidden", won);
+        if (!won) {
+          retryBtn.textContent = "Попробовать снова";
+          retryBtn.onclick = () => startCampaignAct(aid, diff);
+        }
+      }
     } else {
       $("gameover-title").textContent = won ? "Победа!" : "Поражение";
       $("gameover-desc").textContent = won
@@ -2840,6 +3114,17 @@
     $("waiting-box").classList.toggle("hidden", !isWaiting);
     if (isWaiting) $("wait-code").textContent = st.code;
 
+    const bpBar = $("boss-passive-bar");
+    if (bpBar) {
+      const cmp = st.mode === "campaign" ? st.campaign : null;
+      bpBar.classList.toggle("hidden", !cmp);
+      if (cmp) {
+        bpBar.classList.toggle("phase-2", Number(cmp.phase || 1) >= 2);
+        if ($("boss-passive-title")) $("boss-passive-title").textContent = cmp.passive_title || "Босс";
+        if ($("boss-passive-short")) $("boss-passive-short").textContent = cmp.passive_short || "";
+      }
+    }
+
     // 1. Соперник
     const renderHudTitle = (elId, p) => {
       const el = $(elId);
@@ -2859,7 +3144,7 @@
     if (st.opponent) {
       $("opp-name").textContent = st.opponent.name;
       renderHudTitle("opp-title-chip", st.opponent);
-      updateSanityMeter("opp", st.opponent.sanity);
+      updateSanityMeter("opp", st.opponent.sanity, st.opponent.max_sanity || 50);
       $("opp-counts").textContent = `К:${st.opponent.deck_count} · Р:${st.opponent.hand_count} · С:${st.opponent.discard_count}`;
 
       const atkBtn = $("btn-attack-player");
@@ -2941,7 +3226,7 @@
     const af = st.active_factions || {};
     const marketItems = (st.market || []).map((card) => {
       let extra = "";
-      if (st.is_my_turn && pendingDiscard === 0) {
+      if (st.is_my_turn && pendingDiscard === 0 && !card.unbuyable) {
         if (store.trashMode && card.cost <= 6) extra = "trash-target";
         else if (st.pool.influence >= card.cost) extra = "affordable";
       }
@@ -3079,7 +3364,7 @@
       )
       .join("");
 
-    const hasSimpleInHand = (st.me.hand || []).some((c) => !(c.choices && c.choices.length >= 2));
+    const hasSimpleInHand = (st.me.hand || []).some((c) => !c.unplayable && !(c.choices && c.choices.length >= 2));
     const canPlayAll = st.is_my_turn && pendingDiscard === 0 && !store.trashMode && hasSimpleInHand;
     $("btn-play-all").classList.toggle("hidden", !canPlayAll);
 
@@ -3105,7 +3390,7 @@
     // 6. Моя рука и HUD (с плавным входом новых карт)
     $("my-name").textContent = st.me.name;
     renderHudTitle("my-title-chip", st.me);
-    updateSanityMeter("me", st.me.sanity);
+    updateSanityMeter("me", st.me.sanity, st.me.max_sanity || 50);
     $("my-deck-cnt").textContent = st.me.deck_count;
     $("my-discard-cnt").textContent = st.me.discard_count;
     $("my-exiled-cnt").textContent = st.me.exiled_count;
@@ -3279,7 +3564,8 @@
   $("play-mode-switch").onclick = (e) => {
     const btn = e.target.closest("[data-play-mode]");
     if (!btn) return;
-    const mode = btn.getAttribute("data-play-mode") === "pvp" ? "pvp" : "solo";
+    const rawM = btn.getAttribute("data-play-mode") || "solo";
+    const mode = (rawM === "pvp" || rawM === "campaign") ? rawM : "solo";
     if (mode !== store.playMode) {
       store.playMode = mode;
       savePlayMode(mode);
@@ -3287,6 +3573,47 @@
       syncPlayModeUI();
     }
   };
+
+  if ($("btn-open-campaign")) {
+    $("btn-open-campaign").onclick = () => { haptic("light"); openCampaignModal(); };
+  }
+  if ($("btn-close-campaign")) {
+    $("btn-close-campaign").onclick = () => $("campaign-modal").classList.add("hidden");
+  }
+  if ($("cmp-diff-switch")) {
+    $("cmp-diff-switch").onclick = (e) => {
+      const btn = e.target.closest("[data-cmp-diff]");
+      if (!btn) return;
+      const d = btn.getAttribute("data-cmp-diff") === "nightmare" ? "nightmare" : "normal";
+      if (d !== store.campaignDiff) {
+        store.campaignDiff = d;
+        haptic("light");
+        renderCampaignModal();
+      }
+    };
+  }
+  if ($("cmp-acts-list")) {
+    $("cmp-acts-list").onclick = (e) => {
+      const card = e.target.closest("[data-cmp-act]");
+      if (!card) return;
+      haptic("light");
+      openCampaignBriefing(Number(card.getAttribute("data-cmp-act")) || 1);
+    };
+  }
+  if ($("btn-close-cmp-brief")) {
+    $("btn-close-cmp-brief").onclick = () => $("campaign-brief-modal").classList.add("hidden");
+  }
+  if ($("btn-start-cmp-act")) {
+    $("btn-start-cmp-act").onclick = () => startCampaignAct(store.campaignBriefActId, store.campaignDiff);
+  }
+  if ($("boss-passive-bar")) {
+    $("boss-passive-bar").onclick = () => {
+      const cmp = store.game && store.game.campaign;
+      if (!cmp) return;
+      haptic("light");
+      showToast(`${cmp.passive_title}: ${cmp.passive_desc}`);
+    };
+  }
 
   $("bot-diff-bar").onclick = (e) => {
     const btn = e.target.closest("[data-bot-diff]");
@@ -3739,6 +4066,11 @@
       return;
     }
 
+    if (card.unplayable) {
+      openCardModal(card, "hand");
+      return;
+    }
+
     if (store.selectedHandUid === uid) {
       triggerPlayCard(card);
       return;
@@ -3869,12 +4201,13 @@
     const oppLocs = (st.opponent && st.opponent.locations) || [];
     const exiledTurn = st.exiled_this_turn || [];
 
-    // 1. Неразыгранные карты в руке
-    if (hand.length > 0) {
+    // 1. Неразыгранные карты в руке (проклятия не считаем неразыгранными)
+    const playableHand = hand.filter((c) => !c.unplayable);
+    if (playableHand.length > 0) {
       warnings.push({
         icon: ICONS.cards,
         high: true,
-        text: `В руке остались неразыгранные карты: ${hand.length} шт.`,
+        text: `В руке остались неразыгранные карты: ${playableHand.length} шт.`,
       });
     }
 
@@ -3891,7 +4224,7 @@
     // 2. Непотраченное Влияние (только если реально хватает на карту с рынка или Послушника!)
     const inf = pool.influence || 0;
     if (inf > 0) {
-      const affordableMarket = market.filter((c) => (c.cost || 0) <= inf);
+      const affordableMarket = market.filter((c) => !c.unbuyable && (c.cost || 0) <= inf);
       const stapleCost = (st.staple && st.staple.cost) || 2;
       if (affordableMarket.length > 0) {
         const bestName = affordableMarket.reduce((a, b) => ((b.cost || 0) > (a.cost || 0) ? b : a)).name;

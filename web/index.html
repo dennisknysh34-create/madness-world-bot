@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Philosopher:wght@700&family=Rubik+Wet+Paint&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=31" />
+  <link rel="stylesheet" href="/static/style.css?v=32" />
 </head>
 <body>
   <!-- Фиксированный фон поля боя -->
@@ -140,14 +140,18 @@
 
           <!-- ЕДИНАЯ КОНСОЛЬ ЗАПУСКА ПАРТИИ -->
           <div class="play-console">
-            <div class="mode-switch" id="play-mode-switch" role="tablist" aria-label="Режим игры">
+            <div class="mode-switch mode-switch-3" id="play-mode-switch" role="tablist" aria-label="Режим игры">
               <button class="mode-tab active" data-play-mode="solo" type="button">
                 <span class="btn-ico" data-icon="bot"></span>
-                <span>Против ИИ</span>
+                <span>ИИ</span>
+              </button>
+              <button class="mode-tab" data-play-mode="campaign" type="button">
+                <span class="btn-ico" data-icon="book"></span>
+                <span>Кампания</span>
               </button>
               <button class="mode-tab" data-play-mode="pvp" type="button">
                 <span class="btn-ico" data-icon="swords"></span>
-                <span>Дуэль 1 на 1</span>
+                <span>Дуэль</span>
               </button>
             </div>
 
@@ -163,6 +167,22 @@
               <button id="btn-create-solo" class="btn btn-eldritch btn-play-primary" type="button">
                 <span class="btn-ico" data-icon="play"></span>
                 <span>В бой</span>
+              </button>
+            </div>
+
+            <!-- Режим: Сюжетная кампания -->
+            <div id="mode-pane-campaign" class="mode-pane hidden">
+              <div class="cmp-console-card">
+                <div class="cmp-console-top">
+                  <span class="cmp-console-kicker">Глава I · Аркхэм 1927</span>
+                  <span id="cmp-console-prog" class="cmp-console-prog">0 / 4</span>
+                </div>
+                <div class="cmp-console-title" id="cmp-console-title">Протокол Седьмой Палаты</div>
+                <div class="cmp-console-sub" id="cmp-console-sub">4 босса с особыми правилами · Обычная и Кошмар</div>
+              </div>
+              <button id="btn-open-campaign" class="btn btn-gold-outline btn-play-primary cmp-open-btn" type="button">
+                <span class="btn-ico" data-icon="book"></span>
+                <span id="btn-open-campaign-lbl">Открыть главу</span>
               </button>
             </div>
 
@@ -377,6 +397,13 @@
           </div>
         </div>
 
+        <!-- Пассивка босса кампании -->
+        <button id="boss-passive-bar" class="boss-passive-bar hidden" type="button">
+          <span class="bp-badge" id="boss-passive-title">Босс</span>
+          <span class="bp-short" id="boss-passive-short"></span>
+          <span class="bp-info-ico">?</span>
+        </button>
+
         <!-- Локации и сыгранные карты соперника прямо на открытом поле -->
         <div id="opp-board-lane" class="board-lane opp-lane empty-lane">
           <div id="opp-locations" class="locs-inline"></div>
@@ -533,6 +560,77 @@
         </button>
       </div>
     </section>
+
+    <!-- МОДАЛКА: КАРТА КАМПАНИИ (ГЛАВА I) -->
+    <div id="campaign-modal" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-sheet campaign-sheet">
+        <div class="modal-header sticky-header">
+          <div>
+            <div class="cmp-modal-eyebrow" id="cmp-modal-subtitle">Аркхэм · Ночь затмения · 1927</div>
+            <h3 id="cmp-modal-title">Протокол Седьмой Палаты</h3>
+          </div>
+          <button id="btn-close-campaign" class="icon-btn icon-btn-sm">✕</button>
+        </div>
+
+        <p id="cmp-modal-desc" class="cmp-modal-desc"></p>
+
+        <div class="cmp-diff-switch" id="cmp-diff-switch" role="tablist" aria-label="Сложность кампании">
+          <button class="cmp-diff-btn active" data-cmp-diff="normal" type="button">
+            <span>Обычная</span>
+            <span id="cmp-norm-cnt" class="cmp-diff-cnt">0/4</span>
+          </button>
+          <button class="cmp-diff-btn cmp-diff-nm" data-cmp-diff="nightmare" type="button">
+            <span>Кошмар</span>
+            <span id="cmp-nm-cnt" class="cmp-diff-cnt">0/4</span>
+          </button>
+        </div>
+
+        <div id="cmp-acts-list" class="cmp-acts-list"></div>
+      </div>
+    </div>
+
+    <!-- МОДАЛКА: БРИФИНГ АКТА ПЕРЕД БОЕМ -->
+    <div id="campaign-brief-modal" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-sheet cmp-brief-sheet">
+        <div class="modal-header sticky-header">
+          <div>
+            <div class="cmp-modal-eyebrow" id="cmp-brief-kicker">Акт I · Закрытая палата</div>
+            <h3 id="cmp-brief-boss">Доктор Артур Вэнс</h3>
+          </div>
+          <button id="btn-close-cmp-brief" class="icon-btn icon-btn-sm">✕</button>
+        </div>
+
+        <div class="cmp-brief-hero">
+          <div class="cmp-brief-avatar" id="cmp-brief-avatar">
+            <img id="cmp-brief-img" class="hidden" alt="" />
+            <span id="cmp-brief-initials">АВ</span>
+          </div>
+          <div class="cmp-brief-meta">
+            <div id="cmp-brief-role" class="cmp-brief-role"></div>
+            <div class="cmp-brief-pills">
+              <span id="cmp-brief-hp" class="cmp-hp-pill">45 HP</span>
+              <span id="cmp-brief-diff-pill" class="cmp-mode-pill">Обычная</span>
+            </div>
+          </div>
+        </div>
+
+        <div id="cmp-brief-story" class="cmp-brief-story"></div>
+
+        <div class="cmp-brief-passive">
+          <div class="cmp-bp-label">Особое правило · <strong id="cmp-brief-passive-title"></strong></div>
+          <p id="cmp-brief-passive-desc"></p>
+        </div>
+
+        <div class="cmp-brief-actions">
+          <button id="btn-start-cmp-act" class="btn btn-eldritch btn-play-primary" type="button">
+            <span class="btn-ico" data-icon="play"></span>
+            <span>Начать бой</span>
+          </button>
+        </div>
+      </div>
+    </div>
 
     <!-- МОДАЛКА: ПРОФИЛЬ ИГРОКА TELEGRAM -->
     <div id="profile-modal" class="modal hidden">
@@ -908,9 +1006,9 @@
     </div>
   </div>
 
-  <script src="/static/card_art.js?v=31"></script>
-  <script src="/static/settings.js?v=31"></script>
-  <script src="/static/audio.js?v=31"></script>
-  <script src="/static/app.js?v=31"></script>
+  <script src="/static/card_art.js?v=32"></script>
+  <script src="/static/settings.js?v=32"></script>
+  <script src="/static/audio.js?v=32"></script>
+  <script src="/static/app.js?v=32"></script>
 </body>
 </html>

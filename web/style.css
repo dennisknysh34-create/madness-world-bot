@@ -4815,3 +4815,433 @@ body.app-paused .intro-start-btn {
   transform: scaleX(0);
   will-change: transform;
 }
+
+/* ============================================================================
+   v32: СЮЖЕТНАЯ КАМПАНИЯ (ГЛАВА I: ПРОТОКОЛ СЕДЬМОЙ ПАЛАТЫ)
+   ============================================================================ */
+.mode-switch-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+.mode-switch-3 .mode-tab {
+  padding: 8px 4px;
+  font-size: 11.5px;
+  gap: 4px;
+}
+.mode-tab[data-play-mode="campaign"].active {
+  background: rgba(214, 174, 99, 0.2);
+  border-color: rgba(214, 174, 99, 0.68);
+  color: #fff2d2;
+  box-shadow: 0 0 12px rgba(214, 174, 99, 0.2);
+}
+
+.cmp-console-card {
+  background: linear-gradient(145deg, rgba(22, 18, 30, 0.9), rgba(10, 14, 20, 0.94));
+  border: 1px solid rgba(214, 174, 99, 0.34);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.cmp-console-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+.cmp-console-kicker {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.7px;
+  color: rgba(214, 174, 99, 0.9);
+}
+.cmp-console-prog {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(214, 174, 99, 0.16);
+  border: 1px solid rgba(214, 174, 99, 0.45);
+  color: #f8e2b0;
+}
+.cmp-console-title {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  color: #fff4da;
+}
+.cmp-console-sub {
+  font-size: 11px;
+  color: var(--text-dim);
+  margin-top: 2px;
+}
+
+.campaign-sheet {
+  max-width: 440px;
+}
+.cmp-modal-eyebrow {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  color: rgba(214, 174, 99, 0.88);
+  margin-bottom: 2px;
+}
+.cmp-modal-desc {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-dim);
+  margin-bottom: 11px;
+}
+
+.cmp-diff-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  margin-bottom: 12px;
+  border-radius: 11px;
+  background: rgba(5, 8, 12, 0.84);
+  border: 1px solid var(--border);
+}
+.cmp-diff-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.cmp-diff-btn.active {
+  background: rgba(46, 196, 134, 0.18);
+  border-color: rgba(75, 227, 162, 0.56);
+  color: #e6fff5;
+}
+.cmp-diff-btn.cmp-diff-nm.active {
+  background: rgba(168, 22, 34, 0.3);
+  border-color: rgba(255, 76, 90, 0.72);
+  color: #ffdce0;
+  box-shadow: 0 0 12px rgba(224, 34, 48, 0.25);
+}
+.cmp-diff-cnt {
+  font-size: 10.5px;
+  font-weight: 800;
+  opacity: 0.85;
+}
+
+.cmp-acts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.cmp-act-card {
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 11px;
+  border-radius: 13px;
+  background: linear-gradient(145deg, rgba(16, 23, 33, 0.94), rgba(9, 13, 19, 0.96));
+  border: 1px solid rgba(214, 174, 99, 0.34);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.12s ease, border-color 0.15s ease;
+}
+.cmp-act-card:active:not(.is-locked) {
+  transform: scale(0.985);
+  border-color: var(--gold);
+}
+.cmp-act-card.is-done {
+  border-color: rgba(75, 227, 162, 0.62);
+  background: linear-gradient(145deg, rgba(13, 36, 32, 0.92), rgba(9, 14, 19, 0.96));
+}
+.cmp-act-card.is-nightmare:not(.is-locked) {
+  border-color: rgba(224, 70, 70, 0.55);
+  background: linear-gradient(145deg, rgba(36, 12, 18, 0.92), rgba(10, 12, 18, 0.96));
+}
+.cmp-act-card.is-locked {
+  opacity: 0.58;
+  border-color: rgba(147, 164, 181, 0.22);
+  cursor: not-allowed;
+}
+
+.cmp-act-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  flex-shrink: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 30% 25%, #243547 0%, #0b1118 85%);
+  border: 1.5px solid rgba(214, 174, 99, 0.52);
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  color: #f6e2b4;
+}
+.cmp-act-card.is-nightmare .cmp-act-avatar {
+  border-color: rgba(255, 86, 98, 0.72);
+  background: radial-gradient(circle at 30% 25%, #4a121b 0%, #10060a 85%);
+  color: #ffd0d5;
+}
+.cmp-act-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cmp-act-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.cmp-act-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.cmp-act-num {
+  font-size: 9.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.65px;
+  color: var(--gold);
+}
+.cmp-act-state {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  text-transform: uppercase;
+  letter-spacing: 0.35px;
+}
+.cmp-act-state.st-open { background: rgba(214, 174, 99, 0.18); border: 1px solid rgba(214, 174, 99, 0.55); color: #fff0c8; }
+.cmp-act-state.st-done { background: rgba(46, 196, 134, 0.22); border: 1px solid rgba(75, 227, 162, 0.65); color: #88f7c9; }
+.cmp-act-state.st-lock { background: rgba(147, 164, 181, 0.14); border: 1px solid rgba(147, 164, 181, 0.3); color: var(--text-dim); }
+
+.cmp-act-boss {
+  font-family: var(--font-display);
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #fff4da;
+  line-height: 1.15;
+}
+.cmp-act-passive {
+  font-size: 11px;
+  color: #bfd0df;
+  line-height: 1.28;
+}
+.cmp-act-lock-msg {
+  font-size: 10.5px;
+  color: #e69d9d;
+}
+
+/* Брифинг акта */
+.cmp-brief-sheet {
+  max-width: 400px;
+}
+.cmp-brief-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.cmp-brief-avatar {
+  width: 62px;
+  height: 62px;
+  border-radius: 14px;
+  flex-shrink: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 30% 25%, #2a3b4e 0%, #0b1118 85%);
+  border: 2px solid rgba(214, 174, 99, 0.68);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+  color: #f8e4b8;
+}
+.cmp-brief-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cmp-brief-meta {
+  flex: 1;
+  min-width: 0;
+}
+.cmp-brief-role {
+  font-size: 12px;
+  color: var(--text-dim);
+  margin-bottom: 6px;
+}
+.cmp-brief-pills {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.cmp-hp-pill {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(224, 70, 70, 0.2);
+  border: 1px solid rgba(255, 118, 118, 0.55);
+  color: #ffc2c2;
+}
+.cmp-mode-pill {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(46, 196, 134, 0.18);
+  border: 1px solid rgba(75, 227, 162, 0.55);
+  color: #88f7c9;
+}
+.cmp-mode-pill.is-nm {
+  background: rgba(168, 22, 34, 0.34);
+  border-color: rgba(255, 76, 90, 0.72);
+  color: #ffc6cc;
+}
+
+.cmp-brief-story {
+  background: rgba(6, 10, 14, 0.78);
+  border-left: 3px solid var(--gold);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #e4edf5;
+  font-style: italic;
+  margin-bottom: 10px;
+}
+.cmp-brief-passive {
+  background: rgba(18, 14, 24, 0.82);
+  border: 1px solid rgba(168, 110, 247, 0.42);
+  border-radius: 10px;
+  padding: 9px 11px;
+  margin-bottom: 14px;
+}
+.cmp-bp-label {
+  font-size: 11px;
+  color: #d6b8ff;
+  margin-bottom: 4px;
+}
+.cmp-bp-label strong { color: #f6e4ff; }
+.cmp-brief-passive p {
+  font-size: 11.8px;
+  line-height: 1.38;
+  color: #cdd9e5;
+}
+
+/* Полоса пассивки босса на игровом столе */
+.boss-passive-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 8px;
+  border-radius: 9px;
+  background: linear-gradient(90deg, rgba(38, 14, 26, 0.86), rgba(14, 18, 28, 0.84));
+  border: 1px solid rgba(214, 174, 99, 0.42);
+  color: #f4e6c8;
+  font-family: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+  touch-action: manipulation;
+  text-align: left;
+}
+.boss-passive-bar.phase-2 {
+  background: linear-gradient(90deg, rgba(78, 12, 24, 0.92), rgba(46, 14, 62, 0.9));
+  border-color: rgba(255, 92, 110, 0.78);
+  box-shadow: 0 0 12px rgba(224, 48, 68, 0.35);
+}
+.bp-badge {
+  font-size: 9.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: #ffd788;
+  flex-shrink: 0;
+}
+.bp-short {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #dfe9f2;
+  font-weight: 600;
+}
+.bp-info-ico {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  color: #f4e2bc;
+  font-size: 10px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* Оформление карт Проклятия и Печати затмения */
+.tcg-card.card-curse {
+  border-color: #d9466a;
+  border-style: dashed;
+  box-shadow: 0 0 12px rgba(217, 70, 106, 0.45), 0 8px 18px rgba(0, 0, 0, 0.78);
+}
+.tcg-card.card-seal {
+  border-color: #a86ef7;
+  filter: saturate(0.85) contrast(1.08);
+  box-shadow: 0 0 14px rgba(168, 110, 247, 0.42), 0 8px 18px rgba(0, 0, 0, 0.85);
+}
+.tcg-micro-tag.tag-curse {
+  background: rgba(196, 30, 62, 0.92);
+  color: #ffe2e8;
+}
+.tcg-micro-tag.tag-seal {
+  background: rgba(96, 42, 168, 0.92);
+  color: #f0e0ff;
+}
+
+/* Режим реплик босса внутри #mentor-hud */
+.mentor-hud.boss-mode .mentor-bubble {
+  border-color: rgba(224, 92, 92, 0.68);
+  background: linear-gradient(160deg, rgba(28, 14, 20, 0.96) 0%, rgba(11, 11, 16, 0.97) 100%);
+}
+.mentor-hud.boss-mode .mentor-bubble::before {
+  background: #1b0e14;
+  border-left-color: rgba(224, 92, 92, 0.68);
+  border-bottom-color: rgba(224, 92, 92, 0.68);
+}
+.mentor-hud.boss-mode .mentor-speaker {
+  color: #ff9c9c;
+}
+.mentor-hud.boss-mode .mentor-fallback {
+  border-color: #e05c5c;
+  background: radial-gradient(circle at 30% 25%, #4a1520 0%, #10060a 85%);
+}
+.mentor-hud.boss-twist .mentor-bubble {
+  border-color: rgba(186, 118, 255, 0.85);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.88), 0 0 18px rgba(168, 110, 247, 0.35);
+}
