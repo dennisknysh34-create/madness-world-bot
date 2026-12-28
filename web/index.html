@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Philosopher:wght@700&family=Rubik+Wet+Paint&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=28" />
+  <link rel="stylesheet" href="/static/style.css?v=31" />
 </head>
 <body>
   <!-- Фиксированный фон поля боя -->
@@ -45,6 +45,40 @@
   </div>
   <div id="toast" class="toast hidden"></div>
   <div id="ach-toast-host" class="ach-toast-host" aria-live="polite"></div>
+
+  <!-- КИНЕМАТОГРАФИЧЕСКОЕ ВСТУПЛЕНИЕ (ПЕРВЫЙ ВХОД + ПОВТОР ИЗ НАСТРОЕК) -->
+  <div id="intro-overlay" class="intro-overlay hidden" role="dialog" aria-modal="true" aria-label="Вступление">
+    <img id="intro-poster-bg" class="intro-poster-bg" alt="" />
+    <video id="intro-video" class="intro-video" playsinline webkit-playsinline preload="none"></video>
+    <div class="intro-vignette" aria-hidden="true"></div>
+
+    <div id="intro-gate" class="intro-gate">
+      <div class="intro-gate-top">
+        <div class="intro-sigil"><img src="/static/emblem.png?v=20" alt="Миры Безумия" /></div>
+        <div class="intro-eyebrow">Аркхэм · 1927</div>
+        <div class="intro-title">Миры Безумия</div>
+        <div class="intro-sub">Включите звук для полного погружения</div>
+      </div>
+      <div class="intro-gate-actions">
+        <button id="btn-intro-start" class="btn btn-eldritch intro-start-btn" type="button">
+          <span class="btn-ico" data-icon="play"></span>
+          <span>Войти в Аркхэм</span>
+        </button>
+        <button id="btn-intro-skip-gate" class="intro-skip-link" type="button">Пропустить вступление</button>
+      </div>
+    </div>
+
+    <div id="intro-controls" class="intro-controls hidden">
+      <div class="intro-top-bar">
+        <button id="btn-intro-mute" class="intro-ctrl-btn" type="button" aria-label="Звук">🔊</button>
+        <button id="btn-intro-skip" class="intro-ctrl-btn intro-ctrl-skip" type="button">Пропустить ⏩</button>
+      </div>
+      <div id="intro-loading" class="intro-loading hidden">Загрузка вступления...</div>
+      <div class="intro-progress-track" aria-hidden="true">
+        <div id="intro-progress-fill" class="intro-progress-fill"></div>
+      </div>
+    </div>
+  </div>
 
   <div id="app">
     <!-- ЭКРАН 1: СОВРЕМЕННОЕ ЛОББИ (ФИКСИРОВАННЫЙ TOPBAR + 4 ВКЛАДКИ + НИЖНИЙ ДОК) -->
@@ -858,14 +892,25 @@
               <span class="switch-slider"></span>
             </label>
           </div>
+
+          <div id="settings-intro-section" class="hidden">
+            <div class="settings-section-title">Вступление</div>
+            <div class="setting-group setting-row">
+              <div>
+                <div class="setting-title">Вступительный ролик</div>
+                <div class="setting-sub">Пересмотреть атмосферное интро Аркхэма</div>
+              </div>
+              <button id="btn-replay-intro" class="btn btn-ghost btn-sm" type="button">Смотреть</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
   </div>
 
-  <script src="/static/card_art.js?v=28"></script>
-  <script src="/static/settings.js?v=28"></script>
-  <script src="/static/audio.js?v=28"></script>
-  <script src="/static/app.js?v=28"></script>
+  <script src="/static/card_art.js?v=31"></script>
+  <script src="/static/settings.js?v=31"></script>
+  <script src="/static/audio.js?v=31"></script>
+  <script src="/static/app.js?v=31"></script>
 </body>
 </html>

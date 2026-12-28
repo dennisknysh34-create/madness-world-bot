@@ -11,6 +11,7 @@
   const CONFIRM_END_STORAGE_KEY = "cthulhu_confirm_end_v1";
   const PLAY_MODE_STORAGE_KEY = "cthulhu_play_mode_v1";
   const LEARN_NUDGE_STORAGE_KEY = "cthulhu_learn_nudge_v1";
+  const INTRO_SEEN_STORAGE_KEY = "cthulhu_intro_seen_v1";
 
   const BOT_DIFF_HINTS = {
     easy: "Спокойный ритм — идеально для первых партий",
@@ -142,6 +143,12 @@
     logModalState: null,
     logNewestFirst: true,
     mentor: {},
+    introVideo: { url: "", poster: "" },
+    introActive: false,
+    introPlaying: false,
+    introFading: false,
+    introResumeAudio: [],
+    introWatchdog: null,
     tutorialProgress: { 1: false, 2: false, 3: false, completed: 0, total: 3 },
     mentorCollapsed: false,
     lastTutorialStepId: "",
@@ -1704,6 +1711,14 @@
     }
     if (data.mentor && typeof data.mentor === "object") {
       store.mentor = { ...data.mentor };
+    }
+    if (data.intro_video && typeof data.intro_video === "object" && data.intro_video.url) {
+      store.introVideo = {
+        url: String(data.intro_video.url || ""),
+        poster: String(data.intro_video.poster || ""),
+      };
+      const sec = $("settings-intro-section");
+      if (sec) sec.classList.remove("hidden");
     }
     if (window.GameAudio) {
       if (data.ambient_url) window.GameAudio.setCustomAmbientUrl(data.ambient_url);
@@ -4058,13 +4073,256 @@
     };
   });
 
+  // ==========================================================================
+  // v31: КИНЕМАТОГРАФИЧЕСКОЕ ВСТУПЛЕНИЕ (ПЕРВЫЙ ВХОД + ПОВТОР ИЗ НАСТРОЕК)
+  // ==========================================================================
+  function hasSeenIntro() {
+    try {
+      return localStorage.getItem(INTRO_SEEN_STORAGE_KEY) === "1";
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function markIntroSeen() {
+    try {
+      localStorage.setItem(INTRO_SEEN_STORAGE_KEY, "1");
+    } catch (_) {}
+  }
+
+  function pauseBgAudioForIntro() {
+    store.introResumeAudio = [];
+    document.querySelectorAll("audio").forEach((el) => {
+      if (!el.paused) {
+        store.introResumeAudio.push(el);
+        try { el.pause(); } catch (_) {}
+      }
+    });
+  }
+
+  function resumeBgAudioAfterIntro() {
+    const list = store.introResumeAudio || [];
+    store.introResumeAudio = [];
+    list.forEach((el) => {
+      try { el.play().catch(() => {}); } catch (_) {}
+    });
+    if (window.GameAudio && typeof window.GameAudio.unlock === "function") {
+      try { window.GameAudio.unlock(); } catch (_) {}
+    }
+  }
+
+  function updateIntroMuteBtn() {
+    const btn = $("btn-intro-mute");
+    const vid = $("intro-video");
+    if (!btn || !vid) return;
+    btn.textContent = vid.muted ? "🔇" : "🔊";
+  }
+
+  function cleanupIntroVideo(vid) {
+    if (!vid) return;
+    try { vid.pause(); } catch (_) {}
+    vid.onplaying = null;
+    vid.ontimeupdate = null;
+    vid.onended = null;
+    vid.onerror = null;
+    vid.removeAttribute("src");
+    try { vid.load(); } catch (_) {}
+  }
+
+  function closeIntro(opts = {}) {
+    const { markSeen = true, immediate = false } = opts;
+    if (markSeen) markIntroSeen();
+    clearTimeout(store.introWatchdog);
+    store.introWatchdog = null;
+
+    const overlay = $("intro-overlay");
+    const vid = $("intro-video");
+    if (!overlay || overlay.classList.contains("hidden")) {
+      store.introActive = false;
+      store.introPlaying = false;
+      store.introFading = false;
+      return;
+    }
+
+    const finalize = () => {
+      cleanupIntroVideo(vid);
+      overlay.classList.add("hidden");
+      overlay.classList.remove("playing-active", "video-ready", "fading-out");
+      if ($("intro-controls")) $("intro-controls").classList.add("hidden");
+      if ($("intro-loading")) $("intro-loading").classList.add("hidden");
+      if ($("intro-progress-fill")) $("intro-progress-fill").style.transform = "scaleX(0)";
+      store.introActive = false;
+      store.introPlaying = false;
+      store.introFading = false;
+      resumeBgAudioAfterIntro();
+    };
+
+    if (immediate) {
+      finalize();
+      return;
+    }
+
+    if (store.introFading) return;
+    store.introFading = true;
+    overlay.classList.add("fading-out");
+    setTimeout(finalize, 520);
+  }
+
+  async function startIntroPlayback(isReplay = false) {
+    const overlay = $("intro-overlay");
+    const vid = $("intro-video");
+    const controls = $("intro-controls");
+    const loading = $("intro-loading");
+    const fill = $("intro-progress-fill");
+    if (!overlay || !vid || !store.introVideo || !store.introVideo.url) {
+      closeIntro({ markSeen: !isReplay, immediate: true });
+      return;
+    }
+
+    markIntroSeen();
+    pauseBgAudioForIntro();
+    store.introActive = true;
+    store.introPlaying = true;
+    store.introFading = false;
+
+    overlay.classList.add("playing-active");
+    overlay.classList.remove("fading-out", "video-ready");
+    if (controls) controls.classList.remove("hidden");
+    if (loading) loading.classList.remove("hidden");
+    if (fill) fill.style.transform = "scaleX(0)";
+
+    vid.muted = false;
+    vid.volume = 0.92;
+    vid.playsInline = true;
+    if (store.introVideo.poster) vid.poster = store.introVideo.poster;
+    vid.src = store.introVideo.url;
+    updateIntroMuteBtn();
+
+    clearTimeout(store.introWatchdog);
+    store.introWatchdog = setTimeout(() => {
+      if (store.introActive && !overlay.classList.contains("video-ready")) {
+        if (isReplay) showToast("Не удалось загрузить ролик", true);
+        closeIntro({ markSeen: true });
+      }
+    }, 12000);
+
+    vid.onplaying = () => {
+      clearTimeout(store.introWatchdog);
+      store.introWatchdog = null;
+      overlay.classList.add("video-ready");
+      if (loading) loading.classList.add("hidden");
+    };
+
+    vid.ontimeupdate = () => {
+      if (!vid.duration || !isFinite(vid.duration)) return;
+      const ratio = Math.min(1, Math.max(0, vid.currentTime / vid.duration));
+      if (fill) fill.style.transform = `scaleX(${ratio.toFixed(4)})`;
+      if (!store.introFading && vid.duration - vid.currentTime <= 0.65) {
+        closeIntro({ markSeen: true });
+      }
+    };
+
+    vid.onended = () => closeIntro({ markSeen: true });
+    vid.onerror = () => {
+      if (isReplay) showToast("Ошибка воспроизведения вступления", true);
+      closeIntro({ markSeen: true });
+    };
+
+    try {
+      await vid.play();
+    } catch (_) {
+      // Фолбэк для жёсткого WebView, если звук заблокировался
+      try {
+        vid.muted = true;
+        updateIntroMuteBtn();
+        await vid.play();
+      } catch (__) {
+        if (isReplay) showToast("Не удалось запустить ролик", true);
+        closeIntro({ markSeen: true, immediate: true });
+      }
+    }
+  }
+
+  function openIntro(opts = {}) {
+    const { immediate = false, isReplay = false } = opts;
+    const overlay = $("intro-overlay");
+    const posterBg = $("intro-poster-bg");
+    if (!overlay || !store.introVideo || !store.introVideo.url) return false;
+
+    store.introActive = true;
+    store.introPlaying = false;
+    store.introFading = false;
+
+    if (posterBg) {
+      if (store.introVideo.poster) {
+        posterBg.src = store.introVideo.poster;
+        posterBg.classList.remove("hidden");
+      } else {
+        posterBg.classList.add("hidden");
+      }
+    }
+
+    overlay.classList.remove("hidden", "fading-out", "playing-active", "video-ready");
+    if ($("intro-controls")) $("intro-controls").classList.add("hidden");
+    if ($("intro-loading")) $("intro-loading").classList.add("hidden");
+    if ($("intro-progress-fill")) $("intro-progress-fill").style.transform = "scaleX(0)";
+
+    if (immediate) {
+      startIntroPlayback(isReplay);
+    }
+    return true;
+  }
+
+  if ($("btn-intro-start")) {
+    $("btn-intro-start").onclick = () => {
+      haptic("medium");
+      startIntroPlayback(false);
+    };
+  }
+  if ($("btn-intro-skip-gate")) {
+    $("btn-intro-skip-gate").onclick = () => {
+      haptic("light");
+      closeIntro({ markSeen: true });
+    };
+  }
+  if ($("btn-intro-skip")) {
+    $("btn-intro-skip").onclick = () => {
+      haptic("light");
+      closeIntro({ markSeen: true });
+    };
+  }
+  if ($("btn-intro-mute")) {
+    $("btn-intro-mute").onclick = () => {
+      const vid = $("intro-video");
+      if (!vid) return;
+      haptic("light");
+      vid.muted = !vid.muted;
+      updateIntroMuteBtn();
+    };
+  }
+  if ($("btn-replay-intro")) {
+    $("btn-replay-intro").onclick = () => {
+      haptic("medium");
+      $("settings-modal").classList.add("hidden");
+      openIntro({ immediate: true, isReplay: true });
+    };
+  }
+
   document.addEventListener("visibilitychange", () => {
     document.body.classList.toggle("app-paused", document.hidden);
     if (document.hidden) {
       stopPreview3D();
-    } else if (!$("card-modal").classList.contains("hidden") && isCard3dEnabled()) {
-      const wrapEl = $("preview-art-card");
-      if (wrapEl) startPreview3D(wrapEl, wrapEl.classList.contains("card-mythic"));
+      if (store.introPlaying && $("intro-video")) {
+        try { $("intro-video").pause(); } catch (_) {}
+      }
+    } else {
+      if (store.introPlaying && $("intro-video") && !store.introFading) {
+        try { $("intro-video").play().catch(() => {}); } catch (_) {}
+      }
+      if (!$("card-modal").classList.contains("hidden") && isCard3dEnabled()) {
+        const wrapEl = $("preview-art-card");
+        if (wrapEl) startPreview3D(wrapEl, wrapEl.classList.contains("card-mythic"));
+      }
     }
   });
 
@@ -4081,6 +4339,10 @@
     let initialRoom = (urlParams.get("room") || "").trim().toUpperCase();
     if (!initialRoom && tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) {
       initialRoom = String(tg.initDataUnsafe.start_param).replace(/^join_/i, "").trim().toUpperCase();
+    }
+
+    if (!initialRoom && store.introVideo && store.introVideo.url && !hasSeenIntro()) {
+      openIntro({ immediate: false, isReplay: false });
     }
 
     await loadLobby();
