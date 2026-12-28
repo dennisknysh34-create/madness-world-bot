@@ -23,6 +23,7 @@ except ImportError:
 
 import achievements as ach_mod
 import cards_db
+import campaign as cmp_mod
 import tutorial as tut_mod
 from database import Database, STAT_BUCKET_LABELS, build_stats_breakdown
 from game_engine import (
@@ -59,6 +60,8 @@ ART_OPT_DIR = WEB_DIR / "art_opt"
 MENTOR_SRC_DIR = WEB_DIR / "mentor"
 MENTOR_OPT_DIR = WEB_DIR / "mentor_opt"
 VIDEO_DIR = WEB_DIR / "video"
+CAMPAIGN_SRC_DIR = WEB_DIR / "campaign"
+CAMPAIGN_OPT_DIR = WEB_DIR / "campaign_opt"
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 RAW_WEBAPP_URL = os.environ.get("WEBAPP_URL", "").strip().rstrip("/")
@@ -105,6 +108,8 @@ mentor_manifest: dict[str, str] = {}
 ambient_audio_url: str = ""
 sfx_manifest: dict[str, str] = {}
 intro_media: dict[str, str] = {}
+campaign_portraits: dict[str, str] = {}
+campaign_videos: dict[str, dict[str, str]] = {}
 catalog_cards: list[dict[str, Any]] = []
 catalogs_by_ruleset: dict[str, list[dict[str, Any]]] = {}
 
@@ -347,6 +352,72 @@ def find_intro_video() -> dict[str, str]:
                 break
         logger.info("Найден вступительный ролик: %s", info)
     return info
+
+
+def optimize_campaign_portraits() -> dict[str, str]:
+    """Сканирует web/campaign/ (boss_*.png/.webp/.jpg) и сжимает портреты боссов в WebP."""
+    result: dict[str, str] = {}
+    if not CAMPAIGN_SRC_DIR.exists():
+        return result
+    valid_exts = {".png", ".webp", ".jpg", ".jpeg"}
+    files = sorted(
+        (p for p in CAMPAIGN_SRC_DIR.iterdir() if p.is_file() and p.suffix.lower() in valid_exts),
+        key=lambda p: p.name.lower(),
+    )
+    if not files:
+        return result
+    if Image is not None and ImageOps is not None:
+        CAMPAIGN_OPT_DIR.mkdir(parents=True, exist_ok=True)
+    for src in files:
+        key = src.stem.lower()
+        src_mtime = int(src.stat().st_mtime)
+        if Image is not None and ImageOps is not None:
+            dst = CAMPAIGN_OPT_DIR / f"{key}.webp"
+            try:
+                if (not dst.exists()) or (dst.stat().st_mtime < src.stat().st_mtime):
+                    with Image.open(src) as img:
+                        img = ImageOps.exif_transpose(img)
+                        if img.mode not in ("RGB", "RGBA"):
+                            img = img.convert("RGBA")
+                        img.thumbnail((512, 640), Image.Resampling.LANCZOS)
+                        img.save(dst, format="WEBP", quality=84, method=4)
+                ver = int(dst.stat().st_mtime)
+                result[key] = f"/static/campaign_opt/{quote(dst.name)}?v={ver}"
+                continue
+            except Exception as exc:
+                logger.warning("Не удалось сжать портрет босса %s: %s", src.name, exc)
+        rel = src.relative_to(WEB_DIR).as_posix()
+        result[key] = f"/static/{quote(rel)}?v={src_mtime}"
+    if result:
+        logger.info("Загружено портретов боссов кампании: %s", list(result.keys()))
+    return result
+
+
+def find_campaign_videos() -> dict[str, dict[str, str]]:
+    """Ищет ролики актов (ch1_act1.mp4/.webm и т.д.) и постеры в web/video/."""
+    result: dict[str, dict[str, str]] = {}
+    if not VIDEO_DIR.exists():
+        return result
+    for act in cmp_mod.CHAPTER_1["acts"]:
+        vkey = str(act["video_key"])
+        entry: dict[str, str] = {}
+        for ext in (".mp4", ".webm"):
+            cand = VIDEO_DIR / f"{vkey}{ext}"
+            if cand.exists() and cand.is_file():
+                rel = cand.relative_to(WEB_DIR).as_posix()
+                entry["url"] = f"/static/{quote(rel)}?v={int(cand.stat().st_mtime)}"
+                break
+        if "url" in entry:
+            for ext in (".webp", ".jpg", ".jpeg", ".png"):
+                pcand = VIDEO_DIR / f"{vkey}_poster{ext}"
+                if pcand.exists() and pcand.is_file():
+                    rel = pcand.relative_to(WEB_DIR).as_posix()
+                    entry["poster"] = f"/static/{quote(rel)}?v={int(pcand.stat().st_mtime)}"
+                    break
+            result[vkey] = entry
+    if result:
+        logger.info("Найдены ролики кампании: %s", list(result.keys()))
+    return result
 
 
 def get_room_lock(code: str) -> asyncio.Lock:
@@ -599,6 +670,8 @@ def _attach_player_titles(public_state: dict[str, Any], raw_state: dict[str, Any
         opp["title_icon"] = ""
     if raw_state is not None and raw_state.get("mode") == "tutorial":
         public_state["tutorial"] = tut_mod.get_tutorial_payload(raw_state)
+    elif raw_state is not None and raw_state.get("mode") == "campaign":
+        public_state["campaign"] = cmp_mod.get_campaign_public_payload(raw_state, campaign_portraits)
     return public_state
 
 
@@ -610,6 +683,20 @@ def _pop_unseen_achievements(state: dict[str, Any], user_id: int) -> list[dict[s
 
 def process_match_progress(state: dict[str, Any], viewer_id: int) -> list[dict[str, Any]]:
     """Фиксирует финал партии (если завершилась) и проверяет достижения Balance 2.0."""
+    if state.get("mode") == "campaign":
+        if state.get("status") == "finished" and not state.get("stats_recorded"):
+            state["stats_recorded"] = True
+            winner_id = int(state.get("winner_id") or 0)
+            cmp = state.get("campaign") or {}
+            if winner_id > 0 and winner_id == int(viewer_id) and cmp:
+                cmp_mod.record_campaign_victory(
+                    db,
+                    winner_id,
+                    int(cmp.get("act_id", 1)),
+                    str(cmp.get("difficulty", "normal")),
+                )
+        return _pop_unseen_achievements(state, viewer_id)
+
     if state.get("mode") == "tutorial":
         if state.get("status") == "finished" and not state.get("stats_recorded"):
             state["stats_recorded"] = True
@@ -737,9 +824,11 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
                 item = ach_mod.build_achievement_toast_item(aid)
                 if item:
                     pending_toasts.append(item)
-        return st_row, stats_bd, ach_p, rooms, tut_prog, friends_cnt, pending_toasts
+        cmp_prog = cmp_mod.load_campaign_progress(db, uid)
+        cmp_ov = cmp_mod.build_campaign_overview(cmp_prog, campaign_portraits, campaign_videos)
+        return st_row, stats_bd, ach_p, rooms, tut_prog, friends_cnt, pending_toasts, cmp_ov
 
-    stats, stats_breakdown, ach_payload, active_rooms, tut_progress, friends_count, pending_toasts = await asyncio.to_thread(_load_bootstrap)
+    stats, stats_breakdown, ach_payload, active_rooms, tut_progress, friends_count, pending_toasts, campaign_overview = await asyncio.to_thread(_load_bootstrap)
     return json_ok(
         {
             "user": user,
@@ -748,6 +837,7 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
             "achievements": ach_payload,
             "newly_unlocked": pending_toasts,
             "tutorial_progress": tut_progress,
+            "campaign": campaign_overview,
             "friends_count": friends_count,
             "active_rooms": active_rooms,
             "bot_username": bot_info.get("username", ""),
@@ -764,6 +854,17 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
     )
 
 
+async def handle_campaign_overview(request: web.Request) -> web.Response:
+    user = authenticate_request(request)
+
+    def _load_cmp() -> dict[str, Any]:
+        prog = cmp_mod.load_campaign_progress(db, user["user_id"])
+        return cmp_mod.build_campaign_overview(prog, campaign_portraits, campaign_videos)
+
+    overview = await asyncio.to_thread(_load_cmp)
+    return json_ok({"campaign": overview})
+
+
 async def handle_create_room(request: web.Request) -> web.Response:
     user = authenticate_request(request)
     try:
@@ -772,21 +873,31 @@ async def handle_create_room(request: web.Request) -> web.Response:
         body = {}
 
     mode = str(body.get("mode", "solo")).strip().lower()
-    if mode not in ("solo", "pvp", "tutorial"):
+    if mode not in ("solo", "pvp", "tutorial", "campaign"):
         return json_err("Неверный режим игры.")
 
     difficulty = str(body.get("difficulty", "normal")).strip().lower()
-    if difficulty not in ("easy", "normal", "hard", "madness"):
+    if mode == "campaign":
+        difficulty = cmp_mod.normalize_campaign_diff(difficulty)
+    elif difficulty not in ("easy", "normal", "hard", "madness"):
         difficulty = "normal"
 
     lesson_id = tut_mod.normalize_lesson_id(body.get("lesson_id", 1))
+    act_id = cmp_mod.normalize_act_id(body.get("act_id", 1))
     ruleset = cards_db.normalize_ruleset(body.get("ruleset"))
 
-    def _create_sync() -> tuple[str, dict[str, Any]]:
+    def _create_sync() -> tuple[str, dict[str, Any] | None, str]:
         _sync_player_if_needed(user)
+        if mode == "campaign":
+            cprog = cmp_mod.load_campaign_progress(db, user["user_id"])
+            unlocked_ok, lock_msg = cmp_mod.is_act_unlocked(cprog, act_id, difficulty)
+            if not unlocked_ok:
+                return "", None, lock_msg or "Этот акт кампании ещё закрыт."
         new_code = generate_room_code()
         if mode == "tutorial":
             st = tut_mod.create_tutorial_state(new_code, lesson_id, user["user_id"], user["name"])
+        elif mode == "campaign":
+            st = cmp_mod.create_campaign_state(new_code, act_id, difficulty, user["user_id"], user["name"], ruleset=ruleset)
         else:
             st = create_game_state(
                 new_code,
@@ -798,9 +909,11 @@ async def handle_create_room(request: web.Request) -> web.Response:
             )
         db.create_room(new_code, mode, user["user_id"], st)
         pub = _attach_player_titles(get_public_state(st, user["user_id"]), st)
-        return new_code, pub
+        return new_code, pub, ""
 
-    code, public_state = await asyncio.to_thread(_create_sync)
+    code, public_state, create_err = await asyncio.to_thread(_create_sync)
+    if create_err or public_state is None:
+        return json_err(create_err or "Не удалось создать партию.", status=403)
     return json_ok(
         {
             "code": code,
@@ -1992,14 +2105,19 @@ async def api_json_error_middleware(request: web.Request, handler: Any) -> web.S
 
 
 def create_app() -> web.Application:
-    global art_manifest, board_manifest, mentor_manifest, catalog_cards, catalogs_by_ruleset, ambient_audio_url, sfx_manifest, intro_media
+    global art_manifest, board_manifest, mentor_manifest, catalog_cards, catalogs_by_ruleset, ambient_audio_url, sfx_manifest, intro_media, campaign_portraits, campaign_videos
     art_manifest, board_manifest = optimize_assets()
+    for cmp_cid, fb_cid in cmp_mod.get_campaign_art_fallbacks().items():
+        if cmp_cid not in art_manifest and fb_cid in art_manifest:
+            art_manifest[cmp_cid] = art_manifest[fb_cid]
     mentor_manifest = optimize_mentor_assets()
     catalogs_by_ruleset = load_catalogs_by_ruleset()
     catalog_cards = catalogs_by_ruleset.get(cards_db.DEFAULT_RULESET, [])
     ambient_audio_url = find_ambient_audio()
     sfx_manifest = find_sfx_files()
     intro_media = find_intro_video()
+    campaign_portraits = optimize_campaign_portraits()
+    campaign_videos = find_campaign_videos()
 
     app = web.Application(middlewares=[api_json_error_middleware])
     app.on_startup.append(on_startup)
@@ -2009,6 +2127,7 @@ def create_app() -> web.Application:
     app.router.add_get("/api/art-manifest", handle_art_manifest)
     app.router.add_get("/", handle_index)
     app.router.add_get("/api/bootstrap", handle_bootstrap)
+    app.router.add_get("/api/campaign", handle_campaign_overview)
     app.router.add_post("/api/profile/title", handle_set_title)
     app.router.add_get("/api/profile/stats", handle_profile_stats)
     app.router.add_get("/api/profile/recent_games", handle_recent_games)

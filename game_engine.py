@@ -47,7 +47,16 @@ def _ruleset(state: dict[str, Any]) -> str:
     return normalize_ruleset(state.get("ruleset"))
 
 
+def _campaign_mod() -> Any:
+    import campaign
+    return campaign
+
+
 def _card(state: dict[str, Any], card_id: str) -> dict[str, Any]:
+    if card_id.startswith("cmp_"):
+        cc = _campaign_mod().get_campaign_card(card_id)
+        if cc is not None:
+            return cc
     return get_card(card_id, _ruleset(state))
 
 
@@ -435,7 +444,8 @@ def _apply_effect(
         parts.append(f"+{eff['madness']} Урон")
     if eff.get("heal", 0) > 0:
         old_s = player["sanity"]
-        player["sanity"] = min(MAX_SANITY, player["sanity"] + eff["heal"])
+        san_cap = max(MAX_SANITY, int(player.get("max_sanity", MAX_SANITY)))
+        player["sanity"] = min(san_cap, player["sanity"] + eff["heal"])
         healed = player["sanity"] - old_s
         if healed > 0:
             totals["heal"] = int(totals.get("heal", 0)) + healed
@@ -516,6 +526,8 @@ def _record_exile(state: dict[str, Any], player: dict[str, Any], inst: dict[str,
     state["turn_flags"]["exiled"] = True
     state["exiled_this_turn"].append({"uid": inst["uid"], "card_id": inst["card_id"]})
     player["exiled_count"] += 1
+    if state.get("campaign"):
+        _campaign_mod().on_card_exiled(state, player)
 
 
 def play_card(
@@ -530,6 +542,8 @@ def play_card(
         raise GameError("Эта карта не найдена в вашей руке.")
 
     card = _card(state, player["hand"][idx]["card_id"])
+    if card.get("unplayable"):
+        raise GameError("Проклятие нельзя разыграть — изгоните его очисткой или сбросьте прокруткой.")
     choices = card.get("choices") or []
     if choices:
         if choice_idx is None or choice_idx not in range(len(choices)):
@@ -590,6 +604,8 @@ def play_card(
     )
 
     _check_triggers(state, player, opp)
+    if state.get("campaign"):
+        _campaign_mod().on_card_played(state, player, card)
     return state
 
 
@@ -607,7 +623,7 @@ def play_all_cards(state: dict[str, Any], user_id: int) -> dict[str, Any]:
         if not inst:
             continue
         card = _card(state, inst["card_id"])
-        if card.get("choices"):
+        if card.get("choices") or card.get("unplayable"):
             continue
         play_card(state, user_id, uid)
         played_any = True
@@ -719,6 +735,8 @@ def buy_market_card(state: dict[str, Any], user_id: int, uid: str) -> dict[str, 
 
     inst = state["market"][idx]
     card = _card(state, inst["card_id"])
+    if card.get("unbuyable"):
+        raise GameError("Эта печать блокирует слот Рынка — её нельзя купить.")
     if state["pool"]["influence"] < card["cost"]:
         raise GameError(f"Не хватает влияния: нужно {card['cost']}, есть {state['pool']['influence']}.")
 
@@ -767,6 +785,8 @@ def trash_card(state: dict[str, Any], user_id: int, zone: str, uid: str) -> dict
         if idx is None:
             raise GameError("Карта на рынке не найдена.")
         card = _card(state, state["market"][idx]["card_id"])
+        if card.get("unbuyable"):
+            raise GameError("Эту печать нельзя изгнать с Рынка.")
         if card["cost"] > MAX_EXILE_MARKET_COST:
             raise GameError(f"С рынка можно изгонять карты ценой {MAX_EXILE_MARKET_COST} или меньше.")
         removed = state["market"].pop(idx)
@@ -839,7 +859,9 @@ def destroy_opponent_location(state: dict[str, Any], user_id: int, uid: str) -> 
     card = _card(state, destroyed["card_id"])
     destroyed["hp"] = destroyed["max_hp"]
     destroyed["combo_triggered"] = False
-    opp["discard"].append(destroyed)
+    vanished = bool(state.get("campaign") and _campaign_mod().on_location_destroyed(state, opp, destroyed))
+    if not vanished:
+        opp["discard"].append(destroyed)
     state["pool"]["destroy_loc"] -= 1
     if player["user_id"] > 0:
         ps = _pstat(state, player["user_id"])
@@ -883,7 +905,9 @@ def attack_location(state: dict[str, Any], user_id: int, uid: str) -> dict[str, 
         destroyed = opp["locations"].pop(idx)
         destroyed["hp"] = destroyed["max_hp"]
         destroyed["combo_triggered"] = False
-        opp["discard"].append(destroyed)
+        vanished = bool(state.get("campaign") and _campaign_mod().on_location_destroyed(state, opp, destroyed))
+        if not vanished:
+            opp["discard"].append(destroyed)
         _add_log(state, f"{player['name']} разрушает локацию «{card['name']}» ({dmg} урона).")
         summary = f"Разрушено (-{dmg} урона)"
     else:
@@ -914,6 +938,8 @@ def attack_player(state: dict[str, Any], user_id: int) -> dict[str, Any]:
     opp_san_before = int(opp["sanity"])
     dmg = state["pool"]["madness"]
     state["pool"]["madness"] = 0
+    if state.get("campaign"):
+        dmg = _campaign_mod().on_before_player_damage(state, player, opp, dmg)
     opp["sanity"] = max(0, opp["sanity"] - dmg)
 
     if player["user_id"] > 0:
@@ -945,6 +971,10 @@ def attack_player(state: dict[str, Any], user_id: int) -> dict[str, Any]:
         state["winner_id"] = player["user_id"]
         state["win_reason"] = "sanity"
         _add_log(state, f"{player['name']} сводит соперника с ума и побеждает!")
+        if state.get("campaign"):
+            _campaign_mod().on_match_finished(state)
+    elif state.get("campaign"):
+        _campaign_mod().on_after_player_damage(state, opp)
 
     return state
 
@@ -995,11 +1025,20 @@ def _begin_next_turn(state: dict[str, Any]) -> None:
                     extra={"healed": healed},
                 )
     _check_triggers(state, player, opp)
+    if state.get("campaign") and state["status"] == "active":
+        _campaign_mod().on_turn_start(state, player, opp)
+        if state["status"] == "active":
+            _check_triggers(state, player, opp)
 
 
 def _finish_turn_cycle(state: dict[str, Any]) -> None:
     player = state["players"][state["active_idx"]]
     opp = state["players"][1 - state["active_idx"]]
+
+    if state.get("campaign") and state["status"] == "active":
+        _campaign_mod().on_turn_end(state, player, opp)
+        if state["status"] != "active":
+            return
 
     for loc in opp["locations"]:
         loc["hp"] = loc["max_hp"]
@@ -1218,6 +1257,8 @@ def _master_pick_discard_target(state: dict[str, Any], bot: dict[str, Any], huma
 
     def keep_val(inst: dict[str, Any]) -> float:
         c = _card(state, inst["card_id"])
+        if c.get("is_curse") or c.get("unplayable"):
+            return -100.0
         e = c.get("effect", {})
         v = (
             c["cost"] * 1.75
@@ -1276,7 +1317,7 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
             return True
         worst = _master_pick_discard_target(state, bot, human)
         wc = _card(state, worst["card_id"])
-        if wc["id"] in ("starter_follower", "starter_whisper"):
+        if wc.get("is_curse") or wc.get("unplayable") or wc["id"] in ("starter_follower", "starter_whisper"):
             return True
         if wc["id"] == STAPLE_CARD_ID and turn >= 5:
             return True
@@ -1345,7 +1386,8 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
 
             # 1. Тактический порядок розыгрыша руки:
             # локации -> генераторы (draw/trash/return/loot) -> сильные карты -> выборы «ИЛИ» -> слабые (чтобы слабые остались под прокрутку!)
-            if bot["hand"] and state["status"] == "active":
+            playable_m = [x for x in bot["hand"] if not _card(state, x["card_id"]).get("unplayable")]
+            if playable_m and state["status"] == "active":
                 def prio(item: dict[str, Any]) -> int:
                     c = _card(state, item["card_id"])
                     e = c.get("effect", {})
@@ -1359,7 +1401,7 @@ def _run_master_bot_turn(state: dict[str, Any]) -> None:
                         return 4
                     return 2
 
-                inst = min(bot["hand"], key=prio)
+                inst = min(playable_m, key=prio)
                 if prio(inst) >= 3 and _master_should_use_loot():
                     use_loot(state, uid)
                     _bot_resolve_self_discards(state, bot, human, "hard")
@@ -1771,7 +1813,8 @@ def _run_adaptive_easy_or_normal(state: dict[str, Any], diff: str) -> None:
                     continue
 
             # 1. Розыгрыш 1 карты с руки (на Обычном локации и утилиты до выборов/слабых)
-            if bot["hand"] and state["status"] == "active":
+            playable_n = [x for x in bot["hand"] if not _card(state, x["card_id"]).get("unplayable")]
+            if playable_n and state["status"] == "active":
                 def prio(item: dict[str, Any]) -> int:
                     c = _card(state, item["card_id"])
                     if c["type"] == "location":
@@ -1786,7 +1829,7 @@ def _run_adaptive_easy_or_normal(state: dict[str, Any], diff: str) -> None:
                             return 4
                     return 2
 
-                inst = min(bot["hand"], key=prio)
+                inst = min(playable_n, key=prio)
                 card = _card(state, inst["card_id"])
                 choices = card.get("choices") or []
                 choice_idx = None
@@ -2030,6 +2073,7 @@ def _fast_clone_player(p: dict[str, Any]) -> dict[str, Any]:
         "name": p["name"],
         "is_bot": p["is_bot"],
         "sanity": p["sanity"],
+        "max_sanity": p.get("max_sanity", STARTING_SANITY),
         "deck": [dict(x) for x in p["deck"]],
         "hand": [dict(x) for x in p["hand"]],
         "in_play": [dict(x) for x in p["in_play"]],
@@ -2068,6 +2112,7 @@ def _fast_clone_state(state: dict[str, Any]) -> dict[str, Any]:
         "players": [_fast_clone_player(p) for p in state["players"]],
         "log": [],
         "_sim": True,
+        **({"campaign": dict(state["campaign"])} if state.get("campaign") else {}),
     }
 
 
@@ -2568,6 +2613,8 @@ def _madness_best_buy_plans(
     m_items = []
     for m in market:
         c = _card(state, m["card_id"])
+        if c.get("unbuyable"):
+            continue
         sc = _madness_card_score(c, state, bot, human, my_p, opp_p, include_hate=True)
         m_items.append((m, c, sc))
 
@@ -2648,6 +2695,8 @@ def _madness_pick_discard_target(state: dict[str, Any], bot: dict[str, Any], hum
 
     def keep_val(inst: dict[str, Any]) -> float:
         c = _card(state, inst["card_id"])
+        if c.get("is_curse") or c.get("unplayable"):
+            return -100.0
         e = c.get("effect", {})
         v = (
             c["cost"] * 1.15
@@ -3429,7 +3478,7 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
 
     def _should_hold_draws_for_choices() -> bool:
         """Придерживаем трату добора/прокрутки до выборов «ИЛИ», если перетасовка колоды близко, а выборы откроют покупку 4+⚡."""
-        non_ch = [x for x in bot["hand"] if not _card(state, x["card_id"]).get("choices")]
+        non_ch = [x for x in bot["hand"] if not _card(state, x["card_id"]).get("choices") and not _card(state, x["card_id"]).get("unplayable")]
         if not _has_pure_draw_triggering_reshuffle(non_ch):
             return False
         ch_inf_cards = [
@@ -3522,7 +3571,7 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
         wc = _card(state, worst["card_id"])
         if returned_top[0] >= 2 and (wc["id"] in ("starter_follower", "starter_whisper", STAPLE_CARD_ID) or wc["cost"] < returned_top[0]):
             return True
-        if wc["id"] in ("starter_follower", "starter_whisper"):
+        if wc.get("is_curse") or wc.get("unplayable") or wc["id"] in ("starter_follower", "starter_whisper"):
             return True
         if my_p is None:
             my_p = _madness_deck_profile(state, bot, is_self=True)
@@ -3771,7 +3820,7 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
                     continue
 
             # C. Динамический розыгрыш карт без выбора «ИЛИ» с придерживанием слабых карт под trash и loot
-            non_choice = [x for x in bot["hand"] if not _card(state, x["card_id"]).get("choices")]
+            non_choice = [x for x in bot["hand"] if not _card(state, x["card_id"]).get("choices") and not _card(state, x["card_id"]).get("unplayable")]
             held_trash, held_loot = _hand_weak_to_hold(non_choice)
             held_all = held_trash | held_loot
             playable_now = [x for x in non_choice if x["uid"] not in held_all]
@@ -3848,7 +3897,12 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
                 sit = _madness_situation(state, bot, human, my_p, opp_p)
                 tz: str | None = None
                 tu: str | None = None
-                thin_seq = (
+                for z in ("hand", "discard"):
+                    found_curse = next((x for x in bot[z] if _card(state, x["card_id"]).get("is_curse")), None)
+                    if found_curse:
+                        tz, tu = z, found_curse["uid"]
+                        break
+                thin_seq = () if tu else (
                     ("starter_whisper", "starter_follower")
                     if (sit["role"] == "develop" and sit["horizon"] >= 4.8)
                     else ("starter_follower", "starter_whisper")
@@ -4134,7 +4188,7 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
             continue
         if not bot["hand"]:
             break
-        non_ch = [x for x in bot["hand"] if not _card(state, x["card_id"]).get("choices")]
+        non_ch = [x for x in bot["hand"] if not _card(state, x["card_id"]).get("choices") and not _card(state, x["card_id"]).get("unplayable")]
         if non_ch:
             play_card(state, uid, non_ch[0]["uid"])
             _madness_resolve_discards(state, bot, human)
@@ -4212,7 +4266,7 @@ def _run_madness_bot_turn(state: dict[str, Any]) -> None:
                 play_non_choice_and_utils(hold_draws=False)
                 resolve_choice_cards_exact(has_held_draws=False)
                 while state["status"] == "active" and bot["hand"]:
-                    non_ch2 = [y for y in bot["hand"] if not _card(state, y["card_id"]).get("choices")]
+                    non_ch2 = [y for y in bot["hand"] if not _card(state, y["card_id"]).get("choices") and not _card(state, y["card_id"]).get("unplayable")]
                     if non_ch2:
                         play_card(state, uid, non_ch2[0]["uid"])
                         _madness_resolve_discards(state, bot, human)
@@ -4382,6 +4436,11 @@ def _serialize_card(state: dict[str, Any], inst: dict[str, Any]) -> dict[str, An
         "sacrifice": card.get("sacrifice") or {},
         "has_sacrifice": _has_any_effect(card.get("sacrifice")),
         "combo_triggered": bool(inst.get("combo_triggered", False)),
+        "unplayable": bool(card.get("unplayable", False)),
+        "is_curse": bool(card.get("is_curse", False)),
+        "is_seal": bool(card.get("is_seal", False)),
+        "unbuyable": bool(card.get("unbuyable", False)),
+        "custom_desc": str(card.get("custom_desc") or ""),
     }
     if card["type"] == "location":
         data["hp"] = inst.get("hp", card["defense"])
@@ -4443,7 +4502,7 @@ def get_public_state(state: dict[str, Any], viewer_id: int) -> dict[str, Any]:
             "user_id": me["user_id"],
             "name": me["name"],
             "sanity": me["sanity"],
-            "max_sanity": MAX_SANITY,
+            "max_sanity": int(me.get("max_sanity", STARTING_SANITY)),
             "deck_count": len(me["deck"]),
             "discard_count": len(me["discard"]),
             "exiled_count": me["exiled_count"],
@@ -4459,7 +4518,7 @@ def get_public_state(state: dict[str, Any], viewer_id: int) -> dict[str, Any]:
                 "name": opp["name"],
                 "is_bot": opp["is_bot"],
                 "sanity": opp["sanity"],
-                "max_sanity": MAX_SANITY,
+                "max_sanity": int(opp.get("max_sanity", STARTING_SANITY)),
                 "deck_count": len(opp["deck"]),
                 "hand_count": len(opp["hand"]),
                 "discard_count": len(opp["discard"]),
