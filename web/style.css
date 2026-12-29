@@ -414,9 +414,7 @@ body.in-game #app {
   gap: 6px;
   padding: 5px 8px;
   border-radius: 12px;
-  background: rgba(8, 12, 18, 0.68);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background: rgba(8, 13, 20, 0.86);
   border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
 }
@@ -526,8 +524,7 @@ body.in-game #app {
   display: flex;
   align-items: center;
   gap: 6px;
-  background: rgba(10, 15, 22, 0.84);
-  backdrop-filter: blur(4px);
+  background: rgba(10, 15, 22, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-left: 3px solid var(--gold);
   border-radius: 9px;
@@ -695,6 +692,7 @@ body.in-game #app {
   display: flex;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
   scrollbar-width: none;
   padding: 4px 4px 6px;
 }
@@ -742,7 +740,7 @@ body.in-game #app {
   background: #080c10;
   border: 1.5px solid rgba(164, 187, 204, 0.36);
   box-shadow: 0 8px 18px rgba(0, 0, 0, 0.72), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
-  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease, border-color 0.18s ease;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
   aspect-ratio: 2 / 3;
 }
 
@@ -994,9 +992,7 @@ body.in-game #app {
   gap: 6px;
   padding: 5px 7px;
   border-radius: 12px;
-  background: rgba(9, 14, 21, 0.76);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background: rgba(9, 14, 21, 0.90);
   border: 1px solid var(--border-strong);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.52);
 }
@@ -3821,8 +3817,6 @@ body.no-card-fx .hud-title-chip.tier-pioneer::after {
   border-radius: 14px;
   padding: 8px 10px 9px 13px;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.82), inset 0 1px 0 rgba(255, 240, 200, 0.16);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
 }
 
 /* Комиксный хвостик облачка влево к профессору */
@@ -4813,6 +4807,8 @@ body.app-paused .intro-start-btn {
   background: linear-gradient(90deg, #9f79f7 0%, #d6ae63 100%);
   transform-origin: left center;
   transform: scaleX(0);
+}
+.intro-overlay.playing-active .intro-progress-fill {
   will-change: transform;
 }
 
@@ -5244,4 +5240,40 @@ body.app-paused .intro-start-btn {
 .mentor-hud.boss-twist .mentor-bubble {
   border-color: rgba(186, 118, 255, 0.85);
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.88), 0 0 18px rgba(168, 110, 247, 0.35);
+}
+
+/* ============================================================================
+   v32.1: ОТЗЫВЧИВОСТЬ ТАПОВ, ДИНАМИЧЕСКИЙ VIDEO-ХОСТ И ОШИБКИ КАМПАНИИ
+   ============================================================================ */
+body {
+  touch-action: manipulation;
+}
+
+.intro-video-host {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.tcg-card.is-sending {
+  opacity: 0.62;
+  transform: translateY(-22px) scale(1.04) !important;
+  pointer-events: none;
+}
+
+.cmp-error-box {
+  background: rgba(44, 14, 18, 0.78);
+  border: 1px solid rgba(224, 70, 70, 0.52);
+  border-radius: 12px;
+  padding: 13px 12px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.cmp-error-text {
+  font-size: 12px;
+  line-height: 1.4;
+  color: #ffd6d6;
 }

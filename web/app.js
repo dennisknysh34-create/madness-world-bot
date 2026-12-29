@@ -136,6 +136,8 @@
     replaying: false,
     skipReplayFlag: false,
     myEchoTimer: null,
+    myEchoExitTimer: null,
+    waitResolvers: [],
     longPressBlockUntil: 0,
     recentGames: [],
     recentGamesLoaded: false,
@@ -1179,6 +1181,8 @@
   async function openCampaignModal() {
     if (store.campaignOverview) {
       renderCampaignModal();
+    } else if ($("cmp-acts-list")) {
+      $("cmp-acts-list").innerHTML = `<div class="prof-recent-empty">Загрузка главы...</div>`;
     }
     $("campaign-modal").classList.remove("hidden");
     try {
@@ -1188,7 +1192,20 @@
         renderCampaignConsoleCard();
         renderCampaignModal();
       }
-    } catch (_) {}
+    } catch (err) {
+      if (!store.campaignOverview && $("cmp-acts-list")) {
+        const msg = (err && err.message) ? err.message : "Не удалось загрузить кампанию";
+        $("cmp-acts-list").innerHTML = `
+          <div class="cmp-error-box">
+            <div class="cmp-error-text">${esc(msg)}</div>
+            <button id="btn-retry-cmp-load" class="btn btn-gold-outline btn-sm" type="button">Повторить</button>
+          </div>
+        `;
+        if ($("btn-retry-cmp-load")) {
+          $("btn-retry-cmp-load").onclick = () => openCampaignModal();
+        }
+      }
+    }
   }
 
   function openCampaignBriefing(actId) {
@@ -1371,14 +1388,33 @@
   /* ===================================================
      ДВИЖОК АНИМАЦИЙ И ПОШАГОВОГО ПОВТОРА ХОДА СОПЕРНИКА
      =================================================== */
+  function wakeWaiters() {
+    const list = store.waitResolvers;
+    if (!list || list.length === 0) return;
+    store.waitResolvers = [];
+    for (let i = 0; i < list.length; i++) {
+      try { list[i](); } catch (_) {}
+    }
+  }
+
   function waitMs(ms) {
+    if (store.skipReplayFlag || ms <= 0) return Promise.resolve();
     return new Promise((resolve) => {
-      const start = Date.now();
-      const tick = () => {
-        if (store.skipReplayFlag || Date.now() - start >= ms) resolve();
-        else requestAnimationFrame(tick);
+      let done = false;
+      let tid = null;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        if (tid !== null) {
+          clearTimeout(tid);
+          tid = null;
+        }
+        const idx = store.waitResolvers.indexOf(finish);
+        if (idx !== -1) store.waitResolvers.splice(idx, 1);
+        resolve();
       };
-      requestAnimationFrame(tick);
+      store.waitResolvers.push(finish);
+      tid = setTimeout(finish, ms);
     });
   }
 
@@ -1443,6 +1479,7 @@
     if (!stage || !slot) return;
 
     clearTimeout(store.myEchoTimer);
+    clearTimeout(store.myEchoExitTimer);
     replayBar.classList.add("hidden");
     stage.classList.remove("blocking");
     stage.classList.remove("hidden");
@@ -1488,7 +1525,7 @@
       if (!store.replaying) {
         const inner = slot.firstElementChild;
         if (inner) inner.classList.add("exiting");
-        setTimeout(() => {
+        store.myEchoExitTimer = setTimeout(() => {
           if (!store.replaying) {
             stage.classList.add("hidden");
             slot.innerHTML = "";
@@ -1507,6 +1544,8 @@
     store.replaying = true;
     store.skipReplayFlag = false;
     clearTimeout(store.myEchoTimer);
+    clearTimeout(store.myEchoExitTimer);
+    cancelAllLongPresses();
 
     const stage = $("action-stage");
     const slot = $("stage-slot");
@@ -1926,6 +1965,10 @@
     stopPolling();
     store.skipReplayFlag = true;
     store.replaying = false;
+    wakeWaiters();
+    clearTimeout(store.myEchoTimer);
+    clearTimeout(store.myEchoExitTimer);
+    cancelAllLongPresses();
     if ($("replay-bar")) $("replay-bar").classList.add("hidden");
     $("action-stage").classList.remove("blocking");
     $("action-stage").classList.add("hidden");
@@ -2126,8 +2169,14 @@
 
   async function sendAction(payload) {
     if (store.busy || store.replaying || !store.roomCode) return;
+    cancelAllLongPresses();
     store.busy = true;
     document.body.classList.add("net-busy");
+    if (payload && payload.action === "play" && payload.uid) {
+      const escUid = window.CSS && CSS.escape ? CSS.escape(payload.uid) : String(payload.uid).replace(/"/g, "");
+      const cardEl = document.querySelector(`#my-hand [data-uid="${escUid}"]`);
+      if (cardEl) cardEl.classList.add("is-sending");
+    }
     try {
       const data = await api(`/api/rooms/${store.roomCode}/action`, {
         method: "POST",
@@ -2856,6 +2905,7 @@
   }
 
   function selectHandCardFast(uid) {
+    cancelAllLongPresses();
     store.selectedHandUid = uid;
     const handEl = $("my-hand");
     if (handEl) {
@@ -3235,6 +3285,7 @@
     const marketUids = marketItems.map((x) => x.card.uid).join("|");
     const marketWrap = $("market-cards");
     if (marketUids !== store.lastMarketUids || marketWrap.children.length !== marketItems.length) {
+      cancelAllLongPresses();
       store.lastMarketUids = marketUids;
       marketWrap.innerHTML = marketItems
         .map((x) => renderTcgCard(x.card, { showCost: true, extraClass: x.extra }))
@@ -3419,6 +3470,7 @@
 
     const nextHandUids = new Set(handArr.map((c) => c.uid));
     if (handUids !== store.lastHandUids || handWrap.children.length !== handMeta.length) {
+      cancelAllLongPresses();
       store.lastHandUids = handUids;
       let newCardCounter = 0;
       handWrap.innerHTML = handMeta
@@ -3465,55 +3517,111 @@
   }
 
   function findCardAnywhere(uid) {
+    if (!uid) return null;
     const st = store.game;
-    const pools = [
-      ...(store.catalog || []),
-      ...((window.CardArt && window.CardArt.SHOWCASE_CARDS) || []),
-      ...(st ? st.market || [] : []),
-      ...(st ? st.exiled_this_turn || [] : []),
-      ...(st && st.me ? st.me.hand || [] : []),
-      ...(st && st.me ? st.me.in_play || [] : []),
-      ...(st && st.me ? st.me.locations || [] : []),
-      ...(st && st.me ? st.me.discard || [] : []),
-      ...(st && st.opponent ? st.opponent.locations || [] : []),
-      ...(st && st.opponent ? st.opponent.in_play || [] : []),
-    ];
-    return pools.find((c) => c.uid === uid) || null;
+    const lists = st
+      ? [
+          st.me && st.me.hand,
+          st.market,
+          st.me && st.me.locations,
+          st.me && st.me.in_play,
+          st.opponent && st.opponent.locations,
+          st.opponent && st.opponent.in_play,
+          st.me && st.me.discard,
+          st.exiled_this_turn,
+          store.catalog,
+          window.CardArt && window.CardArt.SHOWCASE_CARDS,
+        ]
+      : [store.catalog, window.CardArt && window.CardArt.SHOWCASE_CARDS];
+    for (let i = 0; i < lists.length; i++) {
+      const arr = lists[i];
+      if (!arr || !arr.length) continue;
+      for (let j = 0; j < arr.length; j++) {
+        if (arr[j].uid === uid) return arr[j];
+      }
+    }
+    return null;
   }
 
+  const _longPressCancelers = [];
+  function cancelAllLongPresses() {
+    for (let i = 0; i < _longPressCancelers.length; i++) {
+      _longPressCancelers[i]();
+    }
+  }
+
+  function _hasBlockingModalOpen() {
+    const ids = ["card-modal", "choice-modal", "confirm-end-modal", "discard-modal", "return-modal", "gameover-modal", "settings-modal"];
+    for (let i = 0; i < ids.length; i++) {
+      const el = $(ids[i]);
+      if (el && !el.classList.contains("hidden")) return true;
+    }
+    return false;
+  }
+
+  window.addEventListener("pointerup", cancelAllLongPresses, { passive: true });
+  window.addEventListener("pointercancel", cancelAllLongPresses, { passive: true });
+  window.addEventListener("blur", cancelAllLongPresses, { passive: true });
+
   function attachLongPress(container, selector, attrName, context) {
+    if (!container) return;
     let timer = null;
+    let activePid = null;
+    let downEl = null;
     let startX = 0;
     let startY = 0;
-    const clear = () => { if (timer) { clearTimeout(timer); timer = null; } };
+    let downAt = 0;
+
+    const clear = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      activePid = null;
+      downEl = null;
+    };
+    _longPressCancelers.push(clear);
 
     container.addEventListener("pointerdown", (e) => {
-      if (store.replaying) return;
+      if (store.replaying || store.busy || store.introActive || _hasBlockingModalOpen()) return;
+      if (e.isPrimary === false) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
       const el = e.target.closest(selector);
       if (!el) return;
       const uid = el.getAttribute(attrName);
       if (!uid) return;
+      clear();
+      activePid = e.pointerId;
+      downEl = el;
       startX = e.clientX;
       startY = e.clientY;
-      clear();
+      downAt = Date.now();
       timer = setTimeout(() => {
-        timer = null;
+        const targetEl = downEl;
+        const elapsed = Date.now() - downAt;
+        clear();
+        if (!targetEl || !targetEl.isConnected) return;
+        if (store.replaying || store.busy || store.introActive || _hasBlockingModalOpen()) return;
+        if (elapsed < 500) return;
         const card = findCardAnywhere(uid);
         if (card) {
-          store.longPressBlockUntil = Date.now() + 320;
+          store.longPressBlockUntil = Date.now() + 360;
           haptic("medium");
           openCardModal(card, context);
         }
-      }, 460);
+      }, 560);
     }, { passive: true });
 
     container.addEventListener("pointermove", (e) => {
-      if (!timer) return;
-      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 9) clear();
+      if (timer === null) return;
+      if (activePid !== null && e.pointerId !== activePid) return;
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 12) clear();
     }, { passive: true });
 
     container.addEventListener("pointerup", clear, { passive: true });
     container.addEventListener("pointercancel", clear, { passive: true });
+    container.addEventListener("scroll", clear, { passive: true });
+    container.addEventListener("click", clear, { capture: true, passive: true });
     container.addEventListener("contextmenu", (e) => {
       if (e.target.closest(selector)) e.preventDefault();
     });
@@ -3529,6 +3637,7 @@
   $("btn-skip-replay").onclick = () => {
     haptic("light");
     store.skipReplayFlag = true;
+    wakeWaiters();
   };
 
 
@@ -4042,7 +4151,7 @@
   };
 
   $("my-hand").onclick = (e) => {
-    if (Date.now() < store.longPressBlockUntil || store.replaying) return;
+    if (Date.now() < store.longPressBlockUntil || store.replaying || store.busy) return;
     const cardEl = e.target.closest("[data-uid]");
     if (!cardEl || !store.game) return;
     const uid = cardEl.getAttribute("data-uid");
@@ -4081,7 +4190,7 @@
   };
 
   $("opp-locations").onclick = (e) => {
-    if (Date.now() < store.longPressBlockUntil || store.replaying) return;
+    if (Date.now() < store.longPressBlockUntil || store.replaying || store.busy) return;
     const locEl = e.target.closest("[data-opp-loc]");
     if (!locEl || !store.game) return;
     const uid = locEl.getAttribute("data-opp-loc");
@@ -4439,27 +4548,37 @@
     list.forEach((el) => {
       try { el.play().catch(() => {}); } catch (_) {}
     });
-    if (window.GameAudio && typeof window.GameAudio.unlock === "function") {
+    const gs = window.GameSettings && typeof window.GameSettings.get === "function" ? window.GameSettings.get() : null;
+    if (gs && (gs.musicEnabled || gs.sfxEnabled) && window.GameAudio && typeof window.GameAudio.unlock === "function") {
       try { window.GameAudio.unlock(); } catch (_) {}
     }
   }
 
+  function getIntroVideoEl() {
+    return $("intro-video");
+  }
+
   function updateIntroMuteBtn() {
     const btn = $("btn-intro-mute");
-    const vid = $("intro-video");
+    const vid = getIntroVideoEl();
     if (!btn || !vid) return;
     btn.textContent = vid.muted ? "🔇" : "🔊";
   }
 
-  function cleanupIntroVideo(vid) {
-    if (!vid) return;
-    try { vid.pause(); } catch (_) {}
-    vid.onplaying = null;
-    vid.ontimeupdate = null;
-    vid.onended = null;
-    vid.onerror = null;
-    vid.removeAttribute("src");
-    try { vid.load(); } catch (_) {}
+  function destroyIntroVideo() {
+    const host = $("intro-video-host");
+    const vid = getIntroVideoEl();
+    if (vid) {
+      try { vid.pause(); } catch (_) {}
+      vid.onplaying = null;
+      vid.ontimeupdate = null;
+      vid.onended = null;
+      vid.onerror = null;
+      vid.removeAttribute("src");
+      vid.removeAttribute("poster");
+      try { vid.remove(); } catch (_) {}
+    }
+    if (host) host.innerHTML = "";
   }
 
   function closeIntro(opts = {}) {
@@ -4469,16 +4588,29 @@
     store.introWatchdog = null;
 
     const overlay = $("intro-overlay");
-    const vid = $("intro-video");
     if (!overlay || overlay.classList.contains("hidden")) {
+      destroyIntroVideo();
       store.introActive = false;
       store.introPlaying = false;
       store.introFading = false;
       return;
     }
 
+    const vid = getIntroVideoEl();
+    if (vid) {
+      vid.ontimeupdate = null;
+      vid.onended = null;
+      vid.onerror = null;
+      try { vid.pause(); } catch (_) {}
+    }
+
     const finalize = () => {
-      cleanupIntroVideo(vid);
+      destroyIntroVideo();
+      const posterBg = $("intro-poster-bg");
+      if (posterBg) {
+        posterBg.removeAttribute("src");
+        posterBg.classList.add("hidden");
+      }
       overlay.classList.add("hidden");
       overlay.classList.remove("playing-active", "video-ready", "fading-out");
       if ($("intro-controls")) $("intro-controls").classList.add("hidden");
@@ -4498,19 +4630,29 @@
     if (store.introFading) return;
     store.introFading = true;
     overlay.classList.add("fading-out");
-    setTimeout(finalize, 520);
+    setTimeout(finalize, 360);
   }
 
   async function startIntroPlayback(isReplay = false) {
     const overlay = $("intro-overlay");
-    const vid = $("intro-video");
+    const host = $("intro-video-host");
     const controls = $("intro-controls");
     const loading = $("intro-loading");
     const fill = $("intro-progress-fill");
-    if (!overlay || !vid || !store.introVideo || !store.introVideo.url) {
+    if (!overlay || !host || !store.introVideo || !store.introVideo.url) {
       closeIntro({ markSeen: !isReplay, immediate: true });
       return;
     }
+
+    destroyIntroVideo();
+    const vid = document.createElement("video");
+    vid.id = "intro-video";
+    vid.className = "intro-video";
+    vid.playsInline = true;
+    vid.setAttribute("playsinline", "");
+    vid.setAttribute("webkit-playsinline", "");
+    vid.preload = "auto";
+    host.appendChild(vid);
 
     markIntroSeen();
     pauseBgAudioForIntro();
@@ -4526,7 +4668,6 @@
 
     vid.muted = false;
     vid.volume = 0.92;
-    vid.playsInline = true;
     if (store.introVideo.poster) vid.poster = store.introVideo.poster;
     vid.src = store.introVideo.url;
     updateIntroMuteBtn();
@@ -4550,7 +4691,7 @@
       if (!vid.duration || !isFinite(vid.duration)) return;
       const ratio = Math.min(1, Math.max(0, vid.currentTime / vid.duration));
       if (fill) fill.style.transform = `scaleX(${ratio.toFixed(4)})`;
-      if (!store.introFading && vid.duration - vid.currentTime <= 0.65) {
+      if (!store.introFading && vid.duration - vid.currentTime <= 0.55) {
         closeIntro({ markSeen: true });
       }
     };
@@ -4564,7 +4705,6 @@
     try {
       await vid.play();
     } catch (_) {
-      // Фолбэк для жёсткого WebView, если звук заблокировался
       try {
         vid.muted = true;
         updateIntroMuteBtn();
@@ -4644,6 +4784,7 @@
   document.addEventListener("visibilitychange", () => {
     document.body.classList.toggle("app-paused", document.hidden);
     if (document.hidden) {
+      cancelAllLongPresses();
       stopPreview3D();
       if (store.introPlaying && $("intro-video")) {
         try { $("intro-video").pause(); } catch (_) {}
