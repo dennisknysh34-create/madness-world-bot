@@ -8,12 +8,24 @@
   // Контекстные треки: { ambient, lobby, battle, campaign, cmp_act1..4, cmp_boss_p2 }
   let musicTracks = {};
   let currentContext = "lobby";
-  let activeAudio = null;
   let activeUrl = "";
-  let fadingAudio = null;
-  let fadeRaf = 0;
 
-  const CROSSFADE_MS = 650;
+  // Два переиспользуемых аудио-дека для бесшовного петлевого и контекстного кроссфейда
+  // без перекодирования и потери качества звука
+  const SILENT_WAV = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+  const SWITCH_XFADE_MS = 650;
+  const LOOP_XFADE_SEC = 1.8;
+  const LOOP_XFADE_MS = 1650;
+  const MIN_DUR_FOR_XFADE = 8.0;
+
+  let deckA = null;
+  let deckB = null;
+  let activeDeck = null;
+  let standbyDeck = null;
+  let standbyPrimed = false;
+  let loopStarting = false;
+  let fadeRaf = 0;
+  let fadingOutDeck = null;
 
   function getSettings() {
     if (window.GameSettings) return window.GameSettings.get();
@@ -73,91 +85,230 @@
     }
   }
 
-  function disposeFading() {
-    if (fadingAudio) {
+  function finishFadingOut() {
+    if (fadingOutDeck) {
       try {
-        fadingAudio.pause();
-        fadingAudio.src = "";
+        fadingOutDeck.pause();
+        fadingOutDeck.volume = 0;
       } catch (_) {}
-      fadingAudio = null;
+      fadingOutDeck = null;
     }
   }
 
-  function createLoopAudio(url) {
-    const el = new Audio(url);
-    el.loop = true;
-    el.preload = "auto";
-    el.volume = 0;
-    return el;
+  function startEqualPowerCrossfade(outDeck, inDeck, outStartVol, durationMs) {
+    stopFadeLoop();
+    fadingOutDeck = outDeck;
+    const t0 = performance.now();
+    const halfPi = Math.PI * 0.5;
+
+    const step = (now) => {
+      if (document.hidden || activeDeck !== inDeck) {
+        stopFadeLoop();
+        finishFadingOut();
+        return;
+      }
+      const p = Math.min(1, (now - t0) / durationMs);
+      const curTarget = targetMusicVolume();
+      // Equal-power кривая (cos/sin) исключает провал громкости на стыке
+      const outGain = Math.cos(p * halfPi);
+      const inGain = Math.sin(p * halfPi);
+      if (fadingOutDeck) {
+        fadingOutDeck.volume = Math.max(0, Math.min(1, outStartVol * outGain));
+      }
+      if (activeDeck === inDeck) {
+        inDeck.volume = Math.max(0, Math.min(1, curTarget * inGain));
+      }
+      if (p < 1) {
+        fadeRaf = requestAnimationFrame(step);
+      } else {
+        fadeRaf = 0;
+        finishFadingOut();
+        if (activeDeck === inDeck) {
+          inDeck.volume = targetMusicVolume();
+        }
+      }
+    };
+    fadeRaf = requestAnimationFrame(step);
+  }
+
+  function triggerLoopCrossfade(el) {
+    if (loopStarting || fadeRaf || !unlocked || document.hidden) return;
+    if (el !== activeDeck || !activeUrl) return;
+    const vol = targetMusicVolume();
+    if (vol <= 0.005) return;
+
+    loopStarting = true;
+    const nextDeck = standbyDeck;
+    const outDeck = activeDeck;
+    const outStartVol = outDeck.volume || vol;
+
+    if (nextDeck._trackUrl !== activeUrl) {
+      nextDeck.src = activeUrl;
+      nextDeck._trackUrl = activeUrl;
+    }
+    nextDeck.loop = false;
+    nextDeck.volume = 0;
+    try {
+      nextDeck.currentTime = 0;
+    } catch (_) {}
+
+    const p = nextDeck.play();
+    if (p && typeof p.then === "function") {
+      p.then(() => {
+        loopStarting = false;
+        if (document.hidden || outDeck !== activeDeck || nextDeck._trackUrl !== activeUrl) {
+          try { nextDeck.pause(); } catch (_) {}
+          return;
+        }
+        activeDeck = nextDeck;
+        standbyDeck = outDeck;
+        const remainingMs = Number.isFinite(outDeck.duration)
+          ? Math.max(450, Math.min(LOOP_XFADE_MS, (outDeck.duration - outDeck.currentTime) * 1000))
+          : LOOP_XFADE_MS;
+        startEqualPowerCrossfade(outDeck, nextDeck, outStartVol, remainingMs);
+      }).catch(() => {
+        loopStarting = false;
+        // Безопасный фолбэк для строгих мобильных WebView: включаем нативный loop
+        if (outDeck === activeDeck) {
+          outDeck.loop = true;
+        }
+      });
+    } else {
+      loopStarting = false;
+      activeDeck = nextDeck;
+      standbyDeck = outDeck;
+      startEqualPowerCrossfade(outDeck, nextDeck, outStartVol, LOOP_XFADE_MS);
+    }
+  }
+
+  function attachDeckEvents(el) {
+    // Нативное событие timeupdate (~4 раза/сек, без фонового rAF) отслеживает стык петли
+    el.addEventListener("timeupdate", () => {
+      if (el !== activeDeck || el.loop || loopStarting || fadeRaf || document.hidden) return;
+      if (!Number.isFinite(el.duration) || el.duration < MIN_DUR_FOR_XFADE) return;
+      const rem = el.duration - el.currentTime;
+      if (rem > 0 && rem <= LOOP_XFADE_SEC) {
+        triggerLoopCrossfade(el);
+      }
+    });
+
+    // Страховка: если вкладка тормознула timeupdate и трек дошёл до конца — перезапускаем без тишины
+    el.addEventListener("ended", () => {
+      if (el !== activeDeck || document.hidden) return;
+      const vol = targetMusicVolume();
+      if (!unlocked || vol <= 0.005) return;
+      try {
+        el.currentTime = 0;
+        el.volume = vol;
+        el.play().catch(() => {});
+      } catch (_) {}
+    });
+  }
+
+  function ensureDecks() {
+    if (deckA && deckB) return;
+    deckA = new Audio();
+    deckB = new Audio();
+    [deckA, deckB].forEach((d) => {
+      d.preload = "auto";
+      d.loop = false;
+      d.volume = 0;
+      d._trackUrl = "";
+      attachDeckEvents(d);
+    });
+    activeDeck = deckA;
+    standbyDeck = deckB;
+  }
+
+  function primeStandbyDeck() {
+    if (standbyPrimed || !standbyDeck) return;
+    standbyPrimed = true;
+    // Тихо разблокируем второй дек внутри пользовательского жеста (для iOS/Telegram WebView)
+    if (standbyDeck._trackUrl) return;
+    try {
+      standbyDeck.src = SILENT_WAV;
+      standbyDeck.volume = 0;
+      const p = standbyDeck.play();
+      if (p && typeof p.then === "function") {
+        p.then(() => {
+          if (!standbyDeck._trackUrl) {
+            try { standbyDeck.pause(); } catch (_) {}
+          }
+        }).catch(() => {});
+      }
+    } catch (_) {}
   }
 
   function switchTrack(nextUrl) {
+    ensureDecks();
     const vol = targetMusicVolume();
+
     if (!nextUrl) {
       stopFadeLoop();
-      disposeFading();
-      if (activeAudio) {
-        try { activeAudio.pause(); } catch (_) {}
+      finishFadingOut();
+      loopStarting = false;
+      if (activeDeck) {
+        try { activeDeck.pause(); } catch (_) {}
       }
       activeUrl = "";
       return;
     }
 
-    if (nextUrl === activeUrl && activeAudio) {
+    if (nextUrl === activeUrl && activeDeck && activeDeck._trackUrl === nextUrl) {
       syncAudioState();
       return;
     }
 
     stopFadeLoop();
-    disposeFading();
+    finishFadingOut();
+    loopStarting = false;
 
-    const prevAudio = activeAudio;
-    const prevStartVol = prevAudio ? prevAudio.volume : 0;
-    const nextAudio = createLoopAudio(nextUrl);
+    const prevDeck = activeDeck;
+    const prevWasPlaying = Boolean(prevDeck && prevDeck._trackUrl && !prevDeck.paused && prevDeck.volume > 0.005);
+    const prevStartVol = prevWasPlaying ? prevDeck.volume : 0;
 
-    activeAudio = nextAudio;
+    // Для переключения контекста берём свободный дек (если прошлый играет)
+    const nextDeck = prevWasPlaying ? standbyDeck : prevDeck;
+    if (nextDeck._trackUrl !== nextUrl) {
+      nextDeck.src = nextUrl;
+      nextDeck._trackUrl = nextUrl;
+    }
+    nextDeck.loop = false;
+    try {
+      nextDeck.currentTime = 0;
+    } catch (_) {}
+
+    if (prevWasPlaying) {
+      activeDeck = nextDeck;
+      standbyDeck = prevDeck;
+    }
     activeUrl = nextUrl;
 
     if (!unlocked || vol <= 0.005) {
-      if (prevAudio) {
-        try { prevAudio.pause(); prevAudio.src = ""; } catch (_) {}
+      if (prevWasPlaying && prevDeck !== nextDeck) {
+        try { prevDeck.pause(); prevDeck.volume = 0; } catch (_) {}
       }
-      nextAudio.volume = vol;
+      nextDeck.volume = vol;
       return;
     }
 
-    nextAudio.volume = prevAudio ? 0 : vol;
-    nextAudio.play().catch(() => {});
-
-    if (!prevAudio || prevStartVol <= 0.005) {
-      if (prevAudio) {
-        try { prevAudio.pause(); prevAudio.src = ""; } catch (_) {}
-      }
-      nextAudio.volume = vol;
+    if (!prevWasPlaying) {
+      nextDeck.volume = vol;
+      nextDeck.play().catch(() => {});
       return;
     }
 
-    fadingAudio = prevAudio;
-    const t0 = performance.now();
-    const step = (now) => {
-      if (document.hidden || activeAudio !== nextAudio) {
-        stopFadeLoop();
-        disposeFading();
+    nextDeck.volume = 0;
+    nextDeck.play().then(() => {
+      if (document.hidden || activeDeck !== nextDeck) {
+        try { nextDeck.pause(); } catch (_) {}
         return;
       }
-      const p = Math.min(1, (now - t0) / CROSSFADE_MS);
-      const curTarget = targetMusicVolume();
-      if (fadingAudio) fadingAudio.volume = Math.max(0, prevStartVol * (1 - p));
-      if (activeAudio) activeAudio.volume = Math.max(0, curTarget * p);
-      if (p < 1) {
-        fadeRaf = requestAnimationFrame(step);
-      } else {
-        fadeRaf = 0;
-        disposeFading();
-        if (activeAudio) activeAudio.volume = targetMusicVolume();
-      }
-    };
-    fadeRaf = requestAnimationFrame(step);
+      startEqualPowerCrossfade(prevDeck, nextDeck, prevStartVol, SWITCH_XFADE_MS);
+    }).catch(() => {
+      try { prevDeck.pause(); prevDeck.volume = 0; } catch (_) {}
+      nextDeck.volume = vol;
+    });
   }
 
   function syncAudioState() {
@@ -166,37 +317,46 @@
 
     if (!wantedUrl) {
       stopFadeLoop();
-      disposeFading();
-      if (activeAudio) {
-        try { activeAudio.pause(); } catch (_) {}
+      finishFadingOut();
+      loopStarting = false;
+      if (activeDeck) {
+        try { activeDeck.pause(); } catch (_) {}
       }
       return;
     }
 
-    if (wantedUrl !== activeUrl || !activeAudio) {
+    ensureDecks();
+
+    if (wantedUrl !== activeUrl || !activeDeck || activeDeck._trackUrl !== wantedUrl) {
       switchTrack(wantedUrl);
       return;
     }
 
     if (unlocked && vol > 0.005) {
-      if (!fadeRaf) activeAudio.volume = vol;
-      if (activeAudio.paused) {
-        activeAudio.play().catch(() => {});
+      if (!fadeRaf) activeDeck.volume = vol;
+      if (activeDeck.paused) {
+        activeDeck.play().catch(() => {});
       }
     } else {
       stopFadeLoop();
-      disposeFading();
-      activeAudio.volume = 0;
-      if (!activeAudio.paused) {
-        try { activeAudio.pause(); } catch (_) {}
+      finishFadingOut();
+      loopStarting = false;
+      activeDeck.volume = 0;
+      if (!activeDeck.paused) {
+        try { activeDeck.pause(); } catch (_) {}
+      }
+      if (standbyDeck && !standbyDeck.paused) {
+        try { standbyDeck.pause(); standbyDeck.volume = 0; } catch (_) {}
       }
     }
   }
 
   function unlock() {
+    ensureDecks();
     if (!unlocked) {
       unlocked = true;
     }
+    primeStandbyDeck();
     if (ctx && ctx.state === "suspended") {
       ctx.resume().catch(() => {});
     }
@@ -227,7 +387,7 @@
 
   function setMusicContext(ctxName) {
     const next = String(ctxName || "lobby").trim().toLowerCase();
-    if (next === currentContext && activeAudio) return;
+    if (next === currentContext && activeDeck && activeDeck._trackUrl) return;
     currentContext = next;
     syncAudioState();
   }
