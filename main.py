@@ -1515,6 +1515,76 @@ async def handle_clear_rooms(request: web.Request) -> web.Response:
 
 # --- Telegram Bot Long Polling ---
 
+BOT_COMMANDS_PUBLIC: list[dict[str, str]] = [
+    {"command": "start", "description": "Открыть игру «Миры Безумия»"},
+    {"command": "stats", "description": "Моя статистика по режимам"},
+    {"command": "myid", "description": "Мой Telegram ID и роль"},
+]
+
+BOT_COMMANDS_TESTER: list[dict[str, str]] = [
+    *BOT_COMMANDS_PUBLIC,
+    {"command": "reset_stats", "description": "Сбросить свою статистику"},
+]
+
+BOT_COMMANDS_ADMIN: list[dict[str, str]] = [
+    {"command": "start", "description": "Открыть игру «Миры Безумия»"},
+    {"command": "users", "description": "Уникальные игроки и активность за 7 дней"},
+    {"command": "stats", "description": "Статистика (своя или игрока)"},
+    {"command": "myid", "description": "Мой Telegram ID и роль"},
+    {"command": "reset_stats", "description": "Сбросить статистику игрока"},
+    {"command": "grant_ach", "description": "Выдать достижение игроку"},
+    {"command": "revoke_ach", "description": "Отозвать достижение игрока"},
+    {"command": "grant_pioneer", "description": "Выдать «Первопроходца Аркхэма»"},
+    {"command": "revoke_pioneer", "description": "Отозвать «Первопроходца»"},
+    {"command": "pioneers", "description": "Список «Первопроходцев»"},
+    {"command": "grant_mentor", "description": "Выдать «Говяжьего ментора»"},
+    {"command": "revoke_mentor", "description": "Отозвать «Говяжьего ментора»"},
+    {"command": "mentors", "description": "Список «Говяжьих менторов»"},
+]
+
+_synced_role_command_chats: set[int] = set()
+
+
+async def sync_chat_role_commands(session: aiohttp.ClientSession, user_id: int) -> None:
+    if user_id <= 0 or user_id in _synced_role_command_chats:
+        return
+    if user_id in ADMIN_IDS:
+        cmds = BOT_COMMANDS_ADMIN
+    elif user_id in TESTER_IDS:
+        cmds = BOT_COMMANDS_TESTER
+    else:
+        return
+    res = await tg_api_call(
+        session,
+        "setMyCommands",
+        {
+            "commands": cmds,
+            "scope": {"type": "chat", "chat_id": user_id},
+        },
+        timeout_sec=10,
+    )
+    if res is not None:
+        _synced_role_command_chats.add(user_id)
+
+
+async def sync_bot_commands(session: aiohttp.ClientSession) -> None:
+    await tg_api_call(
+        session,
+        "setMyCommands",
+        {"commands": BOT_COMMANDS_PUBLIC, "scope": {"type": "default"}},
+        timeout_sec=10,
+    )
+    await tg_api_call(
+        session,
+        "setMyCommands",
+        {"commands": BOT_COMMANDS_PUBLIC, "scope": {"type": "all_private_chats"}},
+        timeout_sec=10,
+    )
+    for uid in sorted(TESTER_IDS - ADMIN_IDS):
+        await sync_chat_role_commands(session, uid)
+    for uid in sorted(ADMIN_IDS):
+        await sync_chat_role_commands(session, uid)
+
 
 async def process_tg_update(session: aiohttp.ClientSession, update: dict[str, Any]) -> None:
     msg = update.get("message")
@@ -1539,6 +1609,68 @@ async def process_tg_update(session: aiohttp.ClientSession, update: dict[str, An
 
     is_admin = bool(ADMIN_IDS) and sender_id in ADMIN_IDS
     is_tester = bool(TESTER_IDS) and sender_id in TESTER_IDS
+
+    if is_admin or is_tester:
+        await sync_chat_role_commands(session, sender_id)
+
+    if cmd_head == "/users":
+        if not is_admin:
+            await tg_api_call(
+                session,
+                "sendMessage",
+                {"chat_id": chat_id, "text": "Эта команда доступна только администратору бота."},
+            )
+            return
+
+        days = 7
+        if len(cmd_parts) >= 2:
+            raw_days = cmd_parts[1].strip()
+            if not raw_days.isdigit() or not (1 <= int(raw_days) <= 365):
+                await tg_api_call(
+                    session,
+                    "sendMessage",
+                    {"chat_id": chat_id, "text": "Использование: /users или /users <дней от 1 до 365>"},
+                )
+                return
+            days = int(raw_days)
+
+        aud = await asyncio.to_thread(db.get_audience_stats, days)
+        by_mode = aud.get("by_mode") or {}
+        mode_labels = [
+            ("solo", "Соло (ИИ)"),
+            ("campaign", "Кампания"),
+            ("pvp", "PvP 1 на 1"),
+            ("tutorial", "Обучение"),
+        ]
+        lines = [
+            "📊 Аудитория «Миров Безумия»",
+            "",
+            "Всего за всё время:",
+            f"• Уникальных пользователей в базе: {aud['total_users']}",
+            f"• Хотя бы раз играли партию: {aud['ever_played']}",
+            "",
+            f"За последние {aud['days']} дн.:",
+            f"• Уникальных игравших: {aud['played_period']}",
+            f"• Заходили в бота / игру: {aud['seen_period']}",
+            f"• Партий: {aud['total_rooms_period']} (завершено: {aud['finished_rooms_period']})",
+        ]
+        for m_key, m_label in mode_labels:
+            info = by_mode.get(m_key) or {"players": 0, "rooms": 0, "finished": 0}
+            lines.append(f"  — {m_label}: {info['players']} игр. · {info['rooms']} парт.")
+        lines.extend(
+            [
+                "",
+                f"За последние 24 ч.: играли {aud['played_24h']} · заходили {aud['seen_24h']}",
+                "",
+                "Период можно менять: /users 1, /users 14, /users 30",
+            ]
+        )
+        await tg_api_call(
+            session,
+            "sendMessage",
+            {"chat_id": chat_id, "text": "\n".join(lines)},
+        )
+        return
 
     if cmd_head == "/myid":
         uname = (user_obj.get("username") or "").strip()
@@ -2069,6 +2201,8 @@ async def telegram_polling_worker(app: web.Application) -> None:
                 }
             },
         )
+
+    await sync_bot_commands(session)
 
     offset = 0
     cleanup_counter = 0

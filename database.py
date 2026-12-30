@@ -1317,6 +1317,113 @@ class Database:
 
         return self._run(_op)
 
+    def get_audience_stats(self, days: int = 7) -> dict[str, Any]:
+        """Возвращает статистику уникальных пользователей и уникальных игравших за период (PostgreSQL / SQLite)."""
+        days = max(1, min(365, int(days)))
+        now = time.time()
+        cutoff_period = now - days * 86400
+        cutoff_24h = now - 86400
+
+        sql_total_users = self._q(
+            "SELECT COUNT(*) AS cnt FROM players WHERE user_id > 0"
+        )
+        sql_ever_played = self._q(
+            """
+            SELECT COUNT(*) AS cnt FROM (
+                SELECT host_id AS uid FROM rooms WHERE mode != 'campaign_save' AND host_id > 0
+                UNION
+                SELECT guest_id AS uid FROM rooms WHERE mode != 'campaign_save' AND guest_id IS NOT NULL AND guest_id > 0
+                UNION
+                SELECT user_id AS uid FROM players WHERE user_id > 0 AND (wins + solo_wins + losses) > 0
+            ) AS t
+            """
+        )
+        sql_seen_since = self._q(
+            "SELECT COUNT(*) AS cnt FROM players WHERE user_id > 0 AND updated_at >= ?"
+        )
+        sql_played_since = self._q(
+            """
+            SELECT COUNT(*) AS cnt FROM (
+                SELECT host_id AS uid FROM rooms WHERE mode != 'campaign_save' AND updated_at >= ? AND host_id > 0
+                UNION
+                SELECT guest_id AS uid FROM rooms WHERE mode != 'campaign_save' AND updated_at >= ? AND guest_id IS NOT NULL AND guest_id > 0
+            ) AS t
+            """
+        )
+        sql_mode_players = self._q(
+            """
+            SELECT mode, COUNT(*) AS cnt FROM (
+                SELECT mode, host_id AS uid FROM rooms WHERE mode != 'campaign_save' AND updated_at >= ? AND host_id > 0
+                UNION
+                SELECT mode, guest_id AS uid FROM rooms WHERE mode != 'campaign_save' AND updated_at >= ? AND guest_id IS NOT NULL AND guest_id > 0
+            ) AS t
+            GROUP BY mode
+            """
+        )
+        sql_mode_rooms = self._q(
+            """
+            SELECT mode,
+                   COUNT(*) AS total_rooms,
+                   SUM(CASE WHEN status = 'finished' THEN 1 ELSE 0 END) AS finished_rooms
+            FROM rooms
+            WHERE mode != 'campaign_save' AND updated_at >= ?
+            GROUP BY mode
+            """
+        )
+
+        def _op(cur: Any) -> dict[str, Any]:
+            cur.execute(sql_total_users)
+            total_users = int((cur.fetchone() or {"cnt": 0})["cnt"] or 0)
+
+            cur.execute(sql_ever_played)
+            ever_played = int((cur.fetchone() or {"cnt": 0})["cnt"] or 0)
+
+            cur.execute(sql_seen_since, (cutoff_period,))
+            seen_period = int((cur.fetchone() or {"cnt": 0})["cnt"] or 0)
+
+            cur.execute(sql_played_since, (cutoff_period, cutoff_period))
+            played_period = int((cur.fetchone() or {"cnt": 0})["cnt"] or 0)
+
+            cur.execute(sql_seen_since, (cutoff_24h,))
+            seen_24h = int((cur.fetchone() or {"cnt": 0})["cnt"] or 0)
+
+            cur.execute(sql_played_since, (cutoff_24h, cutoff_24h))
+            played_24h = int((cur.fetchone() or {"cnt": 0})["cnt"] or 0)
+
+            cur.execute(sql_mode_players, (cutoff_period, cutoff_period))
+            players_by_mode = {str(r["mode"]): int(r["cnt"] or 0) for r in cur.fetchall()}
+
+            cur.execute(sql_mode_rooms, (cutoff_period,))
+            rooms_by_mode: dict[str, dict[str, int]] = {}
+            total_rooms = 0
+            finished_rooms = 0
+            for r in cur.fetchall():
+                m = str(r["mode"])
+                tot = int(r["total_rooms"] or 0)
+                fin = int(r["finished_rooms"] or 0)
+                total_rooms += tot
+                finished_rooms += fin
+                rooms_by_mode[m] = {
+                    "players": players_by_mode.get(m, 0),
+                    "rooms": tot,
+                    "finished": fin,
+                }
+
+            return {
+                "days": days,
+                "total_users": total_users,
+                "ever_played": ever_played,
+                "seen_period": seen_period,
+                "played_period": played_period,
+                "seen_24h": seen_24h,
+                "played_24h": played_24h,
+                "total_rooms_period": total_rooms,
+                "finished_rooms_period": finished_rooms,
+                "by_mode": rooms_by_mode,
+            }
+
+        return self._run(_op)
+
     def cleanup_old_rooms(self, max_age_hours: int = 72, *, allow_delete: bool = False) -> int:
         """Сохраняет все партии и логи в БД по умолчанию; удаление возможно только при явном allow_delete=True."""
         if not allow_delete:
