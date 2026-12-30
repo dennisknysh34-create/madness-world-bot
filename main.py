@@ -106,6 +106,7 @@ art_manifest: dict[str, str] = {}
 board_manifest: dict[str, str] = {}
 mentor_manifest: dict[str, str] = {}
 ambient_audio_url: str = ""
+music_tracks: dict[str, str] = {}
 sfx_manifest: dict[str, str] = {}
 intro_media: dict[str, str] = {}
 campaign_portraits: dict[str, str] = {}
@@ -234,21 +235,44 @@ def optimize_assets() -> tuple[dict[str, str], dict[str, str]]:
 
 
 
+def find_music_tracks() -> dict[str, str]:
+    """Сканирует web/music/ (а также web/ambient.* и web/art/ambient.*) для контекстных саундтреков.
+    Поддерживаемые ключи: ambient, lobby, battle, campaign, cmp_act1..cmp_act4, cmp_boss_p2.
+    """
+    audio_exts = {".mp3", ".ogg", ".m4a", ".wav"}
+    tracks: dict[str, str] = {}
+
+    music_dir = WEB_DIR / "music"
+    if music_dir.exists() and music_dir.is_dir():
+        for p in sorted(music_dir.iterdir(), key=lambda x: x.name.lower()):
+            if p.is_file() and p.suffix.lower() in audio_exts:
+                key = p.stem.lower()
+                ver = int(p.stat().st_mtime)
+                tracks[key] = f"/static/music/{quote(p.name)}?v={ver}"
+
+    if "ambient" not in tracks:
+        for folder in (WEB_DIR, ART_SRC_DIR):
+            if not folder.exists():
+                continue
+            for ext in (".mp3", ".ogg", ".m4a", ".wav"):
+                cand = folder / f"ambient{ext}"
+                if cand.exists() and cand.is_file():
+                    rel = cand.relative_to(WEB_DIR).as_posix()
+                    ver = int(cand.stat().st_mtime)
+                    tracks["ambient"] = f"/static/{quote(rel)}?v={ver}"
+                    break
+            if "ambient" in tracks:
+                break
+
+    if tracks:
+        logger.info("Загружено саундтреков (%d): %s", len(tracks), sorted(tracks.keys()))
+    return tracks
+
+
 def find_ambient_audio() -> str:
-    """Если пользователь загрузит свой ambient.mp3 / .ogg в web/ или web/art/, сервер отдаст его."""
-    audio_exts = (".mp3", ".ogg", ".m4a", ".wav")
-    search_dirs = [WEB_DIR, ART_SRC_DIR]
-    for folder in search_dirs:
-        if not folder.exists():
-            continue
-        for ext in audio_exts:
-            cand = folder / f"ambient{ext}"
-            if cand.exists() and cand.is_file():
-                rel = cand.relative_to(WEB_DIR).as_posix()
-                ver = int(cand.stat().st_mtime)
-                logger.info("Найден пользовательский саундтрек: %s", rel)
-                return f"/static/{quote(rel)}?v={ver}"
-    return ""
+    """Возвращает базовый ambient-трек для обратной совместимости."""
+    tracks = find_music_tracks()
+    return tracks.get("ambient") or tracks.get("lobby") or ""
 
 
 
@@ -757,6 +781,7 @@ async def handle_health(request: web.Request) -> web.Response:
             "arts_loaded": len(art_manifest),
             "boards_loaded": len(board_manifest),
             "intro_video_loaded": bool(intro_media.get("url")),
+            "music_tracks_loaded": len(music_tracks),
             "catalog_cards": len(catalog_cards),
             "missing_arts": [
                 c["card_id"] for c in catalog_cards if c["card_id"] not in art_manifest
@@ -775,6 +800,7 @@ async def handle_art_manifest(request: web.Request) -> web.Response:
             "catalogs": catalogs_by_ruleset,
             "rulesets": cards_db.RULESETS,
             "ambient_url": ambient_audio_url,
+            "music_tracks": music_tracks,
             "sfx_urls": sfx_manifest,
             "intro_video": intro_media,
         }
@@ -848,6 +874,7 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
             "catalogs": catalogs_by_ruleset,
             "rulesets": cards_db.RULESETS,
             "ambient_url": ambient_audio_url,
+            "music_tracks": music_tracks,
             "sfx_urls": sfx_manifest,
             "intro_video": intro_media,
         }
@@ -2105,15 +2132,22 @@ async def api_json_error_middleware(request: web.Request, handler: Any) -> web.S
 
 
 def create_app() -> web.Application:
-    global art_manifest, board_manifest, mentor_manifest, catalog_cards, catalogs_by_ruleset, ambient_audio_url, sfx_manifest, intro_media, campaign_portraits, campaign_videos
+    global art_manifest, board_manifest, mentor_manifest, catalog_cards, catalogs_by_ruleset, ambient_audio_url, music_tracks, sfx_manifest, intro_media, campaign_portraits, campaign_videos
     art_manifest, board_manifest = optimize_assets()
-    for cmp_cid, fb_cid in cmp_mod.get_campaign_art_fallbacks().items():
-        if cmp_cid not in art_manifest and fb_cid in art_manifest:
-            art_manifest[cmp_cid] = art_manifest[fb_cid]
+    cmp_fbs = cmp_mod.get_campaign_art_fallbacks()
+    for _ in range(3):
+        changed = False
+        for cmp_cid, fb_cid in cmp_fbs.items():
+            if cmp_cid not in art_manifest and fb_cid in art_manifest:
+                art_manifest[cmp_cid] = art_manifest[fb_cid]
+                changed = True
+        if not changed:
+            break
     mentor_manifest = optimize_mentor_assets()
     catalogs_by_ruleset = load_catalogs_by_ruleset()
     catalog_cards = catalogs_by_ruleset.get(cards_db.DEFAULT_RULESET, [])
-    ambient_audio_url = find_ambient_audio()
+    music_tracks = find_music_tracks()
+    ambient_audio_url = music_tracks.get("ambient") or music_tracks.get("lobby") or ""
     sfx_manifest = find_sfx_files()
     intro_media = find_intro_video()
     campaign_portraits = optimize_campaign_portraits()

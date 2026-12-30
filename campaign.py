@@ -45,16 +45,16 @@ CAMPAIGN_CARDS: dict[str, dict[str, Any]] = {
         "cost": 5,
         "copies": 0,
         "icon": "⛓️",
-        "effect": _eff(madness=1, heal=2),
+        "effect": _eff(madness=1, heal=1),
         "choices": [],
         "combo": dict(_ZERO_EFF),
         "combo_req": "faction",
         "sacrifice": dict(_ZERO_EFF),
-        "defense": 5,
+        "defense": 4,
         "guardian": True,
         "vanish_on_destroy": True,
         "art_fallback": "inv_asylum_ward",
-        "custom_desc": "Страж (5). После разрушения не уходит в сброс, а вновь запирается через 2 хода босса.",
+        "custom_desc": "Страж (4). После разрушения не уходит в сброс, а вновь запирается через 3 хода босса.",
     },
     "cmp_iron_bars_nm": {
         "id": "cmp_iron_bars_nm",
@@ -69,11 +69,29 @@ CAMPAIGN_CARDS: dict[str, dict[str, Any]] = {
         "combo": dict(_ZERO_EFF),
         "combo_req": "faction",
         "sacrifice": dict(_ZERO_EFF),
-        "defense": 6,
+        "defense": 5,
         "guardian": True,
         "vanish_on_destroy": True,
-        "art_fallback": "inv_asylum_ward",
-        "custom_desc": "Страж (6). После разрушения вновь запирается через 2 хода босса.",
+        "art_fallback": "cmp_iron_bars",
+        "custom_desc": "Страж (5). После разрушения вновь запирается через 2 хода босса.",
+    },
+    "cmp_ether_dose": {
+        "id": "cmp_ether_dose",
+        "name": "Доза эфира",
+        "faction": "investigator",
+        "type": "entity",
+        "cost": 2,
+        "copies": 0,
+        "icon": "🧪",
+        "effect": _eff(influence=1, heal=1),
+        "choices": [],
+        "combo": dict(_ZERO_EFF),
+        "combo_req": "faction",
+        "sacrifice": _eff(madness=1),
+        "defense": 0,
+        "guardian": False,
+        "art_fallback": "inv_med_student",
+        "custom_desc": "Особая карта Доктора Вэнса. Восстанавливает рассудок и даёт влияние.",
     },
     "cmp_floorboard_whisper": {
         "id": "cmp_floorboard_whisper",
@@ -93,8 +111,9 @@ CAMPAIGN_CARDS: dict[str, dict[str, Any]] = {
         "unplayable": True,
         "is_curse": True,
         "curse_dmg": 2,
+        "curse_oneshot": True,
         "art_fallback": "starter_whisper",
-        "custom_desc": "Проклятие · Нельзя разыграть. Если остаётся в руке в конце хода — наносит 2 урона по рассудку. Изгоните очисткой или сбросьте прокруткой.",
+        "custom_desc": "Одноразовое проклятие · Если остаётся в руке в конце хода — наносит 2 урона и сгорает в изгнание. Можно сбросить прокруткой или изгнать без урона.",
     },
     "cmp_floorboard_whisper_nm": {
         "id": "cmp_floorboard_whisper_nm",
@@ -114,8 +133,9 @@ CAMPAIGN_CARDS: dict[str, dict[str, Any]] = {
         "unplayable": True,
         "is_curse": True,
         "curse_dmg": 3,
-        "art_fallback": "starter_whisper",
-        "custom_desc": "Проклятие · Нельзя разыграть. Если остаётся в руке в конце хода — наносит 3 урона по рассудку. Изгоните очисткой или сбросьте прокруткой.",
+        "curse_oneshot": True,
+        "art_fallback": "cmp_floorboard_whisper",
+        "custom_desc": "Одноразовое проклятие · Если остаётся в руке в конце хода — наносит 3 урона и сгорает в изгнание. Можно сбросить прокруткой или изгнать без урона.",
     },
     "cmp_manuscript_pyre": {
         "id": "cmp_manuscript_pyre",
@@ -125,16 +145,16 @@ CAMPAIGN_CARDS: dict[str, dict[str, Any]] = {
         "cost": 4,
         "copies": 0,
         "icon": "🔥",
-        "effect": _eff(madness=1),
+        "effect": dict(_ZERO_EFF),
         "choices": [],
         "combo": dict(_ZERO_EFF),
         "combo_req": "faction",
         "sacrifice": dict(_ZERO_EFF),
-        "defense": 4,
+        "defense": 3,
         "guardian": False,
-        "pyre_burn_market": True,
+        "pyre_curse_source": True,
         "art_fallback": "inv_library",
-        "custom_desc": "Локация (4). В начале хода босса сжигает самую дешёвую карту с Рынка (≤6).",
+        "custom_desc": "Локация (3). Пока горит на столе, в конце хода босса замешивает вам в сброс одноразовый «Шёпот из-под половиц» (-2).",
     },
     "cmp_manuscript_pyre_nm": {
         "id": "cmp_manuscript_pyre_nm",
@@ -144,16 +164,34 @@ CAMPAIGN_CARDS: dict[str, dict[str, Any]] = {
         "cost": 5,
         "copies": 0,
         "icon": "🔥",
-        "effect": _eff(madness=1),
+        "effect": dict(_ZERO_EFF),
         "choices": [],
         "combo": dict(_ZERO_EFF),
         "combo_req": "faction",
         "sacrifice": dict(_ZERO_EFF),
-        "defense": 5,
+        "defense": 4,
         "guardian": False,
-        "pyre_burn_market": True,
-        "art_fallback": "inv_library",
-        "custom_desc": "Локация (5). В начале хода босса сжигает самую дешёвую карту с Рынка (≤6).",
+        "pyre_curse_source": True,
+        "art_fallback": "cmp_manuscript_pyre",
+        "custom_desc": "Локация (4). Пока горит на столе, в конце хода босса замешивает вам в сброс одноразовый «Навязчивый шёпот» (-3).",
+    },
+    "cmp_charred_page": {
+        "id": "cmp_charred_page",
+        "name": "Обугленный лист",
+        "faction": "investigator",
+        "type": "entity",
+        "cost": 2,
+        "copies": 0,
+        "icon": "📜",
+        "effect": _eff(madness=1, loot=1),
+        "choices": [],
+        "combo": _eff(madness=1),
+        "combo_req": "discarded",
+        "sacrifice": dict(_ZERO_EFF),
+        "defense": 0,
+        "guardian": False,
+        "art_fallback": "inv_pnakotic",
+        "custom_desc": "Особая карта Эзры Кроу. Помогает перебирать архив и усиливается при сбросе.",
     },
     "cmp_catacomb_oath": {
         "id": "cmp_catacomb_oath",
@@ -171,6 +209,24 @@ CAMPAIGN_CARDS: dict[str, dict[str, Any]] = {
         "defense": 0,
         "guardian": False,
         "art_fallback": "cult_catacombs",
+    },
+    "cmp_blood_chalice": {
+        "id": "cmp_blood_chalice",
+        "name": "Кровавая чаша",
+        "faction": "cult",
+        "type": "entity",
+        "cost": 2,
+        "copies": 0,
+        "icon": "🍷",
+        "effect": _eff(madness=1),
+        "choices": [],
+        "combo": _eff(madness=1, heal=1),
+        "combo_req": "faction",
+        "sacrifice": _eff(madness=2),
+        "defense": 0,
+        "guardian": False,
+        "art_fallback": "cult_ritualist",
+        "custom_desc": "Особая карта Малахии Торна. Питает культ уроном и восстановлением рассудка.",
     },
     "cmp_eclipse_seal": {
         "id": "cmp_eclipse_seal",
@@ -190,10 +246,45 @@ CAMPAIGN_CARDS: dict[str, dict[str, Any]] = {
         "unbuyable": True,
         "is_seal": True,
         "art_fallback": "eld_mist_house",
-        "custom_desc": "Блокирует 5-й слот Рынка и лечит босса каждый ход. Рушится при переходе в Фазу II.",
+        "custom_desc": "Блокирует 5-й слот Рынка и усиливает босса каждый ход. Рушится при переходе в Фазу II.",
+    },
+    "cmp_blackwood_notes": {
+        "id": "cmp_blackwood_notes",
+        "name": "Записки наставника",
+        "faction": "investigator",
+        "type": "entity",
+        "cost": 2,
+        "copies": 0,
+        "icon": "📓",
+        "effect": _eff(influence=1),
+        "choices": [],
+        "combo": _eff(loot=1),
+        "combo_req": "faction",
+        "sacrifice": dict(_ZERO_EFF),
+        "defense": 0,
+        "guardian": False,
+        "art_fallback": "inv_book_of_eibon",
+        "custom_desc": "Особая карта Тени Блэквуда. Аккуратная экономика и прокрутка в стиле наставника.",
+    },
+    "cmp_faceless_gaze": {
+        "id": "cmp_faceless_gaze",
+        "name": "Лик Безликого",
+        "faction": "elder",
+        "type": "entity",
+        "cost": 6,
+        "copies": 0,
+        "icon": "👁️",
+        "effect": _eff(madness=3, opp_discard=1),
+        "choices": [],
+        "combo": _eff(madness=2),
+        "combo_req": "faction",
+        "sacrifice": dict(_ZERO_EFF),
+        "defense": 0,
+        "guardian": False,
+        "art_fallback": "eld_nyarlathotep",
+        "custom_desc": "Пробуждается в колоде Безликого при переходе в Фазу II.",
     },
 }
-
 
 def get_campaign_card(card_id: str) -> dict[str, Any] | None:
     return CAMPAIGN_CARDS.get(card_id)
@@ -225,7 +316,8 @@ CHAPTER_1: dict[str, Any] = {
             "boss_initials": "АВ",
             "boss_title": "Главврач закрытого крыла",
             "location_name": "Закрытая палата",
-            "board_id": "board_arkham",
+            "board_id": "board_cmp_ward",
+            "board_fallback": "board_arkham",
             "portrait_key": "boss_vance",
             "video_key": "ch1_act1",
             "story_intro": (
@@ -238,27 +330,31 @@ CHAPTER_1: dict[str, Any] = {
                 "Мискатоникской библиотеки — и одна строчка: «Он не успел сжечь листы»."
             ),
             "normal": {
-                "boss_hp": 45,
+                "boss_hp": 40,
                 "bot_difficulty": "normal",
+                "player_start_hand": 5,
                 "bars_card_id": "cmp_iron_bars",
-                "bars_respawn_turns": 2,
+                "bars_respawn_turns": 3,
+                "sig_cards": [("starter_follower", "cmp_ether_dose", 2)],
                 "passive_title": "Запертое крыло",
-                "passive_short": "Решётки (5 HP) · возврат 2х",
+                "passive_short": "Решётки (4 HP) · возврат 3х",
                 "passive_desc": (
-                    "Начинает со Стражем «Решётки изолятора» (5 HP, +2 Рассудка и +1 Урон). "
-                    "После разрушения решётки снова запираются через 2 хода босса."
+                    "Начинает со Стражем «Решётки изолятора» (4 HP, +1 Урон и +1 Рассудок). "
+                    "После разрушения решётки снова запираются через 3 хода босса. В колоде босса — 2× «Доза эфира»."
                 ),
             },
             "nightmare": {
-                "boss_hp": 42,
-                "bot_difficulty": "madness",
+                "boss_hp": 44,
+                "bot_difficulty": "hard",
+                "player_start_hand": 3,
                 "bars_card_id": "cmp_iron_bars_nm",
                 "bars_respawn_turns": 2,
+                "sig_cards": [("starter_follower", "cmp_ether_dose", 2)],
                 "passive_title": "Карантин крыла",
-                "passive_short": "Решётки (6 HP) · возврат 2х",
+                "passive_short": "Решётки (5 HP) · возврат 2х",
                 "passive_desc": (
-                    "Начинает со Стражем «Стальные решётки» (6 HP, +1 Рассудок и +1 Урон). "
-                    "После разрушения решётки вновь запираются через 2 хода босса."
+                    "Начинает со Стражем «Стальные решётки» (5 HP, +1 Урон и +1 Рассудок), возврат через 2 хода босса. "
+                    "В колоде босса — 2× «Доза эфира». Ваш 1-й ход — с 3 карт."
                 ),
             },
             "dialog": {
@@ -283,7 +379,8 @@ CHAPTER_1: dict[str, Any] = {
             "boss_initials": "ЭК",
             "boss_title": "Хранитель закрытого архива",
             "location_name": "Ночная Библиотека",
-            "board_id": "board_arkham",
+            "board_id": "board_cmp_archive",
+            "board_fallback": "board_arkham",
             "portrait_key": "boss_crowe",
             "video_key": "ch1_act2",
             "story_intro": (
@@ -296,29 +393,33 @@ CHAPTER_1: dict[str, Any] = {
                 "Эзра отползает к стеллажам, шепча, что внизу вас уже ждут."
             ),
             "normal": {
-                "boss_hp": 46,
+                "boss_hp": 42,
                 "bot_difficulty": "normal",
+                "player_start_hand": 5,
                 "pyre_card_id": "cmp_manuscript_pyre",
+                "pyre_start_in_deck": False,
                 "curse_card_id": "cmp_floorboard_whisper",
-                "curse_every_n_turns": 2,
-                "passive_title": "Огонь и шёпот",
-                "passive_short": "Проклятие (-2) раз в 2 хода",
+                "sig_cards": [("starter_whisper", "cmp_charred_page", 1)],
+                "passive_title": "Костёр и шёпот",
+                "passive_short": "Костёр (3 HP) → Шёпот (-2)",
                 "passive_desc": (
-                    "Начинает с локацией «Костёр из рукописей» (сжигает дешёвую карту Рынка). "
-                    "В конце каждого чётного хода подкидывает вам «Шёпот из-под половиц» (-2 рассудка, если остался в руке)."
+                    "Пока на столе горит «Костёр из рукописей» (3 HP), в конце хода Кроу замешивает вам в сброс "
+                    "одноразовый «Шёпот из-под половиц» (-2 рассудка в руке, затем сгорает). Разбейте Костёр — поток остановится."
                 ),
             },
             "nightmare": {
-                "boss_hp": 52,
+                "boss_hp": 42,
                 "bot_difficulty": "hard",
+                "player_start_hand": 3,
                 "pyre_card_id": "cmp_manuscript_pyre_nm",
+                "pyre_start_in_deck": True,
                 "curse_card_id": "cmp_floorboard_whisper_nm",
-                "curse_every_n_turns": 2,
+                "sig_cards": [("starter_whisper", "cmp_charred_page", 1)],
                 "passive_title": "Пожар архива",
-                "passive_short": "Проклятие (-3) раз в 2 хода",
+                "passive_short": "Камин (4 HP) → Шёпот (-3)",
                 "passive_desc": (
-                    "Начинает с «Камином хранилища» (5 HP, сжигает карту Рынка). "
-                    "В конце каждого чётного хода подкидывает «Навязчивый шёпот» (-3 рассудка, если остался в руке)."
+                    "В стартовой колоде Кроу лежит «Камин хранилища» (4 HP) и «Обугленный лист». "
+                    "Пока Камин горит на столе, в конце хода босс подкидывает одноразовый «Навязчивый шёпот» (-3 рассудка, затем сгорает). Ваш 1-й ход — с 3 карт."
                 ),
             },
             "dialog": {
@@ -343,7 +444,8 @@ CHAPTER_1: dict[str, Any] = {
             "boss_initials": "МТ",
             "boss_title": "Проповедник катакомб",
             "location_name": "Тайные катакомбы",
-            "board_id": "board_cult",
+            "board_id": "board_cmp_catacombs",
+            "board_fallback": "board_cult",
             "portrait_key": "boss_thorne",
             "video_key": "ch1_act3",
             "story_intro": (
@@ -356,27 +458,31 @@ CHAPTER_1: dict[str, Any] = {
                 "Над старым домом у утёса уже встаёт узкий фиолетовый столб света."
             ),
             "normal": {
-                "boss_hp": 48,
+                "boss_hp": 46,
                 "bot_difficulty": "normal",
-                "oaths_count": 2,
+                "player_start_hand": 5,
+                "oaths_count": 1,
                 "blood_heal": 0,
+                "sig_cards": [("starter_whisper", "cmp_blood_chalice", 2)],
                 "passive_title": "Кровь на алтаре",
                 "passive_short": "Ваше изгнание → +1 Урон боссу",
                 "passive_desc": (
                     "За каждую карту, которую вы изгоняете или приносите в жертву в свой ход, "
-                    "босс получает +1 Урон на следующем ходу (прокрутка со сбросом алтарь не питает)."
+                    "босс получает +1 Урон на следующем ходу. В колоде Торна — «Клятва катакомб» и 2× «Кровавая чаша»."
                 ),
             },
             "nightmare": {
-                "boss_hp": 45,
+                "boss_hp": 44,
                 "bot_difficulty": "madness",
+                "player_start_hand": 3,
                 "oaths_count": 1,
                 "blood_heal": 1,
+                "sig_cards": [("starter_whisper", "cmp_blood_chalice", 2)],
                 "passive_title": "Жатва алтаря",
                 "passive_short": "Ваше изгнание → +1 Урон, +1 HP",
                 "passive_desc": (
                     "Каждая ваша изгнанная или принесённая в жертву карта даёт боссу +1 Урон и +1 Рассудок "
-                    "в начале его следующего хода. В колоде босса — «Клятва катакомб»."
+                    "в начале его хода. В колоде Торна — «Клятва катакомб» и 2× «Кровавая чаша». Ваш 1-й ход — с 3 карт."
                 ),
             },
             "dialog": {
@@ -403,7 +509,8 @@ CHAPTER_1: dict[str, Any] = {
             "phase2_title": "Ползучий Хаос · Фаза II",
             "phase2_portrait_key": "boss_faceless",
             "location_name": "Дом на туманном утёсе",
-            "board_id": "board_rlyeh",
+            "board_id": "board_cmp_cliff",
+            "board_fallback": "board_rlyeh",
             "portrait_key": "boss_blackwood_shadow",
             "video_key": "ch1_act4",
             "story_intro": (
@@ -416,33 +523,41 @@ CHAPTER_1: dict[str, Any] = {
                 "Вы остаётесь один на мокром утёсе — но в голове впервые за всю ночь становится тихо."
             ),
             "normal": {
-                "boss_hp": 56,
-                "bot_difficulty": "hard",
-                "phase2_hp": 25,
+                "boss_hp": 48,
+                "bot_difficulty": "normal",
+                "player_start_hand": 5,
+                "phase2_hp": 24,
                 "seal_heal": 1,
-                "p2_player_mad": 2,
-                "p2_boss_mad": 2,
+                "seal_mad": 1,
+                "p2_player_mad": 0,
+                "p2_boss_mad": 3,
+                "p2_gaze_count": 1,
                 "p2_boss_burn_market": False,
+                "sig_cards": [("starter_follower", "cmp_blackwood_notes", 2)],
                 "passive_title": "Две маски затмения",
-                "passive_short": "Фаза I: 4 слота Рынка · Фаза II на 25 HP",
+                "passive_short": "Фаза I: Печать (+1/+1) · Фаза II на 24 HP",
                 "passive_desc": (
-                    "Фаза I: «Печать затмения» занимает 5-й слот Рынка (+1 Рассудок боссу/ход). "
-                    "На 25 HP печать и все локации рушатся — начинается Фаза II: оба игрока получают +2 Урона каждый ход."
+                    "Фаза I: «Печать затмения» занимает 5-й слот Рынка (+1 Урон и +1 Рассудок боссу/ход). "
+                    "На 24 HP все локации и печать рушатся — в Фазе II Безликий получает +3 Урона каждый ход и «Лик Безликого» на верх колоды."
                 ),
             },
             "nightmare": {
-                "boss_hp": 64,
+                "boss_hp": 52,
                 "bot_difficulty": "madness",
-                "phase2_hp": 28,
+                "player_start_hand": 3,
+                "phase2_hp": 26,
                 "seal_heal": 2,
-                "p2_player_mad": 2,
-                "p2_boss_mad": 3,
-                "p2_boss_burn_market": True,
+                "seal_mad": 1,
+                "p2_player_mad": 0,
+                "p2_boss_mad": 4,
+                "p2_gaze_count": 2,
+                "p2_boss_burn_market": False,
+                "sig_cards": [("starter_follower", "cmp_blackwood_notes", 2)],
                 "passive_title": "Расколотый рассудок",
-                "passive_short": "Фаза I: +2 HP/х · Фаза II на 28 HP",
+                "passive_short": "Фаза I: Печать (+1/+2) · Фаза II на 26 HP",
                 "passive_desc": (
-                    "Фаза I: «Печать затмения» закрывает 5-й слот Рынка (+2 Рассудок боссу/ход). "
-                    "На 28 HP все локации рушатся — в Фазе II вы получаете +2 Урона/ход, а Безликий +3 Урона и сжигает карту Рынка."
+                    "Фаза I: «Печать затмения» закрывает 5-й слот Рынка (+1 Урон и +2 Рассудка боссу/ход). "
+                    "На 26 HP все локации рушатся — Безликий получает +4 Урона/ход и 2× «Лик Безликого» на верх колоды. Ваш 1-й ход — с 3 карт."
                 ),
             },
             "dialog": {
@@ -728,6 +843,7 @@ def create_campaign_state(
             "boss_title": act["boss_title"],
             "location_name": act["location_name"],
             "board_id": act["board_id"],
+            "board_fallback": act.get("board_fallback", "board_arkham"),
             "portrait_key": act["portrait_key"],
             "phase": 1,
             "phase2_triggered": False,
@@ -757,15 +873,16 @@ def create_campaign_state(
         boss["locations"].append(bars)
     elif aid == 2:
         pyre = ge._make_instance(state, cfg["pyre_card_id"])
-        boss["locations"].append(pyre)
+        if cfg.get("pyre_start_in_deck"):
+            boss["deck"].append(pyre)
+        else:
+            boss["locations"].append(pyre)
     elif aid == 3:
-        # Заменяем 2 Последователей в колоде Торна на «Клятву катакомб»
         replaced = 0
         for inst in boss["deck"]:
-            if inst["card_id"] == "starter_follower" and replaced < int(cfg.get("oaths_count", 2)):
+            if inst["card_id"] == "starter_follower" and replaced < int(cfg.get("oaths_count", 1)):
                 inst["card_id"] = "cmp_catacomb_oath"
                 replaced += 1
-        random.shuffle(boss["deck"])
     elif aid == 4:
         # В Фазе I 5-й слот Рынка занят «Печатью затмения»
         if len(state["market"]) >= ge.MARKET_SIZE:
@@ -773,8 +890,18 @@ def create_campaign_state(
             state["market_deck"].insert(0, removed_m["card_id"])
         state["market"].append(ge._make_instance(state, "cmp_eclipse_seal"))
 
-    # В PvE-кампании игрок всегда начинает первым с полной рукой из 5 карт (честно против асимметричных боссов)
-    ge._draw_cards(human, 5)
+    # Вставляем фирменные карты босса в его стартовую колоду
+    for old_cid, new_cid, count in cfg.get("sig_cards") or ():
+        done = 0
+        for inst in boss["deck"]:
+            if inst["card_id"] == old_cid and done < int(count):
+                inst["card_id"] = new_cid
+                done += 1
+    random.shuffle(boss["deck"])
+
+    # Обычная: игрок стартует с 5 карт (мягкая фора); Кошмар: стандартные 3 карты на 1-й ход!
+    p_start = int(cfg.get("player_start_hand", 3 if diff == "nightmare" else 5))
+    ge._draw_cards(human, p_start)
     ge._draw_cards(boss, 5)
 
     diff_ru = "Кошмар" if diff == "nightmare" else "Обычная"
@@ -871,11 +998,8 @@ def on_after_player_damage(state: dict[str, Any], target: dict[str, Any]) -> Non
         cmp["boss_title"] = act["phase2_title"]
         cmp["portrait_key"] = act["phase2_portrait_key"]
         cmp["passive_title"] = "Дыхание затмения"
-        cmp["passive_short"] = (
-            "Фаза II: Вы +2 / Босс +3 Урон"
-            if cmp["difficulty"] == "nightmare"
-            else "Фаза II: оба +2 Урон/ход"
-        )
+        p2_bmad = int(cfg.get("p2_boss_mad", 3))
+        cmp["passive_short"] = f"Фаза II: Безликий +{p2_bmad} Урон/ход"
         target["name"] = act["phase2_name"]
 
         # Сносим все локации на обоих столах
@@ -890,9 +1014,14 @@ def on_after_player_damage(state: dict[str, Any], target: dict[str, Any]) -> Non
         state["market"] = [m for m in state["market"] if m["card_id"] != "cmp_eclipse_seal"]
         ge._refill_market(state)
 
+        # Пробуждаем «Лик Безликого» на верху колоды босса
+        gaze_cnt = int(cfg.get("p2_gaze_count", 1))
+        for _ in range(gaze_cnt):
+            target["deck"].append(ge._make_instance(state, "cmp_faceless_gaze"))
+
         ge._add_log(
             state,
-            "ФАЗА II: Маска Блэквуда стекает! Все локации разрушены, Печать затмения разбита — 5-й слот Рынка открыт!",
+            f"ФАЗА II: Маска Блэквуда стекает! Все локации и Печать разрушены — Безликий пробуждает «Лик Безликого» (×{gaze_cnt})!",
         )
         ge._emit_event(
             state,
@@ -933,19 +1062,25 @@ def on_turn_end(state: dict[str, Any], ending_player: dict[str, Any], opp: dict[
 
     if aid == 2:
         if not ending_player.get("is_bot"):
-            # Проклятия, оставшиеся в руке игрока в конце хода, бьют по рассудку!
+            # Одноразовые проклятия, оставшиеся в руке игрока в конце хода, бьют по рассудку и сгорают в изгнание!
             total_curse_dmg = 0
             curse_card_obj = None
-            for inst in ending_player["hand"]:
+            burned_curses = []
+            for inst in list(ending_player["hand"]):
                 c = get_campaign_card(inst["card_id"])
                 if c and c.get("is_curse"):
                     total_curse_dmg += int(c.get("curse_dmg", 2))
                     curse_card_obj = c
+                    if c.get("curse_oneshot", True):
+                        burned_curses.append(inst)
+            for inst in burned_curses:
+                ending_player["hand"].remove(inst)
+                ge._record_exile(state, ending_player, inst)
             if total_curse_dmg > 0:
                 ending_player["sanity"] = max(0, ending_player["sanity"] - total_curse_dmg)
                 ge._add_log(
                     state,
-                    f"Проклятие «{curse_card_obj['name']}» в руке наносит {total_curse_dmg} урона! Рассудок {ending_player['name']}: {ending_player['sanity']}.",
+                    f"Проклятие «{curse_card_obj['name']}» в руке наносит {total_curse_dmg} урона и сгорает! Рассудок {ending_player['name']}: {ending_player['sanity']}.",
                 )
                 ge._emit_event(
                     state,
@@ -962,20 +1097,20 @@ def on_turn_end(state: dict[str, Any], ending_player: dict[str, Any], opp: dict[
                     ge._add_log(state, f"{opp['name']} сводит соперника с ума шёпотом!")
                     on_match_finished(state)
         else:
-            # В конце хода босса Эзра Кроу подкидывает проклятие в сброс игрока
-            every_n = int(cfg["curse_every_n_turns"])
-            turn = int(state.get("turn", 1))
-            if turn >= 2 and (turn % every_n == 0):
+            # Единая механика Акта II: пока «Костёр / Камин» горит на столе, босс подкидывает 1 одноразовый Шёпот в сброс игрока
+            has_pyre = any(loc["card_id"] == cfg["pyre_card_id"] for loc in ending_player["locations"])
+            if has_pyre:
                 curse_inst = ge._make_instance(state, cfg["curse_card_id"])
                 opp["discard"].append(curse_inst)
                 c_obj = CAMPAIGN_CARDS[cfg["curse_card_id"]]
-                ge._add_log(state, f"{ending_player['name']} замешивает вам в сброс проклятие «{c_obj['name']}»!")
+                pyre_obj = CAMPAIGN_CARDS[cfg["pyre_card_id"]]
+                ge._add_log(state, f"«{pyre_obj['name']}» замешивает вам в сброс «{c_obj['name']}»!")
                 ge._emit_event(
                     state,
                     "discard",
                     ending_player,
                     card=c_obj,
-                    summary="Проклятие в ваш сброс",
+                    summary="Шёпот в ваш сброс",
                 )
                 _set_dialog(state, "curse_added", act["dialog"]["curse_added"], once=True)
 
@@ -1005,25 +1140,7 @@ def on_turn_start(state: dict[str, Any], active_player: dict[str, Any], opp: dic
                 ge._emit_event(state, "play", active_player, card=c_obj, summary="Решётки восстановлены!", extra={"is_location": True})
                 _set_dialog(state, "bars_respawn", act["dialog"]["bars_respawn"], once=True)
 
-    # Акт II: «Костёр из рукописей» сжигает самую дешёвую карту на Рынке (≤6)
-    elif aid == 2 and is_boss:
-        has_pyre = any(loc["card_id"] == cfg["pyre_card_id"] for loc in active_player["locations"])
-        if has_pyre:
-            burnable = [
-                m for m in state["market"]
-                if not ge._card(state, m["card_id"]).get("unbuyable")
-                and ge._card(state, m["card_id"])["cost"] <= ge.MAX_EXILE_MARKET_COST
-            ]
-            if burnable:
-                cheapest = min(burnable, key=lambda m: ge._card(state, m["card_id"])["cost"])
-                state["market"].remove(cheapest)
-                c_burned = ge._card(state, cheapest["card_id"])
-                ge._record_exile(state, active_player, cheapest)
-                ge._refill_market(state)
-                ge._add_log(state, f"Локация «{CAMPAIGN_CARDS[cfg['pyre_card_id']]['name']}» сжигает с Рынка «{c_burned['name']}».")
-                ge._emit_event(state, "trash", active_player, card=c_burned, summary="Сожжено в камине", extra={"zone": "market"})
-                _set_dialog(state, "pyre_burn", act["dialog"]["pyre_burn"], once=True)
-                ge._check_market_exhausted(state)
+    # Акт II: единая механика Костра работает в on_turn_end (без сжигания Рынка)
 
     # Акт III: «Кровь на алтаре» — накопленные изгнания игрока превращаются в урон/отхил босса
     elif aid == 3 and is_boss:
@@ -1049,8 +1166,16 @@ def on_turn_start(state: dict[str, Any], active_player: dict[str, Any], opp: dic
         if cmp.get("phase", 1) == 1 and is_boss:
             has_seal = any(m["card_id"] == "cmp_eclipse_seal" for m in state["market"])
             if has_seal:
-                heal_amt = int(cfg["seal_heal"])
-                parts, healed = ge._apply_effect(state, active_player, opp, _eff(heal=heal_amt), "Печать затмения", prefix="Печать")
+                heal_amt = int(cfg.get("seal_heal", 1))
+                mad_amt = int(cfg.get("seal_mad", 0))
+                parts, healed = ge._apply_effect(
+                    state,
+                    active_player,
+                    opp,
+                    _eff(madness=mad_amt, heal=heal_amt),
+                    "Печать затмения",
+                    prefix="Печать",
+                )
                 if parts:
                     ge._emit_event(
                         state,
@@ -1063,16 +1188,17 @@ def on_turn_start(state: dict[str, Any], active_player: dict[str, Any], opp: dic
                     if int(state.get("turn", 1)) >= 3:
                         _set_dialog(state, "seal_tick", act["dialog"]["seal_tick"], once=True)
         elif cmp.get("phase", 1) == 2:
-            bonus_mad = int(cfg["p2_boss_mad"] if is_boss else cfg["p2_player_mad"])
-            parts, _ = ge._apply_effect(state, active_player, opp, _eff(madness=bonus_mad), "Дыхание затмения", prefix="Затмение")
-            if parts:
-                ge._emit_event(
-                    state,
-                    "combo",
-                    active_player,
-                    card=None,
-                    summary=f"Дыхание затмения: +{bonus_mad} Урон",
-                )
+            bonus_mad = int(cfg.get("p2_boss_mad", 3) if is_boss else cfg.get("p2_player_mad", 0))
+            if bonus_mad > 0:
+                parts, _ = ge._apply_effect(state, active_player, opp, _eff(madness=bonus_mad), "Дыхание затмения", prefix="Затмение")
+                if parts:
+                    ge._emit_event(
+                        state,
+                        "combo",
+                        active_player,
+                        card=None,
+                        summary=f"Дыхание затмения: +{bonus_mad} Урон",
+                    )
             if is_boss and cfg.get("p2_boss_burn_market"):
                 burnable = [
                     m for m in state["market"]
@@ -1137,6 +1263,7 @@ def get_campaign_public_payload(state: dict[str, Any], boss_portraits: dict[str,
         "boss_title": cmp["boss_title"],
         "location_name": cmp["location_name"],
         "board_id": cmp["board_id"],
+        "board_fallback": cmp.get("board_fallback", act.get("board_fallback", "board_arkham")),
         "portrait_key": cmp["portrait_key"],
         "portrait_url": portraits.get(cmp["portrait_key"], ""),
         "phase": int(cmp.get("phase", 1)),

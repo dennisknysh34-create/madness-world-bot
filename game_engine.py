@@ -1138,6 +1138,7 @@ def _location_threat(state: dict[str, Any], loc: dict[str, Any]) -> float:
         + cb.get("trash", 0) * 1.6
         + cb.get("draw", 0) * 2.2
         + (2.5 if c.get("guardian") else 0.0)
+        + (5.5 if c.get("pyre_curse_source") else 0.0)
     )
 
 
