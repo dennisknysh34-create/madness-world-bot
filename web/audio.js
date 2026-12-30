@@ -221,22 +221,24 @@
   }
 
   function primeStandbyDeck() {
-    if (standbyPrimed || !standbyDeck) return;
+    if (standbyPrimed) return;
     standbyPrimed = true;
-    // Тихо разблокируем второй дек внутри пользовательского жеста (для iOS/Telegram WebView)
-    if (standbyDeck._trackUrl) return;
-    try {
-      standbyDeck.src = SILENT_WAV;
-      standbyDeck.volume = 0;
-      const p = standbyDeck.play();
-      if (p && typeof p.then === "function") {
-        p.then(() => {
-          if (!standbyDeck._trackUrl) {
-            try { standbyDeck.pause(); } catch (_) {}
-          }
-        }).catch(() => {});
-      }
-    } catch (_) {}
+    // Тихо разблокируем пустые деки внутри пользовательского жеста (для iOS/Telegram WebView)
+    [deckA, deckB].forEach((d) => {
+      if (!d || d._trackUrl) return;
+      try {
+        d.src = SILENT_WAV;
+        d.volume = 0;
+        const p = d.play();
+        if (p && typeof p.then === "function") {
+          p.then(() => {
+            if (!d._trackUrl) {
+              try { d.pause(); } catch (_) {}
+            }
+          }).catch(() => {});
+        }
+      } catch (_) {}
+    });
   }
 
   function switchTrack(nextUrl) {
