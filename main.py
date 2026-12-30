@@ -272,7 +272,7 @@ def find_music_tracks() -> dict[str, str]:
 def find_ambient_audio() -> str:
     """Возвращает базовый ambient-трек для обратной совместимости."""
     tracks = find_music_tracks()
-    return tracks.get("ambient") or tracks.get("lobby") or ""
+    return tracks.get("lobby") or tracks.get("ambient") or ""
 
 
 
@@ -2147,7 +2147,7 @@ def create_app() -> web.Application:
     catalogs_by_ruleset = load_catalogs_by_ruleset()
     catalog_cards = catalogs_by_ruleset.get(cards_db.DEFAULT_RULESET, [])
     music_tracks = find_music_tracks()
-    ambient_audio_url = music_tracks.get("ambient") or music_tracks.get("lobby") or ""
+    ambient_audio_url = music_tracks.get("lobby") or music_tracks.get("ambient") or ""
     sfx_manifest = find_sfx_files()
     intro_media = find_intro_video()
     campaign_portraits = optimize_campaign_portraits()
