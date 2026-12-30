@@ -397,12 +397,19 @@
           </div>
         </div>
 
-        <!-- Пассивка босса кампании -->
-        <button id="boss-passive-bar" class="boss-passive-bar hidden" type="button">
-          <span class="bp-badge" id="boss-passive-title">Босс</span>
-          <span class="bp-short" id="boss-passive-short"></span>
-          <span class="bp-info-ico">?</span>
-        </button>
+        <!-- Строка пассивки босса и свёрнутой кнопки реплик (в потоке, никогда не перекрывает локации) -->
+        <div id="arena-top-strip" class="arena-top-strip hidden">
+          <button id="boss-passive-bar" class="boss-passive-bar hidden" type="button">
+            <span class="bp-badge" id="boss-passive-title">Босс</span>
+            <span class="bp-short" id="boss-passive-short"></span>
+            <span class="bp-info-ico">?</span>
+          </button>
+          <button id="mentor-mini-btn" class="mentor-mini-chip hidden" type="button" title="Открыть реплику">
+            <img id="mentor-mini-img" class="mentor-mini-img hidden" alt="" />
+            <span id="mentor-mini-fb" class="mentor-mini-fb">СБ</span>
+            <span id="mentor-mini-lbl" class="mentor-mini-lbl">Совет профессора</span>
+          </button>
+        </div>
 
         <!-- Локации и сыгранные карты соперника прямо на открытом поле -->
         <div id="opp-board-lane" class="board-lane opp-lane empty-lane">
@@ -553,11 +560,6 @@
           </div>
         </div>
 
-        <button id="mentor-mini-btn" class="mentor-mini-chip hidden" type="button">
-          <img id="mentor-mini-img" class="mentor-mini-img hidden" alt="" />
-          <span id="mentor-mini-fb" class="mentor-mini-fb">СБ</span>
-          <span id="mentor-mini-lbl" class="mentor-mini-lbl">Совет профессора</span>
-        </button>
       </div>
     </section>
 

@@ -1,15 +1,29 @@
 (() => {
   let ctx = null;
   let noiseBuf = null;
-  let customAudioEl = null;
-  let customAmbientUrl = "";
   let customSfxUrls = {};
   const sfxAudioPool = {};
   let unlocked = false;
 
+  // Контекстные треки: { ambient, lobby, battle, campaign, cmp_act1..4, cmp_boss_p2 }
+  let musicTracks = {};
+  let currentContext = "lobby";
+  let activeAudio = null;
+  let activeUrl = "";
+  let fadingAudio = null;
+  let fadeRaf = 0;
+
+  const CROSSFADE_MS = 650;
+
   function getSettings() {
     if (window.GameSettings) return window.GameSettings.get();
     return { musicEnabled: true, musicVolume: 0.45, sfxEnabled: true };
+  }
+
+  function targetMusicVolume() {
+    const st = getSettings();
+    if (!st.musicEnabled || document.hidden) return 0;
+    return Math.max(0, Math.min(1, Number(st.musicVolume) || 0));
   }
 
   function ensureContext() {
@@ -32,26 +46,150 @@
     return buf;
   }
 
-  function syncAudioState() {
-    const st = getSettings();
-    const vol = st.musicEnabled && !document.hidden ? Math.max(0, Math.min(1, st.musicVolume)) : 0;
+  function resolveUrlForContext(ctxName) {
+    const key = String(ctxName || "lobby").trim().toLowerCase();
+    const chain = [];
+    if (key === "cmp_boss_p2") {
+      chain.push("cmp_boss_p2", "cmp_act4", "campaign", "battle", "ambient", "lobby");
+    } else if (key.startsWith("cmp_act")) {
+      chain.push(key, "campaign", "battle", "ambient", "lobby");
+    } else if (key === "campaign") {
+      chain.push("campaign", "battle", "ambient", "lobby");
+    } else if (key === "battle") {
+      chain.push("battle", "ambient", "lobby");
+    } else {
+      chain.push("lobby", "ambient");
+    }
+    for (const k of chain) {
+      if (musicTracks[k]) return musicTracks[k];
+    }
+    return "";
+  }
 
-    if (!customAmbientUrl) {
-      if (customAudioEl) customAudioEl.pause();
+  function stopFadeLoop() {
+    if (fadeRaf) {
+      cancelAnimationFrame(fadeRaf);
+      fadeRaf = 0;
+    }
+  }
+
+  function disposeFading() {
+    if (fadingAudio) {
+      try {
+        fadingAudio.pause();
+        fadingAudio.src = "";
+      } catch (_) {}
+      fadingAudio = null;
+    }
+  }
+
+  function createLoopAudio(url) {
+    const el = new Audio(url);
+    el.loop = true;
+    el.preload = "auto";
+    el.volume = 0;
+    return el;
+  }
+
+  function switchTrack(nextUrl) {
+    const vol = targetMusicVolume();
+    if (!nextUrl) {
+      stopFadeLoop();
+      disposeFading();
+      if (activeAudio) {
+        try { activeAudio.pause(); } catch (_) {}
+      }
+      activeUrl = "";
       return;
     }
 
-    if (!customAudioEl) {
-      customAudioEl = new Audio(customAmbientUrl);
-      customAudioEl.loop = true;
-      customAudioEl.preload = "auto";
+    if (nextUrl === activeUrl && activeAudio) {
+      syncAudioState();
+      return;
     }
-    customAudioEl.volume = vol;
+
+    stopFadeLoop();
+    disposeFading();
+
+    const prevAudio = activeAudio;
+    const prevStartVol = prevAudio ? prevAudio.volume : 0;
+    const nextAudio = createLoopAudio(nextUrl);
+
+    activeAudio = nextAudio;
+    activeUrl = nextUrl;
+
+    if (!unlocked || vol <= 0.005) {
+      if (prevAudio) {
+        try { prevAudio.pause(); prevAudio.src = ""; } catch (_) {}
+      }
+      nextAudio.volume = vol;
+      return;
+    }
+
+    nextAudio.volume = prevAudio ? 0 : vol;
+    nextAudio.play().catch(() => {});
+
+    if (!prevAudio || prevStartVol <= 0.005) {
+      if (prevAudio) {
+        try { prevAudio.pause(); prevAudio.src = ""; } catch (_) {}
+      }
+      nextAudio.volume = vol;
+      return;
+    }
+
+    fadingAudio = prevAudio;
+    const t0 = performance.now();
+    const step = (now) => {
+      if (document.hidden || activeAudio !== nextAudio) {
+        stopFadeLoop();
+        disposeFading();
+        return;
+      }
+      const p = Math.min(1, (now - t0) / CROSSFADE_MS);
+      const curTarget = targetMusicVolume();
+      if (fadingAudio) fadingAudio.volume = Math.max(0, prevStartVol * (1 - p));
+      if (activeAudio) activeAudio.volume = Math.max(0, curTarget * p);
+      if (p < 1) {
+        fadeRaf = requestAnimationFrame(step);
+      } else {
+        fadeRaf = 0;
+        disposeFading();
+        if (activeAudio) activeAudio.volume = targetMusicVolume();
+      }
+    };
+    fadeRaf = requestAnimationFrame(step);
+  }
+
+  function syncAudioState() {
+    const vol = targetMusicVolume();
+    const wantedUrl = resolveUrlForContext(currentContext);
+
+    if (!wantedUrl) {
+      stopFadeLoop();
+      disposeFading();
+      if (activeAudio) {
+        try { activeAudio.pause(); } catch (_) {}
+      }
+      return;
+    }
+
+    if (wantedUrl !== activeUrl || !activeAudio) {
+      switchTrack(wantedUrl);
+      return;
+    }
 
     if (unlocked && vol > 0.005) {
-      customAudioEl.play().catch(() => {});
+      if (!fadeRaf) activeAudio.volume = vol;
+      if (activeAudio.paused) {
+        activeAudio.play().catch(() => {});
+      }
     } else {
-      customAudioEl.pause();
+      stopFadeLoop();
+      disposeFading();
+      activeAudio.volume = 0;
+      if (!activeAudio.paused) {
+        try { activeAudio.pause(); } catch (_) {}
+      }
     }
   }
 
@@ -67,12 +205,30 @@
 
   function setCustomAmbientUrl(url) {
     const next = String(url || "").trim();
-    if (next === customAmbientUrl) return;
-    customAmbientUrl = next;
-    if (customAudioEl) {
-      customAudioEl.pause();
-      customAudioEl = null;
+    if (!next) return;
+    if (musicTracks.ambient === next) return;
+    musicTracks.ambient = next;
+    syncAudioState();
+  }
+
+  function setMusicTracks(map) {
+    if (!map || typeof map !== "object") return;
+    const next = {};
+    Object.keys(map).forEach((k) => {
+      const val = String(map[k] || "").trim();
+      if (val) next[k.toLowerCase()] = val;
+    });
+    if (!next.ambient && musicTracks.ambient) {
+      next.ambient = musicTracks.ambient;
     }
+    musicTracks = next;
+    syncAudioState();
+  }
+
+  function setMusicContext(ctxName) {
+    const next = String(ctxName || "lobby").trim().toLowerCase();
+    if (next === currentContext && activeAudio) return;
+    currentContext = next;
     syncAudioState();
   }
 
@@ -87,7 +243,11 @@
   }
 
   function hasAmbientTrack() {
-    return Boolean(customAmbientUrl);
+    return Object.keys(musicTracks).length > 0;
+  }
+
+  function getMusicTrackCount() {
+    return Object.keys(musicTracks).length;
   }
 
   /* Сухой тихий фоли-щелчок бумаги (чистый фильтрованный шум, 0 осцилляторов) */
@@ -131,7 +291,6 @@
     osc.start(now);
     osc.stop(now + 0.17);
 
-    // Короткий глухой шум удара
     const src = audioCtx.createBufferSource();
     src.buffer = getWhiteNoiseBuffer(audioCtx);
     const lp = audioCtx.createBiquadFilter();
@@ -152,7 +311,6 @@
     const st = getSettings();
     if (!st.sfxEnabled || !unlocked) return;
 
-    // 1. Если загружен реальный аудиофайл web/sfx/<kind>.mp3 — играем его
     if (customSfxUrls[kind]) {
       try {
         const base = sfxAudioPool[kind];
@@ -163,7 +321,6 @@
       } catch (_) {}
     }
 
-    // 2. Минималистичный сухой фоли-фоллбэк без 8-битных писков
     const audioCtx = ensureContext();
     if (!audioCtx) return;
     if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
@@ -176,7 +333,6 @@
     } else if (kind === "hit") {
       playMutedThud(audioCtx);
     }
-    // Для combo и heal без реальных сэмплов лучше тишина, чем дешёвый синтезаторный перезвон
   }
 
   document.addEventListener("pointerdown", unlock, { passive: true });
@@ -190,8 +346,11 @@
     unlock,
     sync: syncAudioState,
     setCustomAmbientUrl,
+    setMusicTracks,
+    setMusicContext,
     setCustomSfxUrls,
     hasAmbientTrack,
+    getMusicTrackCount,
     playSfx,
   };
 })();

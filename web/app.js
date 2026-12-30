@@ -228,7 +228,7 @@
   function applyBoard(forceNewRandom = false) {
     const bgEl = $("board-bg");
     if (!bgEl) return;
-    const availableIds = Object.keys(store.boards || {});
+    const availableIds = Object.keys(store.boards || {}).filter((k) => !k.startsWith("board_cmp_"));
     if (availableIds.length === 0) {
       bgEl.classList.remove("active");
       bgEl.style.backgroundImage = "";
@@ -250,6 +250,40 @@
       bgEl.style.backgroundImage = `url("${url}")`;
       bgEl.classList.add("active");
     }
+  }
+
+  function applyCampaignBoard(cmp) {
+    if (!cmp) return false;
+    const bgEl = $("board-bg");
+    if (!bgEl || !store.boards) return false;
+    const url = (cmp.board_id && store.boards[cmp.board_id])
+      || (cmp.board_fallback && store.boards[cmp.board_fallback])
+      || "";
+    if (!url) return false;
+    bgEl.style.backgroundImage = `url("${url}")`;
+    bgEl.classList.add("active");
+    return true;
+  }
+
+  function syncMusicContext() {
+    if (!window.GameAudio || typeof window.GameAudio.setMusicContext !== "function") return;
+    const inGame = document.body.classList.contains("in-game");
+    if (!inGame || !store.game) {
+      window.GameAudio.setMusicContext("lobby");
+      return;
+    }
+    const st = store.game;
+    if (st.mode === "campaign" && st.campaign) {
+      const aid = Number(st.campaign.act_id || 1);
+      const ph = Number(st.campaign.phase || 1);
+      if (aid === 4 && ph >= 2) {
+        window.GameAudio.setMusicContext("cmp_boss_p2");
+      } else {
+        window.GameAudio.setMusicContext(`cmp_act${aid}`);
+      }
+      return;
+    }
+    window.GameAudio.setMusicContext("battle");
   }
 
   function renderBoardsInto(containerId) {
@@ -1278,15 +1312,9 @@
       store.lastTutorialStepId = "";
       store.lastCampaignDialogSeq = 0;
 
-      // Применяем атмосферный фон локации акта, если он загружен
+      // Применяем атмосферный фон локации акта (с фолбэком, если новый арт ещё не залит)
       const cmpInfo = data.state && data.state.campaign;
-      if (cmpInfo && cmpInfo.board_id && store.boards && store.boards[cmpInfo.board_id]) {
-        const bgEl = $("board-bg");
-        if (bgEl) {
-          bgEl.style.backgroundImage = `url("${store.boards[cmpInfo.board_id]}")`;
-          bgEl.classList.add("active");
-        }
-      }
+      applyCampaignBoard(cmpInfo);
 
       showView("game");
       await applyNewState(data.state, "", true);
@@ -1771,6 +1799,7 @@
     document.body.classList.toggle("in-game", isGame);
     $("lobby-view").classList.toggle("hidden", isGame);
     $("game-view").classList.toggle("hidden", !isGame);
+    syncMusicContext();
   }
 
   function stopPolling() {
@@ -1938,6 +1967,9 @@
       if (sec) sec.classList.remove("hidden");
     }
     if (window.GameAudio) {
+      if (data.music_tracks && typeof window.GameAudio.setMusicTracks === "function") {
+        window.GameAudio.setMusicTracks(data.music_tracks);
+      }
       if (data.ambient_url) window.GameAudio.setCustomAmbientUrl(data.ambient_url);
       if (data.sfx_urls) window.GameAudio.setCustomSfxUrls(data.sfx_urls);
     }
@@ -1993,6 +2025,8 @@
       $("mentor-hud").classList.remove("boss-mode", "boss-twist");
     }
     if ($("boss-passive-bar")) $("boss-passive-bar").classList.add("hidden");
+    if ($("mentor-mini-btn")) $("mentor-mini-btn").classList.add("hidden");
+    if ($("arena-top-strip")) $("arena-top-strip").classList.add("hidden");
     applyBoard(false);
     showView("lobby");
 
@@ -2945,9 +2979,31 @@
     }
   }
 
+  function updateMentorAnchorPosition() {
+    const hud = $("mentor-hud");
+    const cmd = $("command-bar");
+    if (!hud || !cmd) return;
+    const rect = cmd.getBoundingClientRect();
+    if (rect.height > 0 && rect.top > 0) {
+      const fromBottom = Math.max(124, Math.round(window.innerHeight - rect.top + 8));
+      hud.style.setProperty("--mentor-bottom", `${fromBottom}px`);
+    }
+  }
+
+  function syncArenaTopStripVisibility() {
+    const strip = $("arena-top-strip");
+    if (!strip) return;
+    const bpVis = Boolean($("boss-passive-bar") && !$("boss-passive-bar").classList.contains("hidden"));
+    const miniVis = Boolean($("mentor-mini-btn") && !$("mentor-mini-btn").classList.contains("hidden"));
+    strip.classList.toggle("hidden", !bpVis && !miniVis);
+    strip.classList.toggle("has-boss-bar", bpVis);
+  }
+
   function renderMentorOverlay(st) {
     clearTutorialHighlights();
     const hud = $("mentor-hud");
+    const expEl = $("mentor-expanded");
+    const miniEl = $("mentor-mini-btn");
     if (!hud) return;
 
     const cmp = st && st.mode === "campaign" ? st.campaign : null;
@@ -2958,8 +3014,8 @@
         store.lastCampaignDialogSeq = seq;
         store.mentorCollapsed = false;
       }
-      hud.classList.remove("hidden");
       hud.classList.add("boss-mode");
+      hud.classList.remove("dock-mid");
       hud.classList.toggle("boss-twist", dlg.tone === "twist");
 
       const purl = dlg.portrait_url || cmp.portrait_url || "";
@@ -2972,26 +3028,27 @@
       if ($("mentor-speaker")) $("mentor-speaker").textContent = dlg.speaker || cmp.boss_name;
       if ($("mentor-title")) $("mentor-title").textContent = dlg.title || cmp.location_name;
       if ($("mentor-text")) $("mentor-text").textContent = dlg.text;
-      if ($("mentor-mini-lbl")) $("mentor-mini-lbl").textContent = dlg.speaker || cmp.boss_name;
+      if ($("mentor-mini-lbl")) $("mentor-mini-lbl").textContent = "Реплика";
 
-      const expEl = $("mentor-expanded");
-      const miniEl = $("mentor-mini-btn");
+      hud.classList.toggle("hidden", store.mentorCollapsed);
       if (expEl) expEl.classList.toggle("hidden", store.mentorCollapsed);
       if (miniEl) miniEl.classList.toggle("hidden", !store.mentorCollapsed);
+      syncArenaTopStripVisibility();
+      if (!store.mentorCollapsed) updateMentorAnchorPosition();
       return;
     }
 
-    hud.classList.remove("boss-mode", "boss-twist");
+    hud.classList.remove("boss-mode", "boss-twist", "dock-mid");
     if ($("mentor-fallback")) $("mentor-fallback").textContent = "СБ";
     if ($("mentor-mini-fb")) $("mentor-mini-fb").textContent = "СБ";
 
     const tut = st && st.mode === "tutorial" ? st.tutorial : null;
     if (!tut || st.status === "finished") {
       hud.classList.add("hidden");
+      if (miniEl) miniEl.classList.add("hidden");
+      syncArenaTopStripVisibility();
       return;
     }
-
-    hud.classList.remove("hidden");
 
     const stepChanged = tut.step_id && tut.step_id !== store.lastTutorialStepId;
     if (stepChanged) {
@@ -3013,12 +3070,16 @@
     if ($("mentor-text")) $("mentor-text").textContent = tut.text || "";
     if ($("mentor-mini-lbl")) $("mentor-mini-lbl").textContent = tut.title || "Совет профессора";
 
-    const expEl = $("mentor-expanded");
-    const miniEl = $("mentor-mini-btn");
+    hud.classList.toggle("hidden", store.mentorCollapsed);
     if (expEl) expEl.classList.toggle("hidden", store.mentorCollapsed);
     if (miniEl) miniEl.classList.toggle("hidden", !store.mentorCollapsed);
+    syncArenaTopStripVisibility();
 
     const hl = tut.highlight;
+    const dockMid = Boolean(hl && (hl.selector === "#my-hand" || hl.selector === "#command-bar" || hl.selector === "#btn-end-turn"));
+    hud.classList.toggle("dock-mid", dockMid);
+    if (!store.mentorCollapsed) updateMentorAnchorPosition();
+
     if (hl && st.is_my_turn) {
       let primarySel = hl.selector || "";
       if (store.trashMode && hl.trash_mode_selector) primarySel = hl.trash_mode_selector;
@@ -3052,6 +3113,8 @@
     stopPolling();
     clearTutorialHighlights();
     if ($("mentor-hud")) $("mentor-hud").classList.add("hidden");
+    if ($("mentor-mini-btn")) $("mentor-mini-btn").classList.add("hidden");
+    if ($("arena-top-strip")) $("arena-top-strip").classList.toggle("hidden", !($("boss-passive-bar") && !$("boss-passive-bar").classList.contains("hidden")));
     store.recentGamesLoaded = false;
 
     const won = Number(st.winner_id) === Number(st.me.user_id);
@@ -3172,8 +3235,11 @@
         bpBar.classList.toggle("phase-2", Number(cmp.phase || 1) >= 2);
         if ($("boss-passive-title")) $("boss-passive-title").textContent = cmp.passive_title || "Босс";
         if ($("boss-passive-short")) $("boss-passive-short").textContent = cmp.passive_short || "";
+        applyCampaignBoard(cmp);
       }
+      syncArenaTopStripVisibility();
     }
+    syncMusicContext();
 
     // 1. Соперник
     const renderHudTitle = (elId, p) => {
@@ -3837,12 +3903,20 @@
     };
   });
 
+  const collapseMentorBubble = () => {
+    store.mentorCollapsed = true;
+    haptic("light");
+    renderMentorOverlay(store.game);
+  };
   if ($("btn-mentor-collapse")) {
-    $("btn-mentor-collapse").onclick = () => {
-      store.mentorCollapsed = true;
-      haptic("light");
-      renderMentorOverlay(store.game);
+    $("btn-mentor-collapse").onclick = (e) => {
+      e.stopPropagation();
+      collapseMentorBubble();
     };
+  }
+  const mentorBubbleEl = document.querySelector("#mentor-expanded .mentor-bubble");
+  if (mentorBubbleEl) {
+    mentorBubbleEl.onclick = () => collapseMentorBubble();
   }
   if ($("mentor-mini-btn")) {
     $("mentor-mini-btn").onclick = () => {
@@ -3992,7 +4066,8 @@
     $("set-music-vol-val").textContent = `${pct}%`;
     const mSub = $("music-status-sub");
     if (mSub && window.GameAudio) {
-      mSub.textContent = window.GameAudio.hasAmbientTrack() ? "Саундтрек web/ambient.mp3 подключён" : "Трек не загружен (добавьте web/ambient.mp3)";
+      const mCnt = typeof window.GameAudio.getMusicTrackCount === "function" ? window.GameAudio.getMusicTrackCount() : (window.GameAudio.hasAmbientTrack() ? 1 : 0);
+      mSub.textContent = mCnt > 1 ? `Контекстных саундтреков: ${mCnt} (web/music/)` : (mCnt === 1 ? "Саундтрек подключён (добавьте треки в web/music/)" : "Треки не загружены (добавьте web/music/lobby.mp3)");
     }
   }
 
