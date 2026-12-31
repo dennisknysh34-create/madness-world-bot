@@ -51,6 +51,31 @@
         <div class="opt-fx opt-storm-right"></div>
         <div class="opt-fx opt-cthulhu-glow"></div>
       `,
+      cmp_iron_bars: `<div class="opt-fx opt-cmp-lantern"></div>`,
+      cmp_iron_bars_nm: `<div class="opt-fx opt-cmp-lantern"></div>`,
+      cmp_ether_dose: `<div class="opt-fx opt-cmp-ether"></div>`,
+      cmp_manuscript_pyre: `
+        <div class="opt-fx opt-cmp-pyre"></div>
+        <div class="opt-fx opt-cmp-pyre-core"></div>
+      `,
+      cmp_manuscript_pyre_nm: `
+        <div class="opt-fx opt-cmp-pyre"></div>
+        <div class="opt-fx opt-cmp-pyre-core"></div>
+      `,
+      cmp_charred_page: `<div class="opt-fx opt-cmp-embers"></div>`,
+      cmp_floorboard_whisper: `<div class="opt-fx opt-cmp-whisper"></div>`,
+      cmp_floorboard_whisper_nm: `<div class="opt-fx opt-cmp-whisper"></div>`,
+      cmp_blood_chalice: `<div class="opt-fx opt-cmp-crimson"></div>`,
+      cmp_catacomb_oath: `<div class="opt-fx opt-cmp-crimson"></div>`,
+      cmp_blackwood_notes: `<div class="opt-fx opt-cmp-lamp"></div>`,
+      cmp_eclipse_seal: `
+        <div class="opt-fx opt-cmp-eclipse-ring"></div>
+        <div class="opt-fx opt-cmp-eclipse-halo"></div>
+      `,
+      cmp_faceless_gaze: `
+        <div class="opt-fx opt-cmp-faceless-eclipse"></div>
+        <div class="opt-fx opt-cmp-faceless-eyes"></div>
+      `,
     };
 
     if (customMap[cardId]) return customMap[cardId];

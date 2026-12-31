@@ -139,6 +139,18 @@ body.in-game #app {
 .opt-aura-elder { background: radial-gradient(circle at 50% 34%, rgba(168, 110, 247, 0.24), transparent 65%); animation: auraSlow 5s ease-in-out infinite; }
 .opt-aura-neutral { background: radial-gradient(circle at 50% 34%, rgba(214, 174, 99, 0.18), transparent 65%); animation: auraSlow 5.2s ease-in-out infinite; }
 @keyframes auraSlow { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.85; } }
+.opt-cmp-lantern { background: radial-gradient(circle at 69% 25%, rgba(255, 206, 118, 0.42) 0%, rgba(226, 134, 48, 0.14) 36%, transparent 66%), radial-gradient(ellipse 34% 46% at 14% 38%, rgba(128, 208, 232, 0.22) 0%, transparent 72%); animation: auraSlow 4.2s ease-in-out infinite; }
+.opt-cmp-ether { background: radial-gradient(ellipse 38% 42% at 38% 54%, rgba(118, 248, 178, 0.38) 0%, rgba(46, 196, 134, 0.16) 46%, transparent 74%), radial-gradient(circle at 64% 46%, rgba(255, 194, 96, 0.32) 0%, transparent 48%); animation: auraSlow 3.6s ease-in-out infinite; }
+.opt-cmp-pyre { background: radial-gradient(ellipse 54% 44% at 50% 56%, rgba(255, 136, 46, 0.40) 0%, rgba(228, 56, 26, 0.18) 48%, transparent 78%); animation: fireFlicker 2.2s ease-in-out infinite; }
+.opt-cmp-pyre-core { background: radial-gradient(ellipse 28% 30% at 51% 52%, rgba(164, 255, 128, 0.30) 0%, rgba(255, 208, 86, 0.16) 45%, transparent 72%); animation: fireFlicker 1.7s ease-in-out infinite reverse; }
+.opt-cmp-embers { background: radial-gradient(ellipse 56% 42% at 50% 48%, rgba(255, 124, 42, 0.30) 0%, rgba(212, 48, 24, 0.12) 48%, transparent 76%); animation: fireFlicker 2.8s ease-in-out infinite; }
+.opt-cmp-whisper { background: radial-gradient(ellipse 46% 32% at 52% 60%, rgba(138, 240, 212, 0.28) 0%, rgba(62, 162, 168, 0.12) 50%, transparent 76%), radial-gradient(circle at 62% 64%, rgba(255, 196, 98, 0.28) 0%, transparent 42%); animation: auraSlow 4.0s ease-in-out infinite; }
+.opt-cmp-crimson { background: radial-gradient(ellipse 52% 36% at 50% 44%, rgba(255, 168, 72, 0.28) 0%, rgba(196, 32, 48, 0.18) 48%, transparent 76%); animation: fireFlicker 2.7s ease-in-out infinite; }
+.opt-cmp-lamp { background: radial-gradient(circle at 75% 34%, rgba(255, 212, 122, 0.42) 0%, rgba(224, 152, 62, 0.16) 40%, transparent 70%); animation: auraSlow 4.6s ease-in-out infinite; }
+.opt-cmp-eclipse-ring { background: radial-gradient(circle at 50% 46%, transparent 15%, rgba(255, 214, 124, 0.46) 24%, rgba(176, 98, 255, 0.28) 38%, transparent 64%); animation: eclipsePulse 3.6s ease-in-out infinite; }
+.opt-cmp-eclipse-halo { background: radial-gradient(ellipse 68% 50% at 50% 44%, rgba(146, 78, 240, 0.24) 0%, transparent 74%); animation: auraSlow 5.2s ease-in-out infinite; }
+.opt-cmp-faceless-eclipse { background: radial-gradient(circle at 72% 16%, transparent 8%, rgba(255, 206, 108, 0.46) 17%, rgba(164, 72, 246, 0.28) 32%, transparent 56%); animation: eclipsePulse 3.4s ease-in-out infinite; }
+.opt-cmp-faceless-eyes { background: radial-gradient(ellipse 18% 10% at 50% 23%, rgba(255, 208, 92, 0.42) 0%, transparent 70%); animation: auraSlow 2.6s ease-in-out infinite; }
 .svg-pulse { animation: svgPulse 3.2s ease-in-out infinite; }
 @keyframes svgPulse { 0%, 100% { opacity: 0.65; } 50% { opacity: 1; } }
 .svg-spin-slow { animation: svgSpin 24s linear infinite; }
@@ -5361,4 +5373,229 @@ body {
 }
 @media (max-height: 700px) {
   .mentor-hud .mentor-img { max-height: 108px; }
+}
+
+
+/* ==========================================================================
+   v35: АНТИ-СПОЙЛЕР КАМПАНИИ, МОДАЛКА МЕХАНИКИ, ТРОФЕЙНЫЕ ПОЛЯ И КАРТЫ БОССОВ
+   ========================================================================== */
+.cmp-act-card.is-mystery {
+  opacity: 0.72;
+  background: linear-gradient(145deg, rgba(12, 16, 23, 0.94), rgba(7, 9, 14, 0.97));
+  border-color: rgba(147, 164, 181, 0.24);
+  border-style: dashed;
+}
+.cmp-act-avatar.is-mystery {
+  background: radial-gradient(circle at 38% 30%, rgba(44, 58, 76, 0.55) 0%, #070a0f 85%);
+  border-color: rgba(147, 164, 181, 0.32);
+  color: #8ea1b4;
+  font-size: 20px;
+}
+.cmp-act-card.is-mystery .cmp-act-boss {
+  color: #9cb0c4;
+  letter-spacing: 0.3px;
+}
+.cmp-act-card.is-mystery .cmp-act-num {
+  color: #8ea1b4;
+}
+
+/* Постоянная модалка описания механики в бою (#info-modal) */
+.info-sheet {
+  max-width: 400px;
+}
+.info-modal-hero {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 11px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, rgba(20, 29, 41, 0.88), rgba(10, 14, 21, 0.92));
+  border: 1px solid rgba(214, 174, 99, 0.3);
+}
+.info-modal-hero.is-phase2 {
+  background: linear-gradient(145deg, rgba(54, 14, 30, 0.9), rgba(22, 10, 34, 0.94));
+  border-color: rgba(255, 92, 110, 0.6);
+}
+.info-modal-avatar {
+  width: 46px;
+  height: 46px;
+  border-radius: 11px;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 30% 25%, #243547 0%, #0b1118 85%);
+  border: 1.5px solid rgba(214, 174, 99, 0.52);
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  color: #f6e2b4;
+}
+.info-modal-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+}
+.info-modal-hero-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.info-modal-speaker {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  color: #fff3d8;
+  line-height: 1.15;
+}
+.info-modal-status {
+  display: inline-block;
+  align-self: flex-start;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(214, 174, 99, 0.16);
+  border: 1px solid rgba(214, 174, 99, 0.44);
+  color: #ffe2a6;
+}
+.info-modal-hero.is-phase2 .info-modal-status {
+  background: rgba(224, 56, 78, 0.22);
+  border-color: rgba(255, 108, 126, 0.55);
+  color: #ffd3d8;
+}
+.info-modal-body {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #e4edf6;
+  padding: 12px 13px;
+  border-radius: 12px;
+  background: rgba(8, 12, 18, 0.78);
+  border: 1px solid rgba(147, 164, 181, 0.22);
+  white-space: pre-line;
+}
+.info-modal-actions {
+  margin-top: 12px;
+  display: flex;
+  justify-content: flex-end;
+}
+.info-modal-actions .btn {
+  width: 100%;
+}
+
+/* Трофейные поля боя кампании (Кошмар) */
+.board-card.is-locked {
+  border-color: rgba(147, 164, 181, 0.24);
+  cursor: not-allowed;
+}
+.board-card.is-locked .board-card-bg {
+  filter: grayscale(0.85) brightness(0.4);
+}
+.board-card.is-locked .board-card-bg.mystery-bg {
+  filter: none;
+  background: radial-gradient(circle at 50% 36%, rgba(36, 48, 66, 0.65) 0%, #070a0f 78%);
+}
+.board-card-lock {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  z-index: 4;
+  font-size: 9.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(14, 20, 28, 0.88);
+  border: 1px solid rgba(147, 164, 181, 0.42);
+  color: #b4c4d4;
+}
+.board-card-lock-center {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 28px;
+  font-size: 24px;
+  opacity: 0.72;
+  pointer-events: none;
+}
+.board-card-tag-nm {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  z-index: 4;
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(62, 14, 24, 0.88);
+  border: 1px solid rgba(255, 110, 124, 0.55);
+  color: #ffd5da;
+}
+
+/* Закрытая коллекционная карта кампании (Обычная сложность) */
+.gal-locked-card {
+  position: relative;
+  aspect-ratio: 2 / 3;
+  border-radius: 12px;
+  border: 1.5px dashed rgba(147, 164, 181, 0.28);
+  background: radial-gradient(circle at 50% 34%, rgba(30, 42, 58, 0.55) 0%, rgba(8, 12, 18, 0.96) 76%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+  padding: 10px 8px;
+  color: #93a4b5;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.55);
+}
+.gal-locked-ico {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(147, 164, 181, 0.12);
+  border: 1px solid rgba(147, 164, 181, 0.3);
+  font-size: 16px;
+}
+.gal-locked-act {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #d6ae63;
+}
+.gal-locked-sub {
+  font-size: 10.5px;
+  line-height: 1.25;
+  color: #8ea1b4;
+}
+.gal-tab.gal-tab-cmp {
+  border-color: rgba(214, 174, 99, 0.42);
+}
+
+.go-reward-pill {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(46, 196, 134, 0.16), rgba(214, 174, 99, 0.14));
+  border: 1px solid rgba(75, 227, 162, 0.5);
+  color: #b7fce0;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.3;
 }

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Philosopher:wght@700&family=Rubik+Wet+Paint&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=34" />
+  <link rel="stylesheet" href="/static/style.css?v=35" />
 </head>
 <body>
   <!-- Фиксированный фон поля боя -->
@@ -854,6 +854,37 @@
       </div>
     </div>
 
+    <!-- МОДАЛКА: ОПИСАНИЕ МЕХАНИКИ / ПАССИВКИ БОССА (ЗАКРЫВАЕТСЯ ВРУЧНУЮ) -->
+    <div id="info-modal" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-sheet info-sheet">
+        <div class="modal-header sticky-header">
+          <div>
+            <div class="cmp-modal-eyebrow" id="info-modal-eyebrow">Особое правило</div>
+            <h3 id="info-modal-title">Механика</h3>
+          </div>
+          <button id="btn-close-info" class="icon-btn icon-btn-sm" type="button" aria-label="Закрыть">✕</button>
+        </div>
+
+        <div id="info-modal-hero" class="info-modal-hero hidden">
+          <div class="info-modal-avatar">
+            <img id="info-modal-img" class="hidden" alt="" />
+            <span id="info-modal-initials">??</span>
+          </div>
+          <div class="info-modal-hero-meta">
+            <div id="info-modal-speaker" class="info-modal-speaker"></div>
+            <div id="info-modal-status" class="info-modal-status hidden"></div>
+          </div>
+        </div>
+
+        <div id="info-modal-body" class="info-modal-body"></div>
+
+        <div class="info-modal-actions">
+          <button id="btn-ok-info" class="btn btn-gold-outline btn-sm" type="button">Понятно</button>
+        </div>
+      </div>
+    </div>
+
     <!-- МОДАЛКА: ФИНАЛ ПАРТИИ -->
     <div id="gameover-modal" class="modal hidden">
       <div class="modal-backdrop"></div>
@@ -1008,9 +1039,9 @@
     </div>
   </div>
 
-  <script src="/static/card_art.js?v=34"></script>
-  <script src="/static/settings.js?v=34"></script>
-  <script src="/static/audio.js?v=34"></script>
-  <script src="/static/app.js?v=34"></script>
+  <script src="/static/card_art.js?v=35"></script>
+  <script src="/static/settings.js?v=35"></script>
+  <script src="/static/audio.js?v=35"></script>
+  <script src="/static/app.js?v=35"></script>
 </body>
 </html>

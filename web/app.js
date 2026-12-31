@@ -25,6 +25,10 @@
     { id: "board_cult", name: "Храм Багрового Ордена", sub: "Алтарь Культистов" },
     { id: "board_arkham", name: "Кабинет в Аркхэме", sub: "Стол Сыщика" },
     { id: "board_rlyeh", name: "Затонувший Р'льех", sub: "Святилище Древних" },
+    { id: "board_cmp_ward", name: "Закрытая палата", sub: "Кошмар · Акт I", campaignAct: 1 },
+    { id: "board_cmp_archive", name: "Ночная Библиотека", sub: "Кошмар · Акт II", campaignAct: 2 },
+    { id: "board_cmp_catacombs", name: "Тайные катакомбы", sub: "Кошмар · Акт III", campaignAct: 3 },
+    { id: "board_cmp_cliff", name: "Дом на туманном утёсе", sub: "Кошмар · Акт IV", campaignAct: 4 },
   ];
 
   const ICONS = {
@@ -225,10 +229,43 @@
     });
   }
 
+  function getUnlockedCampaignBoards() {
+    const ov = store.campaignOverview;
+    const set = new Set();
+    if (!ov) return set;
+    if (Array.isArray(ov.unlocked_boards)) {
+      ov.unlocked_boards.forEach((id) => { if (id) set.add(String(id)); });
+    } else if (Array.isArray(ov.acts)) {
+      ov.acts.forEach((a) => {
+        if (a.nightmare && a.nightmare.completed && a.board_id) {
+          set.add(String(a.board_id));
+        }
+      });
+    }
+    return set;
+  }
+
+  function isBoardUnlocked(boardId) {
+    const id = String(boardId || "random");
+    if (!id.startsWith("board_cmp_")) return true;
+    return getUnlockedCampaignBoards().has(id);
+  }
+
+  function isBoardActRevealed(actNum) {
+    if (!actNum || actNum <= 1) return true;
+    const ov = store.campaignOverview;
+    if (!ov || !Array.isArray(ov.acts)) return false;
+    const act = ov.acts.find((a) => Number(a.act_id) === Number(actNum));
+    return Boolean(act && act.revealed);
+  }
+
   function applyBoard(forceNewRandom = false) {
     const bgEl = $("board-bg");
     if (!bgEl) return;
-    const availableIds = Object.keys(store.boards || {}).filter((k) => !k.startsWith("board_cmp_"));
+    const unlockedCmp = getUnlockedCampaignBoards();
+    const availableIds = Object.keys(store.boards || {}).filter(
+      (k) => !k.startsWith("board_cmp_") || unlockedCmp.has(k)
+    );
     if (availableIds.length === 0) {
       bgEl.classList.remove("active");
       bgEl.style.backgroundImage = "";
@@ -236,8 +273,13 @@
     }
 
     let chosenId = store.boardPref;
-    if (chosenId === "random" || !store.boards[chosenId]) {
-      if (forceNewRandom || !store.activeBoardId || !store.boards[store.activeBoardId]) {
+    if (chosenId === "random" || !store.boards[chosenId] || !isBoardUnlocked(chosenId)) {
+      if (
+        forceNewRandom
+        || !store.activeBoardId
+        || !store.boards[store.activeBoardId]
+        || !isBoardUnlocked(store.activeBoardId)
+      ) {
         chosenId = availableIds[Math.floor(Math.random() * availableIds.length)];
       } else {
         chosenId = store.activeBoardId;
@@ -289,19 +331,39 @@
   function renderBoardsInto(containerId) {
     const grid = $(containerId);
     if (!grid) return;
+    const romans = { 1: "I", 2: "II", 3: "III", 4: "IV" };
     grid.innerHTML = BOARD_LIST.map((b) => {
-      const isSelected = store.boardPref === b.id;
-      const url = b.id === "random" ? "" : store.boards[b.id] || "";
+      const unlocked = isBoardUnlocked(b.id);
+      const isSelected = unlocked && store.boardPref === b.id;
+      const isCmp = Boolean(b.campaignAct);
+      const revealed = !isCmp || unlocked || isBoardActRevealed(b.campaignAct);
+      const url = (b.id === "random" || !revealed) ? "" : (store.boards[b.id] || "");
       const bgStyle = url ? `style="background-image:url('${esc(url)}')"` : "";
-      const bgClass = b.id === "random" ? "board-card-bg random-bg" : "board-card-bg";
+      const bgClass = b.id === "random"
+        ? "board-card-bg random-bg"
+        : !revealed
+          ? "board-card-bg mystery-bg"
+          : "board-card-bg";
+      const actRoman = romans[b.campaignAct] || b.campaignAct || "";
+      const titleTxt = revealed ? b.name : `Скрытое поле · Акт ${actRoman}`;
+      const subTxt = unlocked
+        ? b.sub
+        : `Пройдите Акт ${actRoman} на Кошмаре`;
+      const cls = [
+        "board-card",
+        isSelected ? "selected" : "",
+        !unlocked ? "is-locked" : "",
+      ].filter(Boolean).join(" ");
       return `
-        <div class="board-card ${isSelected ? "selected" : ""}" data-board-id="${esc(b.id)}">
+        <div class="${cls}" data-board-id="${esc(b.id)}">
           <div class="${bgClass}" ${bgStyle}></div>
           <div class="board-card-scrim"></div>
+          ${isCmp && unlocked ? `<span class="board-card-tag-nm">Кошмар · ${actRoman}</span>` : ""}
           ${isSelected ? `<span class="board-card-badge">Выбрано</span>` : ""}
+          ${!unlocked ? `<span class="board-card-lock">Кошмар</span><div class="board-card-lock-center">🔒</div>` : ""}
           <div class="board-card-info">
-            <div class="board-card-title">${esc(b.name)}</div>
-            <div class="board-card-sub">${esc(b.sub)}</div>
+            <div class="board-card-title">${esc(titleTxt)}</div>
+            <div class="board-card-sub">${esc(subTxt)}</div>
           </div>
         </div>
       `;
@@ -309,14 +371,22 @@
   }
 
   function handleBoardChoice(id, closeModal = false) {
-    store.boardPref = id || "random";
+    const targetId = id || "random";
+    const found = BOARD_LIST.find((b) => b.id === targetId);
+    if (!isBoardUnlocked(targetId)) {
+      const romans = { 1: "I", 2: "II", 3: "III", 4: "IV" };
+      const actLbl = found && found.campaignAct ? (romans[found.campaignAct] || found.campaignAct) : "";
+      haptic("error");
+      showToast(actLbl ? `Откроется после прохождения Акта ${actLbl} на «Кошмаре»` : "Поле боя пока закрыто", true);
+      return;
+    }
+    store.boardPref = targetId;
     saveBoardPref(store.boardPref);
     applyBoard(store.boardPref === "random");
     renderBoardsInto("collection-boards-grid");
     renderBoardsInto("boards-grid");
     haptic("success");
     if (closeModal && $("boards-modal")) $("boards-modal").classList.add("hidden");
-    const found = BOARD_LIST.find((b) => b.id === store.boardPref);
     if (found) showToast(`Поле боя: ${found.name}`);
   }
 
@@ -1183,14 +1253,37 @@
         const cfg = a[diff] || a.normal;
         const unlocked = Boolean(cfg.unlocked);
         const done = Boolean(cfg.completed);
+        const revealed = a.revealed !== undefined
+          ? Boolean(a.revealed)
+          : Boolean((a.normal && (a.normal.unlocked || a.normal.completed)) || unlocked || done);
         const cls = [
           "cmp-act-card",
           diff === "nightmare" ? "is-nightmare" : "",
           done ? "is-done" : "",
           !unlocked ? "is-locked" : "",
+          !revealed ? "is-mystery" : "",
         ].filter(Boolean).join(" ");
         const stCls = done ? "st-done" : unlocked ? "st-open" : "st-lock";
         const stTxt = done ? "✓ Пройден" : unlocked ? `${cfg.boss_hp} HP` : "Закрыт";
+        const romanNum = romans[a.act_id] || a.act_id;
+
+        if (!revealed) {
+          const lockNote = cfg.lock_reason || (diff === "nightmare" ? `Откроется после прохождения Акта ${romanNum} на Обычной` : `Сначала пройдите Акт ${Number(a.act_id) - 1}`);
+          return `
+            <button class="${cls}" data-cmp-act="${a.act_id}" type="button">
+              <div class="cmp-act-avatar is-mystery"><span>?</span></div>
+              <div class="cmp-act-body">
+                <div class="cmp-act-top">
+                  <span class="cmp-act-num">Акт ${romanNum} · ???</span>
+                  <span class="cmp-act-state ${stCls}">${esc(stTxt)}</span>
+                </div>
+                <div class="cmp-act-boss">Неизвестный противник</div>
+                <div class="cmp-act-lock-msg">${esc(lockNote)}</div>
+              </div>
+            </button>
+          `;
+        }
+
         const avatarInner = a.portrait_url
           ? `<img src="${esc(a.portrait_url)}" alt="${esc(a.boss_name)}" />`
           : `<span>${esc(a.boss_initials || "??")}</span>`;
@@ -1199,7 +1292,7 @@
             <div class="cmp-act-avatar">${avatarInner}</div>
             <div class="cmp-act-body">
               <div class="cmp-act-top">
-                <span class="cmp-act-num">Акт ${romans[a.act_id] || a.act_id} · ${esc(a.location_name)}</span>
+                <span class="cmp-act-num">Акт ${romanNum} · ${esc(a.location_name)}</span>
                 <span class="cmp-act-state ${stCls}">${esc(stTxt)}</span>
               </div>
               <div class="cmp-act-boss">${esc(a.boss_name)}</div>
@@ -1344,6 +1437,48 @@
     } finally {
       store.busy = false;
     }
+  }
+
+  function openInfoModal({ eyebrow = "Особое правило", title = "Механика", body = "", speaker = "", status = "", portraitUrl = "", initials = "", phase2 = false } = {}) {
+    const modal = $("info-modal");
+    if (!modal) return;
+    if ($("info-modal-eyebrow")) $("info-modal-eyebrow").textContent = eyebrow;
+    if ($("info-modal-title")) $("info-modal-title").textContent = title;
+    if ($("info-modal-body")) $("info-modal-body").textContent = body;
+
+    const hero = $("info-modal-hero");
+    if (hero) {
+      if (speaker) {
+        hero.classList.remove("hidden");
+        hero.classList.toggle("is-phase2", Boolean(phase2));
+        if ($("info-modal-speaker")) $("info-modal-speaker").textContent = speaker;
+        const stEl = $("info-modal-status");
+        if (stEl) {
+          stEl.textContent = status || "";
+          stEl.classList.toggle("hidden", !status);
+        }
+        const img = $("info-modal-img");
+        const init = $("info-modal-initials");
+        if (init) init.textContent = initials || "??";
+        if (img && init) {
+          if (portraitUrl) {
+            img.src = portraitUrl;
+            img.classList.remove("hidden");
+            init.classList.add("hidden");
+          } else {
+            img.classList.add("hidden");
+            init.classList.remove("hidden");
+          }
+        }
+      } else {
+        hero.classList.add("hidden");
+      }
+    }
+    modal.classList.remove("hidden");
+  }
+
+  function closeInfoModal() {
+    if ($("info-modal")) $("info-modal").classList.add("hidden");
   }
 
   function showToast(msg, isError = false) {
@@ -2048,6 +2183,7 @@
       if (data.campaign && typeof data.campaign === "object") {
         store.campaignOverview = data.campaign;
         renderCampaignConsoleCard();
+        applyBoard(false);
       }
       if (typeof data.friends_count === "number") {
         store.friendsCount = data.friends_count;
@@ -2484,8 +2620,18 @@
     return (window.CardArt && window.CardArt.SHOWCASE_CARDS) || [];
   }
 
+  function getCampaignCollectionEntries() {
+    const ov = store.campaignOverview;
+    if (ov && Array.isArray(ov.collection_cards)) return ov.collection_cards;
+    return [];
+  }
+
   function renderGalleryContent() {
     const allCards = getGalleryCards();
+    const cmpEntries = getCampaignCollectionEntries();
+    const cmpUnlocked = cmpEntries.filter((c) => c && c.unlocked).length;
+    const cmpTotal = cmpEntries.length;
+
     const matchFaction = (card, filter) => {
       if (filter === "all") return true;
       if (filter === "starter") return card.faction === "starter" || card.faction === "neutral";
@@ -2493,29 +2639,51 @@
     };
 
     const tabs = [
-      { id: "all", label: "Все" },
-      { id: "starter", label: "Базовые" },
-      { id: "cult", label: "Культисты" },
-      { id: "investigator", label: "Сыщики" },
-      { id: "elder", label: "Древние" },
+      { id: "all", label: "Все", countText: String(allCards.length) },
+      { id: "starter", label: "Базовые", countText: String(allCards.filter((c) => matchFaction(c, "starter")).length) },
+      { id: "cult", label: "Культисты", countText: String(allCards.filter((c) => matchFaction(c, "cult")).length) },
+      { id: "investigator", label: "Сыщики", countText: String(allCards.filter((c) => matchFaction(c, "investigator")).length) },
+      { id: "elder", label: "Древние", countText: String(allCards.filter((c) => matchFaction(c, "elder")).length) },
     ];
+    if (cmpTotal > 0) {
+      tabs.push({ id: "campaign", label: "Кампания", countText: `${cmpUnlocked}/${cmpTotal}`, extraClass: "gal-tab-cmp" });
+    }
 
     syncGalleryButtonLabel();
     if ($("gallery-tabs")) {
       $("gallery-tabs").innerHTML = tabs
         .map((t) => {
-          const cnt = allCards.filter((c) => matchFaction(c, t.id)).length;
           const active = store.galleryFilter === t.id ? "active" : "";
-          return `<button class="gal-tab ${active}" data-gal-filter="${t.id}" type="button">${t.label} (${cnt})</button>`;
+          const exCls = t.extraClass ? ` ${t.extraClass}` : "";
+          return `<button class="gal-tab${exCls} ${active}" data-gal-filter="${t.id}" type="button">${t.label} (${t.countText})</button>`;
         })
         .join("");
     }
 
-    const filtered = allCards.filter((c) => matchFaction(c, store.galleryFilter));
     if ($("gallery-grid")) {
-      $("gallery-grid").innerHTML = filtered
-        .map((card) => renderTcgCard(card, { showCost: card.cost > 0, galleryMode: true }))
-        .join("");
+      if (store.galleryFilter === "campaign") {
+        const romans = { 1: "I", 2: "II", 3: "III", 4: "IV" };
+        $("gallery-grid").innerHTML = cmpEntries
+          .map((entry) => {
+            if (!entry.unlocked) {
+              const r = romans[entry.campaign_act] || entry.campaign_act || "I";
+              return `
+                <button class="gal-locked-card" data-locked-cmp-act="${entry.campaign_act}" type="button">
+                  <div class="gal-locked-ico">🔒</div>
+                  <div class="gal-locked-act">Акт ${r}</div>
+                  <div class="gal-locked-sub">Пройдите Акт ${r} на Обычной</div>
+                </button>
+              `;
+            }
+            return renderTcgCard(entry, { showCost: entry.cost > 0 && !entry.unbuyable, galleryMode: true });
+          })
+          .join("");
+      } else {
+        const filtered = allCards.filter((c) => matchFaction(c, store.galleryFilter));
+        $("gallery-grid").innerHTML = filtered
+          .map((card) => renderTcgCard(card, { showCost: card.cost > 0, galleryMode: true }))
+          .join("");
+      }
     }
   }
 
@@ -2800,7 +2968,15 @@
       <div class="preview-3d-hint">Поверните телефон или проведите пальцем по карте</div>
       <div class="preview-meta-row">
         <span class="preview-faction-pill">${esc(card.faction_name)}</span>
-        <span class="preview-cost-pill">Цена: ${card.cost} Влияния</span>
+        <span class="preview-cost-pill">${
+          card.is_seal
+            ? "Особая печать кампании"
+            : card.is_curse
+              ? "Проклятие кампании"
+              : card.is_campaign_card
+                ? `Особая карта · Акт ${({ 1: "I", 2: "II", 3: "III", 4: "IV" })[card.campaign_act] || card.campaign_act}`
+                : `Цена: ${card.cost} Влияния`
+        }</span>
       </div>
       <div class="preview-box">
         <div class="preview-box-title">${esc(typeDesc)}</div>
@@ -3111,6 +3287,7 @@
   function showGameOverModal(st) {
     if (!st || st.status !== "finished") return;
     stopPolling();
+    closeInfoModal();
     clearTutorialHighlights();
     if ($("mentor-hud")) $("mentor-hud").classList.add("hidden");
     if ($("mentor-mini-btn")) $("mentor-mini-btn").classList.add("hidden");
@@ -3172,16 +3349,34 @@
         : (bossLine || `«${cmp.boss_name}» остановил вас в локации «${cmp.location_name}».`);
 
       if (debriefEl) {
-        if (won && bossLine) {
+        const rewardPills = [];
+        if (won && cmp.board_unlocked_now) {
+          rewardPills.push(`<div class="go-reward-pill">🗺 Открыто поле боя «${esc(cmp.location_name)}» (Коллекция → Поле боя)</div>`);
+        }
+        if (won && Number(cmp.cards_unlocked_now || 0) > 0) {
+          const n = Number(cmp.cards_unlocked_now);
+          rewardPills.push(`<div class="go-reward-pill">🃏 Открыты карты босса (${n} шт.) в «Коллекция → Кампания» и режим «Кошмар»</div>`);
+        }
+        const rewardHtml = rewardPills.join("");
+        if ((won && bossLine) || rewardHtml) {
           debriefEl.innerHTML = `
-            <div class="go-debrief-title">${esc(cmp.boss_name)}</div>
-            <div class="go-debrief-advice">«${esc(bossLine)}»</div>
+            ${won && bossLine ? `<div class="go-debrief-title">${esc(cmp.boss_name)}</div><div class="go-debrief-advice">«${esc(bossLine)}»</div>` : ""}
+            ${rewardHtml}
           `;
           debriefEl.classList.remove("hidden");
         } else {
           debriefEl.innerHTML = "";
           debriefEl.classList.add("hidden");
         }
+      }
+      if (won) {
+        api("/api/campaign").then((d) => {
+          if (d && d.campaign) {
+            store.campaignOverview = d.campaign;
+            renderCampaignConsoleCard();
+            if (store.lobbyTab === "collection") switchCollectionSubTab(store.colSubTab);
+          }
+        }).catch(() => {});
       }
 
       if (nextBtn) {
@@ -3596,9 +3791,14 @@
           st.me && st.me.discard,
           st.exiled_this_turn,
           store.catalog,
+          getCampaignCollectionEntries().filter((c) => c && c.unlocked),
           window.CardArt && window.CardArt.SHOWCASE_CARDS,
         ]
-      : [store.catalog, window.CardArt && window.CardArt.SHOWCASE_CARDS];
+      : [
+          store.catalog,
+          getCampaignCollectionEntries().filter((c) => c && c.unlocked),
+          window.CardArt && window.CardArt.SHOWCASE_CARDS,
+        ];
     for (let i = 0; i < lists.length; i++) {
       const arr = lists[i];
       if (!arr || !arr.length) continue;
@@ -3617,7 +3817,7 @@
   }
 
   function _hasBlockingModalOpen() {
-    const ids = ["card-modal", "choice-modal", "confirm-end-modal", "discard-modal", "return-modal", "gameover-modal", "settings-modal"];
+    const ids = ["card-modal", "choice-modal", "confirm-end-modal", "discard-modal", "return-modal", "gameover-modal", "settings-modal", "info-modal"];
     for (let i = 0; i < ids.length; i++) {
       const el = $(ids[i]);
       if (el && !el.classList.contains("hidden")) return true;
@@ -3781,12 +3981,30 @@
   if ($("btn-start-cmp-act")) {
     $("btn-start-cmp-act").onclick = () => startCampaignAct(store.campaignBriefActId, store.campaignDiff);
   }
+  if ($("btn-close-info")) {
+    $("btn-close-info").onclick = () => closeInfoModal();
+  }
+  if ($("btn-ok-info")) {
+    $("btn-ok-info").onclick = () => closeInfoModal();
+  }
   if ($("boss-passive-bar")) {
     $("boss-passive-bar").onclick = () => {
       const cmp = store.game && store.game.campaign;
       if (!cmp) return;
       haptic("light");
-      showToast(`${cmp.passive_title}: ${cmp.passive_desc}`);
+      const romans = { 1: "I", 2: "II", 3: "III", 4: "IV" };
+      const diffLbl = cmp.difficulty === "nightmare" ? "Кошмар" : "Обычная";
+      const actNum = romans[cmp.act_id] || cmp.act_id || "I";
+      openInfoModal({
+        eyebrow: `Акт ${actNum} · ${diffLbl}`,
+        title: cmp.passive_title || "Особое правило",
+        body: cmp.passive_desc || cmp.passive_short || "",
+        speaker: cmp.boss_name || "",
+        status: cmp.passive_short || "",
+        portraitUrl: cmp.portrait_url || "",
+        initials: cmp.boss_initials || "??",
+        phase2: Number(cmp.phase || 1) >= 2,
+      });
     };
   }
 
@@ -4021,6 +4239,14 @@
   };
 
   $("gallery-grid").onclick = (e) => {
+    const lockedEl = e.target.closest("[data-locked-cmp-act]");
+    if (lockedEl) {
+      const actNum = Number(lockedEl.getAttribute("data-locked-cmp-act")) || 1;
+      const romans = { 1: "I", 2: "II", 3: "III", 4: "IV" };
+      haptic("error");
+      showToast(`Откроется после прохождения Акта ${romans[actNum] || actNum} на Обычной`, true);
+      return;
+    }
     const cardEl = e.target.closest("[data-uid]");
     if (!cardEl) return;
     const card = findCardAnywhere(cardEl.getAttribute("data-uid"));
