@@ -326,6 +326,45 @@ ACHIEVEMENTS: list[dict[str, Any]] = [
         "title": "Выпускник Мискатоника",
         "no_easy": False,
     },
+    {
+        "id": "cmp_ch1_first",
+        "order": 23,
+        "name": "Побег из Седьмой",
+        "desc": "Пройдите Акт I сюжетной кампании «Протокол Седьмой Палаты».",
+        "tier": "bronze",
+        "icon": "🗝️",
+        "secret": False,
+        "counter_key": None,
+        "target": 1,
+        "title": "",
+        "no_easy": False,
+    },
+    {
+        "id": "cmp_ch1_normal",
+        "order": 24,
+        "name": "Тайна Седьмой Палаты",
+        "desc": "Пройдите все 4 акта Главы I кампании на Обычной сложности.",
+        "tier": "gold",
+        "icon": "🌑",
+        "secret": False,
+        "counter_key": "cmp_ch1_normal_done",
+        "target": 4,
+        "title": "Следопыт затмения",
+        "no_easy": False,
+    },
+    {
+        "id": "cmp_ch1_nightmare",
+        "order": 25,
+        "name": "Кошмар Аркхэма",
+        "desc": "Пройдите все 4 акта Главы I кампании на сложности «Кошмар».",
+        "tier": "mythic",
+        "icon": "👁️‍🗨️",
+        "secret": False,
+        "counter_key": "cmp_ch1_nightmare_done",
+        "target": 4,
+        "title": "Повелитель затмения",
+        "no_easy": False,
+    },
 ]
 
 ACHIEVEMENTS_BY_ID: dict[str, dict[str, Any]] = {a["id"]: a for a in ACHIEVEMENTS}
@@ -451,6 +490,57 @@ def evaluate_tutorial_achievements(
         candidates.append("tut_full")
     if not candidates:
         return []
+    unlocked_now = db.unlock_achievements(uid, candidates)
+    return [
+        {
+            "id": aid,
+            "name": ACHIEVEMENTS_BY_ID[aid]["name"],
+            "desc": ACHIEVEMENTS_BY_ID[aid]["desc"],
+            "icon": ACHIEVEMENTS_BY_ID[aid]["icon"],
+            "tier": ACHIEVEMENTS_BY_ID[aid]["tier"],
+            "title": ACHIEVEMENTS_BY_ID[aid]["title"],
+            "secret": ACHIEVEMENTS_BY_ID[aid]["secret"],
+        }
+        for aid in unlocked_now
+        if aid in ACHIEVEMENTS_BY_ID
+    ]
+
+
+def evaluate_campaign_achievements(
+    db: Any,
+    user_id: int,
+    progress: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Обновляет счётчики Главы I кампании и выдаёт сюжетные достижения и титулы."""
+    uid = int(user_id or 0)
+    if uid <= 0 or not isinstance(progress, dict):
+        return []
+    ch1 = (progress.get("chapters") or {}).get("ch1") or {}
+    norm_map = ch1.get("normal") or {}
+    nm_map = ch1.get("nightmare") or {}
+    norm_done = sum(1 for k in ("1", "2", "3", "4") if norm_map.get(k))
+    nm_done = sum(1 for k in ("1", "2", "3", "4") if nm_map.get(k))
+
+    updates = {
+        "cmp_ch1_normal_done": norm_done,
+        "cmp_ch1_nightmare_done": nm_done,
+    }
+    if hasattr(db, "set_counters"):
+        db.set_counters(uid, updates)
+    else:
+        for k, v in updates.items():
+            db.set_counter(uid, k, v)
+
+    candidates: list[str] = []
+    if norm_map.get("1") or nm_map.get("1"):
+        candidates.append("cmp_ch1_first")
+    if norm_done >= 4:
+        candidates.append("cmp_ch1_normal")
+    if nm_done >= 4:
+        candidates.append("cmp_ch1_nightmare")
+    if not candidates:
+        return []
+
     unlocked_now = db.unlock_achievements(uid, candidates)
     return [
         {

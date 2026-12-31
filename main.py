@@ -713,12 +713,26 @@ def process_match_progress(state: dict[str, Any], viewer_id: int) -> list[dict[s
             winner_id = int(state.get("winner_id") or 0)
             cmp = state.get("campaign") or {}
             if winner_id > 0 and winner_id == int(viewer_id) and cmp:
-                cmp_mod.record_campaign_victory(
+                act_id = int(cmp.get("act_id", 1))
+                diff = str(cmp.get("difficulty", "normal"))
+                prog, first_time = cmp_mod.record_campaign_victory(
                     db,
                     winner_id,
-                    int(cmp.get("act_id", 1)),
-                    str(cmp.get("difficulty", "normal")),
+                    act_id,
+                    diff,
                 )
+                if first_time and diff == "nightmare":
+                    cmp["board_unlocked_now"] = True
+                elif first_time and diff == "normal":
+                    cmp["cards_unlocked_now"] = len(cmp_mod.CAMPAIGN_REWARD_CARDS.get(act_id, []))
+                unlocked_cmp = ach_mod.evaluate_campaign_achievements(db, winner_id, prog)
+                if unlocked_cmp:
+                    bucket = state.setdefault("unseen_achievements", {}).setdefault(str(winner_id), [])
+                    seen_ids = {x["id"] for x in bucket}
+                    for it in unlocked_cmp:
+                        if it["id"] not in seen_ids:
+                            bucket.append(it)
+                            seen_ids.add(it["id"])
         return _pop_unseen_achievements(state, viewer_id)
 
     if state.get("mode") == "tutorial":
@@ -832,6 +846,25 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
         _player_title_cache[uid] = (time.time(), ach_mod.get_title_meta(title_id))
         unlocked = db.get_player_achievements(uid)
         cnts = db.get_player_counters(uid)
+        cmp_prog = cmp_mod.load_campaign_progress(db, uid)
+        cmp_ov = cmp_mod.build_campaign_overview(cmp_prog, campaign_portraits, campaign_videos)
+        pending_toasts: list[dict[str, Any]] = []
+        # Ретро-синхронизация ачивок Главы I для игроков, уже прошедших акты до v35
+        cmp_norm_d = int(cmp_ov.get("normal_done", 0))
+        cmp_nm_d = int(cmp_ov.get("nightmare_done", 0))
+        if (
+            cmp_norm_d > int(cnts.get("cmp_ch1_normal_done", 0))
+            or cmp_nm_d > int(cnts.get("cmp_ch1_nightmare_done", 0))
+            or (cmp_norm_d >= 1 and "cmp_ch1_first" not in unlocked)
+            or (cmp_norm_d >= 4 and "cmp_ch1_normal" not in unlocked)
+            or (cmp_nm_d >= 4 and "cmp_ch1_nightmare" not in unlocked)
+        ):
+            retro_cmp = ach_mod.evaluate_campaign_achievements(db, uid, cmp_prog)
+            cnts["cmp_ch1_normal_done"] = cmp_norm_d
+            cnts["cmp_ch1_nightmare_done"] = cmp_nm_d
+            if retro_cmp:
+                unlocked = db.get_player_achievements(uid)
+                pending_toasts.extend(retro_cmp)
         stats_bd = build_stats_breakdown(st_row, cnts)
         ach_p = ach_mod.build_player_achievements_payload(unlocked, cnts, active_title_id=title_id)
         rooms = db.get_user_active_rooms(uid, limit=15)
@@ -844,14 +877,13 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
         }
         friends_cnt = db.count_friends(uid)
         pending_ids = db.pop_achievement_notifications(uid)
-        pending_toasts: list[dict[str, Any]] = []
+        seen_toast_ids = {t["id"] for t in pending_toasts}
         for aid in pending_ids:
-            if aid in unlocked:
+            if aid in unlocked and aid not in seen_toast_ids:
                 item = ach_mod.build_achievement_toast_item(aid)
                 if item:
                     pending_toasts.append(item)
-        cmp_prog = cmp_mod.load_campaign_progress(db, uid)
-        cmp_ov = cmp_mod.build_campaign_overview(cmp_prog, campaign_portraits, campaign_videos)
+                    seen_toast_ids.add(aid)
         return st_row, stats_bd, ach_p, rooms, tut_prog, friends_cnt, pending_toasts, cmp_ov
 
     stats, stats_breakdown, ach_payload, active_rooms, tut_progress, friends_count, pending_toasts, campaign_overview = await asyncio.to_thread(_load_bootstrap)

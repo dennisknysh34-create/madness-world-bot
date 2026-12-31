@@ -290,6 +290,14 @@ def get_campaign_card(card_id: str) -> dict[str, Any] | None:
     return CAMPAIGN_CARDS.get(card_id)
 
 
+CAMPAIGN_REWARD_CARDS: dict[int, list[str]] = {
+    1: ["cmp_iron_bars", "cmp_ether_dose"],
+    2: ["cmp_manuscript_pyre", "cmp_charred_page", "cmp_floorboard_whisper"],
+    3: ["cmp_catacomb_oath", "cmp_blood_chalice"],
+    4: ["cmp_eclipse_seal", "cmp_blackwood_notes", "cmp_faceless_gaze"],
+}
+
+
 def get_campaign_art_fallbacks() -> dict[str, str]:
     return {cid: c["art_fallback"] for cid, c in CAMPAIGN_CARDS.items() if c.get("art_fallback")}
 
@@ -680,9 +688,72 @@ def is_act_unlocked(progress: dict[str, Any], act_id: int, difficulty: str) -> t
     if aid == 1:
         return True, ""
     if not ch["normal"].get(str(aid - 1), False):
-        prev_name = ACTS_BY_ID[aid - 1]["location_name"]
-        return False, f"Сначала пройдите Акт {aid - 1} («{prev_name}»)"
+        return False, f"Сначала пройдите Акт {aid - 1}"
     return True, ""
+
+
+def build_campaign_collection_cards(progress: dict[str, Any]) -> tuple[list[dict[str, Any]], int, int]:
+    """Возвращает коллекционные карты кампании (открываются за прохождение акта на Обычной; закрытые замаскированы)."""
+    ch = progress["chapters"][CHAPTER_ID_1]
+    out: list[dict[str, Any]] = []
+    unlocked_cnt = 0
+    total_cnt = 0
+
+    for a in CHAPTER_1["acts"]:
+        aid = int(a["act_id"])
+        act_done = bool(ch["normal"].get(str(aid)) or ch["nightmare"].get(str(aid)))
+        cids = CAMPAIGN_REWARD_CARDS.get(aid, [])
+        for idx, cid in enumerate(cids):
+            total_cnt += 1
+            if not act_done:
+                out.append(
+                    {
+                        "uid": f"cat_cmp_locked_{aid}_{idx}",
+                        "card_id": "",
+                        "unlocked": False,
+                        "campaign_act": aid,
+                        "is_campaign_card": True,
+                    }
+                )
+                continue
+
+            card = CAMPAIGN_CARDS.get(cid)
+            if not card:
+                continue
+            unlocked_cnt += 1
+            f_key = str(card.get("faction") or "starter")
+            f_info = cards_db.FACTIONS.get(f_key, cards_db.FACTIONS["starter"])
+            sac = dict(card.get("sacrifice") or {})
+            out.append(
+                {
+                    "uid": f"cat_cmp_{cid}",
+                    "card_id": cid,
+                    "unlocked": True,
+                    "campaign_act": aid,
+                    "campaign_boss": a["boss_name"],
+                    "is_campaign_card": True,
+                    "name": str(card.get("name") or cid),
+                    "faction": f_key,
+                    "faction_name": f_info["name"],
+                    "faction_color": f_info["color"],
+                    "type": str(card.get("type") or "entity"),
+                    "cost": int(card.get("cost") or 0),
+                    "defense": int(card.get("defense") or 0),
+                    "guardian": bool(card.get("guardian", False)),
+                    "effect": dict(card.get("effect") or {}),
+                    "choices": list(card.get("choices") or []),
+                    "combo": dict(card.get("combo") or {}),
+                    "combo_req": str(card.get("combo_req") or "faction"),
+                    "sacrifice": sac,
+                    "has_sacrifice": any(int(v or 0) > 0 for v in sac.values()),
+                    "is_curse": bool(card.get("is_curse", False)),
+                    "is_seal": bool(card.get("is_seal", False)),
+                    "unbuyable": bool(card.get("unbuyable", False)),
+                    "unplayable": bool(card.get("unplayable", False)),
+                    "custom_desc": str(card.get("custom_desc") or ""),
+                }
+            )
+    return out, unlocked_cnt, total_cnt
 
 
 def build_campaign_overview(
@@ -696,48 +767,96 @@ def build_campaign_overview(
     norm_done = sum(1 for k in ("1", "2", "3", "4") if ch["normal"].get(k))
     nm_done = sum(1 for k in ("1", "2", "3", "4") if ch["nightmare"].get(k))
 
+    # Трофейные поля боя кампании открываются строго за прохождение соответствующего акта на Кошмаре
+    unlocked_boards: list[str] = []
     acts_out: list[dict[str, Any]] = []
     for a in CHAPTER_1["acts"]:
         aid = int(a["act_id"])
         u_norm, lock_norm = is_act_unlocked(progress, aid, "normal")
         u_nm, lock_nm = is_act_unlocked(progress, aid, "nightmare")
-        vid = videos.get(a["video_key"], {})
-        acts_out.append(
-            {
-                "act_id": aid,
-                "is_free": bool(a.get("is_free", False)),
-                "boss_id": a["boss_id"],
-                "boss_name": a["boss_name"],
-                "boss_initials": a["boss_initials"],
-                "boss_title": a["boss_title"],
-                "location_name": a["location_name"],
-                "board_id": a["board_id"],
-                "portrait_url": portraits.get(a["portrait_key"], ""),
-                "video_url": vid.get("url", ""),
-                "video_poster": vid.get("poster", ""),
-                "story_intro": a["story_intro"],
-                "story_outro": a["story_outro"],
-                "normal": {
-                    "boss_hp": a["normal"]["boss_hp"],
-                    "passive_title": a["normal"]["passive_title"],
-                    "passive_short": a["normal"]["passive_short"],
-                    "passive_desc": a["normal"]["passive_desc"],
-                    "unlocked": u_norm,
-                    "lock_reason": lock_norm,
-                    "completed": bool(ch["normal"].get(str(aid))),
-                },
-                "nightmare": {
-                    "boss_hp": a["nightmare"]["boss_hp"],
-                    "passive_title": a["nightmare"]["passive_title"],
-                    "passive_short": a["nightmare"]["passive_short"],
-                    "passive_desc": a["nightmare"]["passive_desc"],
-                    "unlocked": u_nm,
-                    "lock_reason": lock_nm,
-                    "completed": bool(ch["nightmare"].get(str(aid))),
-                },
-            }
-        )
+        norm_completed = bool(ch["normal"].get(str(aid)))
+        nm_completed = bool(ch["nightmare"].get(str(aid)))
+        if nm_completed:
+            unlocked_boards.append(a["board_id"])
+        # Анти-спойлер: пока акт не открыт на Обычной (и не пройден), скрываем босса, портрет, локацию и пассивку
+        revealed = bool(u_norm or norm_completed)
+        vid = videos.get(a["video_key"], {}) if revealed else {}
+        if revealed:
+            acts_out.append(
+                {
+                    "act_id": aid,
+                    "is_free": bool(a.get("is_free", False)),
+                    "revealed": True,
+                    "boss_id": a["boss_id"],
+                    "boss_name": a["boss_name"],
+                    "boss_initials": a["boss_initials"],
+                    "boss_title": a["boss_title"],
+                    "location_name": a["location_name"],
+                    "board_id": a["board_id"],
+                    "portrait_url": portraits.get(a["portrait_key"], ""),
+                    "video_url": vid.get("url", ""),
+                    "video_poster": vid.get("poster", ""),
+                    "story_intro": a["story_intro"],
+                    "story_outro": a["story_outro"],
+                    "normal": {
+                        "boss_hp": a["normal"]["boss_hp"],
+                        "passive_title": a["normal"]["passive_title"],
+                        "passive_short": a["normal"]["passive_short"],
+                        "passive_desc": a["normal"]["passive_desc"],
+                        "unlocked": u_norm,
+                        "lock_reason": lock_norm,
+                        "completed": norm_completed,
+                    },
+                    "nightmare": {
+                        "boss_hp": a["nightmare"]["boss_hp"],
+                        "passive_title": a["nightmare"]["passive_title"],
+                        "passive_short": a["nightmare"]["passive_short"],
+                        "passive_desc": a["nightmare"]["passive_desc"],
+                        "unlocked": u_nm,
+                        "lock_reason": lock_nm,
+                        "completed": nm_completed,
+                    },
+                }
+            )
+        else:
+            acts_out.append(
+                {
+                    "act_id": aid,
+                    "is_free": bool(a.get("is_free", False)),
+                    "revealed": False,
+                    "boss_id": f"locked_act_{aid}",
+                    "boss_name": "Неизвестный противник",
+                    "boss_initials": "?",
+                    "boss_title": "",
+                    "location_name": "Скрытая глава",
+                    "board_id": a["board_id"],
+                    "portrait_url": "",
+                    "video_url": "",
+                    "video_poster": "",
+                    "story_intro": "",
+                    "story_outro": "",
+                    "normal": {
+                        "boss_hp": 0,
+                        "passive_title": "",
+                        "passive_short": "",
+                        "passive_desc": "",
+                        "unlocked": False,
+                        "lock_reason": lock_norm,
+                        "completed": False,
+                    },
+                    "nightmare": {
+                        "boss_hp": 0,
+                        "passive_title": "",
+                        "passive_short": "",
+                        "passive_desc": "",
+                        "unlocked": False,
+                        "lock_reason": lock_nm,
+                        "completed": False,
+                    },
+                }
+            )
 
+    col_cards, col_unlocked, col_total = build_campaign_collection_cards(progress)
     return {
         "chapter_id": CHAPTER_ID_1,
         "title": CHAPTER_1["title"],
@@ -747,6 +866,10 @@ def build_campaign_overview(
         "normal_done": norm_done,
         "nightmare_done": nm_done,
         "total_acts": len(CHAPTER_1["acts"]),
+        "unlocked_boards": unlocked_boards,
+        "collection_cards": col_cards,
+        "unlocked_cards_count": col_unlocked,
+        "total_cards_count": col_total,
         "acts": acts_out,
     }
 
@@ -1272,5 +1395,7 @@ def get_campaign_public_payload(state: dict[str, Any], boss_portraits: dict[str,
         "passive_desc": cmp["passive_desc"],
         "story_outro": act["story_outro"],
         "has_next_act": aid < len(CHAPTER_1["acts"]),
+        "board_unlocked_now": bool(cmp.get("board_unlocked_now", False)),
+        "cards_unlocked_now": int(cmp.get("cards_unlocked_now", 0)),
         "dialog": dlg_out,
     }
