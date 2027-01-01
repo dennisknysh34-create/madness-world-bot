@@ -5599,3 +5599,19 @@ body {
   font-weight: 700;
   line-height: 1.3;
 }
+
+
+/* ==========================================================================
+   v36: КАТСЦЕНЫ АКТОВ КАМПАНИИ ПЕРЕД БОЕМ
+   ========================================================================== */
+.intro-overlay.is-cutscene .intro-gate {
+  display: none;
+}
+.intro-overlay.is-cutscene .intro-video,
+.intro-overlay.is-cutscene .intro-poster-bg {
+  object-fit: contain;
+  background: #05070a;
+}
+.intro-overlay.is-cutscene .intro-vignette {
+  opacity: 0.14;
+}

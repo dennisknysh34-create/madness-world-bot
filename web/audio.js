@@ -4,6 +4,7 @@
   let customSfxUrls = {};
   const sfxAudioPool = {};
   let unlocked = false;
+  let suspended = false;
 
   // Контекстные треки: { ambient, lobby, battle, campaign, cmp_act1..4, cmp_boss_p2 }
   let musicTracks = {};
@@ -34,7 +35,7 @@
 
   function targetMusicVolume() {
     const st = getSettings();
-    if (!st.musicEnabled || document.hidden) return 0;
+    if (!st.musicEnabled || document.hidden || suspended) return 0;
     return Math.max(0, Math.min(1, Number(st.musicVolume) || 0));
   }
 
@@ -102,7 +103,7 @@
     const halfPi = Math.PI * 0.5;
 
     const step = (now) => {
-      if (document.hidden || activeDeck !== inDeck) {
+      if (document.hidden || suspended || activeDeck !== inDeck) {
         stopFadeLoop();
         finishFadingOut();
         return;
@@ -132,7 +133,7 @@
   }
 
   function triggerLoopCrossfade(el) {
-    if (loopStarting || fadeRaf || !unlocked || document.hidden) return;
+    if (loopStarting || fadeRaf || !unlocked || document.hidden || suspended) return;
     if (el !== activeDeck || !activeUrl) return;
     const vol = targetMusicVolume();
     if (vol <= 0.005) return;
@@ -156,7 +157,7 @@
     if (p && typeof p.then === "function") {
       p.then(() => {
         loopStarting = false;
-        if (document.hidden || outDeck !== activeDeck || nextDeck._trackUrl !== activeUrl) {
+        if (document.hidden || suspended || outDeck !== activeDeck || nextDeck._trackUrl !== activeUrl) {
           try { nextDeck.pause(); } catch (_) {}
           return;
         }
@@ -184,7 +185,7 @@
   function attachDeckEvents(el) {
     // Нативное событие timeupdate (~4 раза/сек, без фонового rAF) отслеживает стык петли
     el.addEventListener("timeupdate", () => {
-      if (el !== activeDeck || el.loop || loopStarting || fadeRaf || document.hidden) return;
+      if (el !== activeDeck || el.loop || loopStarting || fadeRaf || document.hidden || suspended) return;
       if (!Number.isFinite(el.duration) || el.duration < MIN_DUR_FOR_XFADE) return;
       const rem = el.duration - el.currentTime;
       if (rem > 0 && rem <= LOOP_XFADE_SEC) {
@@ -194,7 +195,7 @@
 
     // Страховка: если вкладка тормознула timeupdate и трек дошёл до конца — перезапускаем без тишины
     el.addEventListener("ended", () => {
-      if (el !== activeDeck || document.hidden) return;
+      if (el !== activeDeck || document.hidden || suspended) return;
       const vol = targetMusicVolume();
       if (!unlocked || vol <= 0.005) return;
       try {
@@ -302,7 +303,7 @@
 
     nextDeck.volume = 0;
     nextDeck.play().then(() => {
-      if (document.hidden || activeDeck !== nextDeck) {
+      if (document.hidden || suspended || activeDeck !== nextDeck) {
         try { nextDeck.pause(); } catch (_) {}
         return;
       }
@@ -391,6 +392,13 @@
     const next = String(ctxName || "lobby").trim().toLowerCase();
     if (next === currentContext && activeDeck && activeDeck._trackUrl) return;
     currentContext = next;
+    syncAudioState();
+  }
+
+  function setSuspended(flag) {
+    const next = Boolean(flag);
+    if (suspended === next) return;
+    suspended = next;
     syncAudioState();
   }
 
@@ -510,6 +518,7 @@
     setCustomAmbientUrl,
     setMusicTracks,
     setMusicContext,
+    setSuspended,
     setCustomSfxUrls,
     hasAmbientTrack,
     getMusicTrackCount,

@@ -153,6 +153,8 @@
     introActive: false,
     introPlaying: false,
     introFading: false,
+    introMode: "intro",
+    introOnClose: null,
     introResumeAudio: [],
     introWatchdog: null,
     tutorialProgress: { 1: false, 2: false, 3: false, completed: 0, total: 3 },
@@ -1380,19 +1382,59 @@
     $("campaign-brief-modal").classList.remove("hidden");
   }
 
+  function getCampaignActVideo(actId) {
+    const ov = store.campaignOverview;
+    if (!ov || !Array.isArray(ov.acts)) return null;
+    const act = ov.acts.find((a) => Number(a.act_id) === Number(actId));
+    if (act && act.video_url) {
+      return { url: String(act.video_url), poster: String(act.video_poster || "") };
+    }
+    return null;
+  }
+
   async function startCampaignAct(actId, diffOverride = null) {
     if (store.busy) return;
     store.busy = true;
+    const aid = Number(actId) || 1;
     const diff = diffOverride || store.campaignDiff || "normal";
-    try {
-      const data = await api("/api/rooms/create", {
-        method: "POST",
-        body: { mode: "campaign", act_id: Number(actId) || 1, difficulty: diff },
-      });
+
+    // Запускаем создание комнаты параллельно; если видео акта уже известно локально —
+    // стартуем ролик синхронно внутри жеста клика (для звука в мобильном Telegram WebView).
+    const localVid = getCampaignActVideo(aid);
+    const createPromise = api("/api/rooms/create", {
+      method: "POST",
+      body: { mode: "campaign", act_id: aid, difficulty: diff },
+    });
+
+    let cutscenePromise = null;
+    let startedCutscene = false;
+    if (localVid && localVid.url) {
       haptic("medium");
       if ($("campaign-brief-modal")) $("campaign-brief-modal").classList.add("hidden");
       if ($("campaign-modal")) $("campaign-modal").classList.add("hidden");
       if ($("gameover-modal")) $("gameover-modal").classList.add("hidden");
+      cutscenePromise = playActCutscene(localVid.url, localVid.poster);
+      startedCutscene = true;
+    }
+
+    try {
+      const data = await createPromise;
+      const cmpInfo = data.state && data.state.campaign;
+
+      if (!startedCutscene) {
+        haptic("medium");
+        if ($("campaign-brief-modal")) $("campaign-brief-modal").classList.add("hidden");
+        if ($("campaign-modal")) $("campaign-modal").classList.add("hidden");
+        if ($("gameover-modal")) $("gameover-modal").classList.add("hidden");
+        if (cmpInfo && cmpInfo.video_url) {
+          cutscenePromise = playActCutscene(cmpInfo.video_url, cmpInfo.video_poster || "");
+          startedCutscene = true;
+        }
+      }
+
+      if (cutscenePromise) {
+        await cutscenePromise;
+      }
 
       store.roomCode = data.code;
       store.inviteLink = "";
@@ -1406,12 +1448,17 @@
       store.lastCampaignDialogSeq = 0;
 
       // Применяем атмосферный фон локации акта (с фолбэком, если новый арт ещё не залит)
-      const cmpInfo = data.state && data.state.campaign;
       applyCampaignBoard(cmpInfo);
 
       showView("game");
       await applyNewState(data.state, "", true);
+      if (startedCutscene) {
+        resumeBgAudioAfterIntro();
+      }
     } catch (err) {
+      if (startedCutscene) {
+        closeIntro({ markSeen: false, immediate: true, resumeAudio: true });
+      }
       haptic("error");
       showToast(err.message, true);
     } finally {
@@ -4834,6 +4881,9 @@
   }
 
   function pauseBgAudioForIntro() {
+    if (window.GameAudio && typeof window.GameAudio.setSuspended === "function") {
+      try { window.GameAudio.setSuspended(true); } catch (_) {}
+    }
     store.introResumeAudio = [];
     document.querySelectorAll("audio").forEach((el) => {
       if (!el.paused) {
@@ -4844,6 +4894,9 @@
   }
 
   function resumeBgAudioAfterIntro() {
+    if (window.GameAudio && typeof window.GameAudio.setSuspended === "function") {
+      try { window.GameAudio.setSuspended(false); } catch (_) {}
+    }
     const list = store.introResumeAudio || [];
     store.introResumeAudio = [];
     list.forEach((el) => {
@@ -4883,10 +4936,23 @@
   }
 
   function closeIntro(opts = {}) {
-    const { markSeen = true, immediate = false } = opts;
+    const isCutscene = store.introMode === "cutscene";
+    const {
+      markSeen = !isCutscene,
+      immediate = false,
+      resumeAudio = !isCutscene,
+    } = opts;
     if (markSeen) markIntroSeen();
     clearTimeout(store.introWatchdog);
     store.introWatchdog = null;
+
+    const flushOnClose = () => {
+      const cb = store.introOnClose;
+      store.introOnClose = null;
+      if (typeof cb === "function") {
+        try { cb(); } catch (_) {}
+      }
+    };
 
     const overlay = $("intro-overlay");
     if (!overlay || overlay.classList.contains("hidden")) {
@@ -4894,6 +4960,9 @@
       store.introActive = false;
       store.introPlaying = false;
       store.introFading = false;
+      store.introMode = "intro";
+      if (resumeAudio) resumeBgAudioAfterIntro();
+      flushOnClose();
       return;
     }
 
@@ -4913,14 +4982,16 @@
         posterBg.classList.add("hidden");
       }
       overlay.classList.add("hidden");
-      overlay.classList.remove("playing-active", "video-ready", "fading-out");
+      overlay.classList.remove("playing-active", "video-ready", "fading-out", "is-cutscene");
       if ($("intro-controls")) $("intro-controls").classList.add("hidden");
       if ($("intro-loading")) $("intro-loading").classList.add("hidden");
       if ($("intro-progress-fill")) $("intro-progress-fill").style.transform = "scaleX(0)";
       store.introActive = false;
       store.introPlaying = false;
       store.introFading = false;
-      resumeBgAudioAfterIntro();
+      store.introMode = "intro";
+      if (resumeAudio) resumeBgAudioAfterIntro();
+      flushOnClose();
     };
 
     if (immediate) {
@@ -4934,14 +5005,23 @@
     setTimeout(finalize, 360);
   }
 
-  async function startIntroPlayback(isReplay = false) {
+  async function startOverlayVideoPlayback(opts = {}) {
+    const {
+      url = "",
+      poster = "",
+      isReplay = false,
+      isCutscene = false,
+      loadingText = "Загрузка вступления...",
+    } = opts;
     const overlay = $("intro-overlay");
     const host = $("intro-video-host");
     const controls = $("intro-controls");
     const loading = $("intro-loading");
     const fill = $("intro-progress-fill");
-    if (!overlay || !host || !store.introVideo || !store.introVideo.url) {
-      closeIntro({ markSeen: !isReplay, immediate: true });
+    const posterBg = $("intro-poster-bg");
+
+    if (!overlay || !host || !url) {
+      closeIntro({ markSeen: !isReplay && !isCutscene, immediate: true, resumeAudio: !isCutscene });
       return;
     }
 
@@ -4955,29 +5035,44 @@
     vid.preload = "auto";
     host.appendChild(vid);
 
-    markIntroSeen();
+    if (!isCutscene) markIntroSeen();
     pauseBgAudioForIntro();
+    store.introMode = isCutscene ? "cutscene" : "intro";
     store.introActive = true;
     store.introPlaying = true;
     store.introFading = false;
 
+    if (posterBg) {
+      if (poster) {
+        posterBg.src = poster;
+        posterBg.classList.remove("hidden");
+      } else {
+        posterBg.removeAttribute("src");
+        posterBg.classList.add("hidden");
+      }
+    }
+
+    overlay.classList.toggle("is-cutscene", isCutscene);
+    overlay.classList.remove("hidden", "fading-out", "video-ready");
     overlay.classList.add("playing-active");
-    overlay.classList.remove("fading-out", "video-ready");
     if (controls) controls.classList.remove("hidden");
-    if (loading) loading.classList.remove("hidden");
+    if (loading) {
+      loading.textContent = loadingText;
+      loading.classList.remove("hidden");
+    }
     if (fill) fill.style.transform = "scaleX(0)";
 
     vid.muted = false;
     vid.volume = 0.92;
-    if (store.introVideo.poster) vid.poster = store.introVideo.poster;
-    vid.src = store.introVideo.url;
+    if (poster) vid.poster = poster;
+    vid.src = url;
     updateIntroMuteBtn();
 
     clearTimeout(store.introWatchdog);
     store.introWatchdog = setTimeout(() => {
       if (store.introActive && !overlay.classList.contains("video-ready")) {
         if (isReplay) showToast("Не удалось загрузить ролик", true);
-        closeIntro({ markSeen: true });
+        closeIntro({ markSeen: !isCutscene, resumeAudio: !isCutscene });
       }
     }, 12000);
 
@@ -4992,15 +5087,15 @@
       if (!vid.duration || !isFinite(vid.duration)) return;
       const ratio = Math.min(1, Math.max(0, vid.currentTime / vid.duration));
       if (fill) fill.style.transform = `scaleX(${ratio.toFixed(4)})`;
-      if (!store.introFading && vid.duration - vid.currentTime <= 0.55) {
-        closeIntro({ markSeen: true });
+      if (!isCutscene && !store.introFading && vid.duration - vid.currentTime <= 0.55) {
+        closeIntro({ markSeen: true, resumeAudio: true });
       }
     };
 
-    vid.onended = () => closeIntro({ markSeen: true });
+    vid.onended = () => closeIntro({ markSeen: !isCutscene, resumeAudio: !isCutscene });
     vid.onerror = () => {
       if (isReplay) showToast("Ошибка воспроизведения вступления", true);
-      closeIntro({ markSeen: true });
+      closeIntro({ markSeen: !isCutscene, resumeAudio: !isCutscene });
     };
 
     try {
@@ -5012,9 +5107,33 @@
         await vid.play();
       } catch (__) {
         if (isReplay) showToast("Не удалось запустить ролик", true);
-        closeIntro({ markSeen: true, immediate: true });
+        closeIntro({ markSeen: !isCutscene, immediate: true, resumeAudio: !isCutscene });
       }
     }
+  }
+
+  function startIntroPlayback(isReplay = false) {
+    return startOverlayVideoPlayback({
+      url: store.introVideo && store.introVideo.url ? store.introVideo.url : "",
+      poster: store.introVideo && store.introVideo.poster ? store.introVideo.poster : "",
+      isReplay,
+      isCutscene: false,
+      loadingText: "Загрузка вступления...",
+    });
+  }
+
+  function playActCutscene(videoUrl, posterUrl = "") {
+    if (!videoUrl) return Promise.resolve();
+    return new Promise((resolve) => {
+      store.introOnClose = resolve;
+      startOverlayVideoPlayback({
+        url: videoUrl,
+        poster: posterUrl || "",
+        isReplay: false,
+        isCutscene: true,
+        loadingText: "Загрузка ролика...",
+      });
+    });
   }
 
   function openIntro(opts = {}) {
@@ -5023,6 +5142,8 @@
     const posterBg = $("intro-poster-bg");
     if (!overlay || !store.introVideo || !store.introVideo.url) return false;
 
+    store.introMode = "intro";
+    store.introOnClose = null;
     store.introActive = true;
     store.introPlaying = false;
     store.introFading = false;
@@ -5036,7 +5157,7 @@
       }
     }
 
-    overlay.classList.remove("hidden", "fading-out", "playing-active", "video-ready");
+    overlay.classList.remove("hidden", "fading-out", "playing-active", "video-ready", "is-cutscene");
     if ($("intro-controls")) $("intro-controls").classList.add("hidden");
     if ($("intro-loading")) $("intro-loading").classList.add("hidden");
     if ($("intro-progress-fill")) $("intro-progress-fill").style.transform = "scaleX(0)";
@@ -5056,13 +5177,14 @@
   if ($("btn-intro-skip-gate")) {
     $("btn-intro-skip-gate").onclick = () => {
       haptic("light");
-      closeIntro({ markSeen: true });
+      closeIntro({ markSeen: true, resumeAudio: true });
     };
   }
   if ($("btn-intro-skip")) {
     $("btn-intro-skip").onclick = () => {
       haptic("light");
-      closeIntro({ markSeen: true });
+      const isCutscene = store.introMode === "cutscene";
+      closeIntro({ markSeen: !isCutscene, resumeAudio: !isCutscene });
     };
   }
   if ($("btn-intro-mute")) {
