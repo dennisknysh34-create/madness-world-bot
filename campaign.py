@@ -1353,13 +1353,19 @@ def on_match_finished(state: dict[str, Any]) -> None:
         _set_dialog(state, key, txt, once=False)
 
 
-def get_campaign_public_payload(state: dict[str, Any], boss_portraits: dict[str, str] | None = None) -> dict[str, Any] | None:
+def get_campaign_public_payload(
+    state: dict[str, Any],
+    boss_portraits: dict[str, str] | None = None,
+    act_videos: dict[str, dict[str, str]] | None = None,
+) -> dict[str, Any] | None:
     cmp = state.get("campaign")
     if not cmp:
         return None
     aid = int(cmp["act_id"])
     act = ACTS_BY_ID[aid]
     portraits = boss_portraits or {}
+    videos = act_videos or {}
+    vid = videos.get(act.get("video_key", ""), {})
     dlg = cmp.get("dialog")
     dlg_out = None
     if isinstance(dlg, dict):
@@ -1397,5 +1403,7 @@ def get_campaign_public_payload(state: dict[str, Any], boss_portraits: dict[str,
         "has_next_act": aid < len(CHAPTER_1["acts"]),
         "board_unlocked_now": bool(cmp.get("board_unlocked_now", False)),
         "cards_unlocked_now": int(cmp.get("cards_unlocked_now", 0)),
+        "video_url": vid.get("url", ""),
+        "video_poster": vid.get("poster", ""),
         "dialog": dlg_out,
     }

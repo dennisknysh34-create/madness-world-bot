@@ -695,7 +695,7 @@ def _attach_player_titles(public_state: dict[str, Any], raw_state: dict[str, Any
     if raw_state is not None and raw_state.get("mode") == "tutorial":
         public_state["tutorial"] = tut_mod.get_tutorial_payload(raw_state)
     elif raw_state is not None and raw_state.get("mode") == "campaign":
-        public_state["campaign"] = cmp_mod.get_campaign_public_payload(raw_state, campaign_portraits)
+        public_state["campaign"] = cmp_mod.get_campaign_public_payload(raw_state, campaign_portraits, campaign_videos)
     return public_state
 
 
